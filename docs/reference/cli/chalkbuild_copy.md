@@ -32,11 +32,25 @@ its tag if it has one and by its digest otherwise: registry.k8s.io/pause:3.10 go
 images go below docker.io. A directory becomes one OCI image layout that holds every image copied
 into it, each with its manifests as the registry served them and an entry in index.json that names
 it in the io.containerd.image.name annotation. Layers a registry need not hold, such as the foreign
-layers of Windows images, are left out, as a push leaves them out.
+layers of Windows images, are left out, as a push leaves them out. Several copies may write into
+one directory at once: each locks the directory while it adds its entries to index.json.
 
-copy prints a line for each reference and destination: copied, or held already when the
-destination has the digest under that name. It goes on after a failed copy, prints its error, and
-exits with 1 once every copy has run. --ca and --client-file apply to the --to registries alone.
+A chalkos image goes with every manifest of its format, such as a container image's contract,
+the OCI referrer of its runnable manifest. Reading a container image costs a referrers lookup and
+a read of the contract at the source, and each registry destination a referrers lookup and a
+read of each referrer, which tell whether it holds the image already. To a registry, copy pushes
+each manifest by digest, the root first, and the tag last, as chalkbuild push does. In a
+directory each referrer gets an index.json entry of its artifact type and no name, where --from
+finds it; containerd's image import skips such an entry, unless ctr images import --digests
+imports it as an image of its own. A chalkos image that does not resolve, such as a runnable
+image without its contract, fails its copy, and so does an index that holds a chalkos image,
+which copy copies by its own digest. Any other image, a KubeVirt containerDisk included, is
+copied as it is. copy copies no cosign signatures; cosign copy copies those.
+
+copy prints a line for each reference and destination: copied, with a chalkos image's format and
+referrers when it has any, or held already when the destination has the digest under that name
+and every referrer. It goes on after a failed copy, prints its error, and exits with 1 once every
+copy has run. --ca and --client-file apply to the --to registries alone.
 
 chalkbuild reads no cluster files, so the Mirror and Registry documents that tell nodes how to
 pull play no part here. chalkbuild authenticates with the credentials docker login stores in
@@ -75,6 +89,9 @@ chalkbuild copy --from images/containers --refs refs.txt --client-file admin.jso
 # Copy one image from its registry straight into a cluster registry.
 chalkbuild copy --client-file admin.json --to 192.168.1.11:5000 \
   registry.k8s.io/pause:3.10@sha256:<digest>
+
+# Copy a container image with its contract into a directory.
+chalkbuild copy --to images/containers ghcr.io/example/lab-container:v1.2.0@sha256:<digest>
 ```
 
 ## See also

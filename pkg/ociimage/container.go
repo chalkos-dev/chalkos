@@ -230,7 +230,10 @@ func (f containerFormat) WriteBuild(ctx context.Context, b Build, tmp string) er
 		return err
 	}
 	// The contract layer is the one layer the contract artifact adds to the layout.
-	if err := appendImage(ctx, p, img, desc, map[v1.Hash]bool{}); err != nil {
+	if err := WriteImage(ctx, tmp, img); err != nil {
+		return err
+	}
+	if err := p.AppendDescriptor(desc); err != nil {
 		return err
 	}
 	return finishLayout(tmp)

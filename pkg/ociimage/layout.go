@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"hash"
 	"io"
@@ -42,71 +43,245 @@ func WriteLayout(ctx context.Context, ms *Manifests, out string) (v1.Hash, error
 // FillLayout writes the layout WriteLayout writes into the empty directory tmp, in place, for a
 // caller that checks the layout before it renames it, within an atomicfile.NewDir of its own.
 func FillLayout(ctx context.Context, ms *Manifests, tmp string) (v1.Hash, error) {
-	p, err := layout.Write(tmp, empty.Index)
+	if _, err := layout.Write(tmp, empty.Index); err != nil {
+		return v1.Hash{}, err
+	}
+	if _, err := AppendLayout(ctx, ms, tmp, nil); err != nil {
+		return v1.Hash{}, err
+	}
+	root, err := ms.Root.Digest()
 	if err != nil {
 		return v1.Hash{}, err
 	}
-	descs, err := ms.Descriptors()
-	if err != nil {
-		return v1.Hash{}, err
-	}
-	written := map[v1.Hash]bool{}
-	for i, img := range ms.All() {
-		if err := appendImage(ctx, p, img, descs[i], written); err != nil {
-			return v1.Hash{}, err
-		}
-	}
-	return descs[0].Digest, finishLayout(tmp)
+	return root, finishLayout(tmp)
 }
 
-// appendImage writes img's layers, each checked against its digest, its config and its manifest
-// into the layout p, and names it in index.json by desc. written holds the layers the layout's
-// write has written and checked already, which it skips: a manifest may list a layer twice, and
-// WriteBlob does not write a blob that exists, so a second check would read nothing.
-func appendImage(ctx context.Context, p layout.Path, img v1.Image, desc v1.Descriptor, written map[v1.Hash]bool) error {
-	layers, err := img.Layers()
+// AppendLayout adds the chalkos image ms to the OCI image layout dir. It writes each blob of every
+// manifest that the layout lacks, then adds the index.json entries the layout lacks as
+// AddIndexEntries does, in the order of Descriptors: the root's, with rootAnnotations, then each
+// referrer's, of its artifact type and without annotations. It reports whether it added anything:
+// a layout whose index.json names the root with rootAnnotations and every referrer with its
+// artifact type, and which holds each of their manifests, configs and layers, holds the image
+// already.
+//
+// A layout of one image, as WriteLayout writes it, names in index.json the root first, the
+// referrers after it, and nothing else; ReadLayout reads such a layout and refuses any other. A
+// layout of many images, such as the directory chalkbuild copy writes, names each image's entries
+// in the same order among the other images' entries; LayoutStore reads it, and finds an image's
+// referrers by their artifact type and subject wherever their entries are.
+func AppendLayout(ctx context.Context, ms *Manifests, dir string, rootAnnotations map[string]string) (bool, error) {
+	descs, err := ms.Descriptors()
+	if err != nil {
+		return false, err
+	}
+	descs[0].Annotations = rootAnnotations
+	im, err := readIndex(dir)
+	if err != nil {
+		return false, err
+	}
+	held := !merge(im, descs)
+	for _, img := range ms.All() {
+		if !held {
+			break
+		}
+		if held, err = HasImageBlobs(dir, img); err != nil {
+			return false, err
+		}
+	}
+	if held {
+		return false, nil
+	}
+	for _, img := range ms.All() {
+		if err := WriteImage(ctx, dir, img); err != nil {
+			return false, err
+		}
+	}
+	return true, AddIndexEntries(dir, descs...)
+}
+
+// AddIndexEntries adds the entries to the index.json of the OCI image layout dir that it lacks: an
+// entry it names, by its digest and every annotation of it, without the entry's artifact type
+// gets it; any other entry is appended. It holds an exclusive flock on dir while it reads
+// index.json and replaces it, through a temporary file it renames, with the mode 0644, so that
+// two writers who add entries to one layout at once both keep theirs. A writer writes the blobs
+// the entries name first, without the lock.
+func AddIndexEntries(dir string, entries ...v1.Descriptor) error {
+	f, err := os.Open(dir)
 	if err != nil {
 		return err
 	}
-	for _, l := range layers {
-		d, err := l.Digest()
-		if err != nil {
-			return err
-		}
-		if written[d] {
+	defer f.Close()
+	if err := atomicfile.Flock(f, true); err != nil {
+		return fmt.Errorf("lock %s: %w", dir, err)
+	}
+	im, err := readIndex(dir)
+	if err != nil {
+		return err
+	}
+	if !merge(im, entries) {
+		return nil
+	}
+	data, err := json.Marshal(im)
+	if err != nil {
+		return err
+	}
+	return atomicfile.Replace(filepath.Join(dir, "index.json"), data, 0o644)
+}
+
+// readIndex reads the index.json of the OCI image layout dir.
+func readIndex(dir string) (*v1.IndexManifest, error) {
+	f, err := os.Open(filepath.Join(dir, "index.json"))
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	return v1.ParseIndexManifest(f)
+}
+
+// merge adds the entries to im as AddIndexEntries does and reports whether it changed im.
+func merge(im *v1.IndexManifest, entries []v1.Descriptor) bool {
+	changed := false
+	for _, d := range entries {
+		i := slices.IndexFunc(im.Manifests, func(e v1.Descriptor) bool { return names(e, d) })
+		switch {
+		case i < 0:
+			im.Manifests = append(im.Manifests, d)
+		case d.ArtifactType != "" && im.Manifests[i].ArtifactType != d.ArtifactType:
+			im.Manifests[i].ArtifactType = d.ArtifactType
+		default:
 			continue
 		}
-		vr, err := NewVerifiedReader(l)
+		changed = true
+	}
+	return changed
+}
+
+// names reports whether the index entry e names the manifest d does, with every annotation of d.
+func names(e, d v1.Descriptor) bool {
+	if e.Digest != d.Digest {
+		return false
+	}
+	for k, v := range d.Annotations {
+		if e.Annotations[k] != v {
+			return false
+		}
+	}
+	return true
+}
+
+// HasBlob reports whether the OCI image layout dir holds the blob of the digest.
+func HasBlob(dir string, d v1.Hash) bool {
+	_, err := os.Stat(filepath.Join(dir, "blobs", d.Algorithm, d.Hex))
+	return err == nil
+}
+
+// HasImageBlobs reports whether the OCI image layout dir holds img's manifest, config and every
+// layer WriteImage writes, without checking their bytes.
+func HasImageBlobs(dir string, img v1.Image) (bool, error) {
+	d, err := img.Digest()
+	if err != nil {
+		return false, err
+	}
+	m, err := img.Manifest()
+	if err != nil {
+		return false, err
+	}
+	if !HasBlob(dir, d) || !HasBlob(dir, m.Config.Digest) {
+		return false, nil
+	}
+	for _, l := range m.Layers {
+		if l.MediaType.IsDistributable() && !HasBlob(dir, l.Digest) {
+			return false, nil
+		}
+	}
+	return true, nil
+}
+
+// WriteImage writes img's layers, its config and its manifest into the OCI image layout dir, each
+// blob as WriteBlob writes it. It leaves out the layers a registry need not hold, such as the
+// foreign layers of Windows images, as a push does, so it never fetches a layer from the URLs its
+// descriptor names.
+func WriteImage(ctx context.Context, dir string, img v1.Image) error {
+	m, err := img.Manifest()
+	if err != nil {
+		return err
+	}
+	for _, d := range m.Layers {
+		if !d.MediaType.IsDistributable() {
+			continue
+		}
+		l, err := img.LayerByDigest(d.Digest)
 		if err != nil {
 			return err
 		}
-		if err := p.WriteBlob(d, ctxReader{ctx, vr}); err != nil {
-			return err
+		if err := WriteBlob(ctx, dir, d, l.Compressed); err != nil {
+			return fmt.Errorf("the layer %s: %w", d.Digest, err)
 		}
-		if err := vr.Verify(); err != nil {
-			return fmt.Errorf("the layer %s: %w", d, err)
-		}
-		written[d] = true
-	}
-	configName, err := img.ConfigName()
-	if err != nil {
-		return err
 	}
 	config, err := img.RawConfigFile()
 	if err != nil {
 		return err
 	}
-	if err := p.WriteBlob(configName, io.NopCloser(bytes.NewReader(config))); err != nil {
+	if err := WriteBlob(ctx, dir, m.Config, BytesOpener(config)); err != nil {
+		return fmt.Errorf("the config %s: %w", m.Config.Digest, err)
+	}
+	desc, err := descriptorOf(img)
+	if err != nil {
 		return err
 	}
 	manifest, err := img.RawManifest()
 	if err != nil {
 		return err
 	}
-	if err := p.WriteBlob(desc.Digest, io.NopCloser(bytes.NewReader(manifest))); err != nil {
+	return WriteBlob(ctx, dir, desc, BytesOpener(manifest))
+}
+
+// BytesOpener opens b, as WriteBlob takes a blob's content.
+func BytesOpener(b []byte) func() (io.ReadCloser, error) {
+	return func() (io.ReadCloser, error) { return io.NopCloser(bytes.NewReader(b)), nil }
+}
+
+// WriteBlob writes the blob desc names, whose content open reads, into the OCI image layout dir,
+// unless the layout holds it already. It writes a temporary file and renames it into place once
+// its bytes match desc's digest and size, so the layout never holds a blob of other bytes than its
+// name, and a blob it holds was checked when it was written. ctx ending stops the copy.
+func WriteBlob(ctx context.Context, dir string, desc v1.Descriptor, open func() (io.ReadCloser, error)) error {
+	d := desc.Digest
+	if d.Algorithm != "sha256" {
+		return fmt.Errorf("blob %s: a layout's blobs are checked by sha256 digests alone", d)
+	}
+	if HasBlob(dir, d) {
+		return nil
+	}
+	path := filepath.Join(dir, "blobs", d.Algorithm, d.Hex)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
-	return p.AppendDescriptor(desc)
+	rc, err := open()
+	if err != nil {
+		return err
+	}
+	defer rc.Close()
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".tmp-"+d.Hex)
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp.Name())
+	h := sha256.New()
+	n, err := io.Copy(io.MultiWriter(tmp, h), ctxReader{ctx, rc})
+	if cerr := tmp.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		return fmt.Errorf("blob %s: %w", d, err)
+	}
+	if got := hex.EncodeToString(h.Sum(nil)); got != d.Hex || n != desc.Size {
+		return fmt.Errorf("blob %s: read %d bytes of the digest sha256:%s, not the %d bytes its descriptor names", d, n, got, desc.Size)
+	}
+	if err := os.Chmod(tmp.Name(), 0o644); err != nil {
+		return err
+	}
+	return os.Rename(tmp.Name(), path)
 }
 
 // finishLayout narrows the modes of a layout written in tmp: layout.Write and AppendDescriptor

@@ -2,10 +2,12 @@ package ociimage
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/google/go-containerregistry/pkg/name"
 	v1 "github.com/google/go-containerregistry/pkg/v1"
+	"github.com/google/go-containerregistry/pkg/v1/partial"
 	"github.com/google/go-containerregistry/pkg/v1/remote"
 )
 
@@ -42,6 +44,30 @@ func (s remoteStore) Referrers(ctx context.Context, d v1.Hash, artifactType stri
 	return ofArtifactType(im.Manifests, artifactType), nil
 }
 
+// hasBlobs asks the registry whether it holds img's config and every layer a push writes.
+func (s remoteStore) hasBlobs(ctx context.Context, img v1.Image) (bool, error) {
+	m, err := img.Manifest()
+	if err != nil {
+		return false, err
+	}
+	blobs := []v1.Hash{m.Config.Digest}
+	for _, l := range m.Layers {
+		if l.MediaType.IsDistributable() {
+			blobs = append(blobs, l.Digest)
+		}
+	}
+	for _, d := range blobs {
+		l, err := remote.Layer(s.repo.Digest(d.String()), append(s.opts, remote.WithContext(ctx))...)
+		if err != nil {
+			return false, err
+		}
+		if ok, err := partial.Exists(l); err != nil || !ok {
+			return false, err
+		}
+	}
+	return true, nil
+}
+
 // ofArtifactType are the descriptors of the artifact type; a registry may ignore the filter.
 func ofArtifactType(descs []v1.Descriptor, artifactType string) []v1.Descriptor {
 	var out []v1.Descriptor
@@ -72,25 +98,32 @@ func (s layoutStore) Image(_ context.Context, d v1.Hash) (v1.Image, error) {
 	return nil, fmt.Errorf("its index.json names no manifest %s", d)
 }
 
-// Referrers are the entries of index.json of the artifact type whose manifest's subject is d.
+// Referrers are the entries of index.json of the artifact type whose manifest's subject is d. It
+// passes over an entry whose manifest it cannot read, as a layout of many images may hold one of
+// another image, and fails with those entries' errors only when it finds no referrer.
 func (s layoutStore) Referrers(_ context.Context, d v1.Hash, artifactType string) ([]v1.Descriptor, error) {
 	im, err := s.idx.IndexManifest()
 	if err != nil {
 		return nil, err
 	}
 	var out []v1.Descriptor
+	var unread []error
 	for _, desc := range ofArtifactType(im.Manifests, artifactType) {
 		img, err := layoutImage(s.idx, desc)
-		if err != nil {
-			return nil, err
+		var m *v1.Manifest
+		if err == nil {
+			m, err = img.Manifest()
 		}
-		m, err := img.Manifest()
 		if err != nil {
-			return nil, err
+			unread = append(unread, fmt.Errorf("its index.json entry %s: %w", desc.Digest, err))
+			continue
 		}
 		if m.Subject != nil && m.Subject.Digest == d {
 			out = append(out, desc)
 		}
+	}
+	if len(out) == 0 && len(unread) > 0 {
+		return nil, errors.Join(unread...)
 	}
 	return out, nil
 }
