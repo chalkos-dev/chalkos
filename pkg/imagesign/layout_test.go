@@ -128,3 +128,17 @@ func TestSignLayoutNeedsANewDirectory(t *testing.T) {
 		t.Errorf("SignLayout = %v", err)
 	}
 }
+
+// SignLayout refuses an image of the container format, naming it.
+func TestSignLayoutRefusesAContainerImage(t *testing.T) {
+	dir := t.TempDir()
+	key, cert, _ := imagetest.Signer(t, dir, "db")
+	in := filepath.Join(dir, "oci")
+	if _, err := ociimage.WriteLayout(context.Background(), ocitest.ContainerImage(t, strings.Repeat("cd", 32)), in); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := SignLayout(context.Background(), in, filepath.Join(dir, "signed"), key, cert); err == nil ||
+		!strings.Contains(err.Error(), "holds an image of the container format; chalkbuild sign signs") {
+		t.Errorf("SignLayout = %v", err)
+	}
+}

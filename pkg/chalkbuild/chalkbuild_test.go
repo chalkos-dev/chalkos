@@ -3,6 +3,7 @@ package chalkbuild
 import (
 	"bytes"
 	"context"
+	"io"
 	"maps"
 	"path/filepath"
 	"strings"
@@ -83,5 +84,21 @@ func TestOCISignAndPush(t *testing.T) {
 	host := ocitest.Registry(t)
 	if status, stdout, stderr := run("push", signed, host+"/chalkos/node-metal:v1"); status != 0 || stdout != host+"/chalkos/node-metal@"+d.String()+"\n" {
 		t.Errorf("push = %d, stdout %q, stderr %q", status, stdout, stderr)
+	}
+}
+
+// A pull of a container image whose registry lacks its contract tells how to push it.
+func TestPullHintsAtTheContract(t *testing.T) {
+	ms := ocitest.ContainerImage(t, strings.Repeat("cd", 32))
+	ref := ocitest.Registry(t) + "/x/lab-container:v1"
+	ocitest.PushImages(t, ref, ms.Root)
+	var stderr bytes.Buffer
+	root := NewCommand()
+	root.SetArgs([]string{"pull", ref, filepath.Join(t.TempDir(), "lab-container")})
+	root.SetOut(io.Discard)
+	root.SetErr(&stderr)
+	if status := Execute(context.Background(), root); status != 1 || !strings.Contains(stderr.String(), "no chalkos referrer") ||
+		!strings.HasSuffix(stderr.String(), "chalkbuild: push the container image's OCI layout with chalkbuild push, which pushes its contract with it\n") {
+		t.Errorf("pull = %d, stderr %q", status, stderr.String())
 	}
 }

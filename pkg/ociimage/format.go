@@ -38,7 +38,7 @@ type Format interface {
 }
 
 // Formats are the supported formats, in the order errors list them.
-var Formats = []Format{DiskFormat}
+var Formats = []Format{DiskFormat, ContainerFormat}
 
 // Manifests is a chalkos image as its format stores it: the root manifest, which references and
 // tags name, and the manifests that refer to it, with the image's header and contract.
@@ -52,8 +52,12 @@ type Manifests struct {
 	Header    Header
 	Contract  Contract
 	Metadata  schema.Metadata
-	// ContractManifest is the manifest whose layer holds the contract: Root in the disk format.
+	// ContractManifest is the manifest whose layer holds the contract: Root in the disk format,
+	// the contract referrer in the container format.
 	ContractManifest v1.Image
+	// ContractDigest is the digest of the contract layer, which the container format's root
+	// manifest pins.
+	ContractDigest v1.Hash
 }
 
 // All are the image's manifests in the order they are written: Root, then the referrers.
@@ -106,17 +110,14 @@ type Store interface {
 	Referrers(ctx context.Context, digest v1.Hash, artifactType string) ([]v1.Descriptor, error)
 }
 
-// ErrNotChalkos is the error of a manifest that names nothing of chalkos: no chalkos artifact
-// type, config media type or annotation. A caller that handles other images too, such as a copy
-// of a cluster's images, may take such a manifest for a plain image.
+// ErrNotChalkos is the error of a manifest that names no chalkos image format: no chalkos artifact
+// type or config media type, and no format annotation. A KubeVirt containerDisk, whose annotations
+// name the image its disk holds, is one. A caller that handles other images too, such as a copy of
+// a cluster's images, may take such a manifest for a plain image.
 var ErrNotChalkos = errors.New("it is no chalkos image")
 
-// The prefixes of what a chalkos manifest names: its artifact type or config media type, and the
-// keys of its annotations.
-const (
-	chalkosMediaTypePrefix  = "application/vnd.chalkos."
-	chalkosAnnotationPrefix = "dev.chalkos.image."
-)
+// chalkosMediaTypePrefix is the prefix of a chalkos manifest's artifact type or config media type.
+const chalkosMediaTypePrefix = "application/vnd.chalkos."
 
 // FormatOf is the format whose root manifest m is. A manifest that names nothing of chalkos
 // fails with ErrNotChalkos. One that does but is no supported format's root manifest, such as a
@@ -135,24 +136,17 @@ func FormatOf(m *v1.Manifest) (Format, error) {
 	case len(owners) > 1:
 		return nil, fmt.Errorf("the %s and %s formats both own its manifest", owners[0].Name(), owners[1].Name())
 	case !namesChalkos(m):
-		return nil, fmt.Errorf("%w: its manifest names no chalkos artifact type or annotation; %s", ErrNotChalkos, supported())
+		return nil, fmt.Errorf("%w: its manifest names no chalkos artifact type or %s annotation; %s", ErrNotChalkos, FormatAnnotation, supported())
 	default:
 		return nil, fmt.Errorf("its manifest, of the artifact type %q and the config media type %q, is the image of no supported format; %s", m.ArtifactType, m.Config.MediaType, supported())
 	}
 }
 
-// namesChalkos reports whether m names chalkos: a chalkos artifact type or config media type, or
-// an annotation of a chalkos image.
+// namesChalkos reports whether m names a chalkos image format: a chalkos artifact type or config
+// media type, or a format annotation.
 func namesChalkos(m *v1.Manifest) bool {
-	if strings.HasPrefix(m.ArtifactType, chalkosMediaTypePrefix) || strings.HasPrefix(string(m.Config.MediaType), chalkosMediaTypePrefix) {
-		return true
-	}
-	for k := range m.Annotations {
-		if strings.HasPrefix(k, chalkosAnnotationPrefix) {
-			return true
-		}
-	}
-	return false
+	_, format := m.Annotations[FormatAnnotation]
+	return format || strings.HasPrefix(m.ArtifactType, chalkosMediaTypePrefix) || strings.HasPrefix(string(m.Config.MediaType), chalkosMediaTypePrefix)
 }
 
 // supported names the supported formats, for an error.
@@ -266,4 +260,12 @@ func (s memoryStore) Referrers(_ context.Context, d v1.Hash, artifactType string
 	}
 	slices.SortFunc(out, func(a, b v1.Descriptor) int { return strings.Compare(a.Digest.String(), b.Digest.String()) })
 	return out, nil
+}
+
+// formatName is f's name, or none for no format.
+func formatName(f Format) string {
+	if f == nil {
+		return "no"
+	}
+	return f.Name()
 }

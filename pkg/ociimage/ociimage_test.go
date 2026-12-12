@@ -346,30 +346,40 @@ func TestWriteLayoutRefusesALayerWhoseContentDoesNotMatchItsDigest(t *testing.T)
 	}
 }
 
-// TestReadLayoutRefusesACorruptManifestOrConfig refuses a layout whose manifest or config blob does
-// not hash to the digest that names it.
-func TestReadLayoutRefusesACorruptManifestOrConfig(t *testing.T) {
-	for _, which := range []string{"manifest", "config"} {
+// TestReadLayoutRefusesACorruptBlob refuses a layout whose manifest, config or contract
+// blob does not hash to the digest that names it. The contract's change is one letter of
+// metadata.json's image ID, which a tar reader alone would not notice.
+func TestReadLayoutRefusesACorruptBlob(t *testing.T) {
+	for _, which := range []string{"manifest", "config", "contract"} {
 		t.Run(which, func(t *testing.T) {
 			dir := t.TempDir()
 			in := filepath.Join(dir, "in")
 			imagetest.WriteDir(t, in, nodeImage)
 			out := filepath.Join(dir, "out")
 			target := ocitest.Layout(t, in, out)
-			if which == "config" {
-				img := ocitest.ReadLayout(t, out).Root
-				m, err := img.Manifest()
+			if which != "manifest" {
+				ms := ocitest.ReadLayout(t, out)
+				m, err := ms.Root.Manifest()
 				if err != nil {
 					t.Fatal(err)
 				}
 				target = m.Config.Digest
+				if which == "contract" {
+					target = ms.ContractDigest
+				}
 			}
 			path := filepath.Join(out, "blobs", target.Algorithm, target.Hex)
 			data, err := os.ReadFile(path)
 			if err != nil {
 				t.Fatal(err)
 			}
-			data[len(data)-1] ^= 1
+			at := len(data) - 1
+			if which == "contract" {
+				// The tar's first entry is metadata.json, whose content starts at 512 with
+				// {"schemaVersion": 0, "id": "chalkos", and 28 bytes on is the c of chalkos.
+				at = 512 + 28
+			}
+			data[at] ^= 1
 			if err := os.WriteFile(path, data, 0o644); err != nil {
 				t.Fatal(err)
 			}
@@ -446,7 +456,7 @@ func TestReadHeaderRefusesANonChalkosImage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := ociimage.ReadHeader(img); err == nil || !strings.Contains(err.Error(), "it is no chalkos image") {
+	if _, err := ociimage.ReadHeader(img); err == nil || !strings.Contains(err.Error(), `its artifact type is "" and its config's media type`) {
 		t.Errorf("ReadHeader = %v", err)
 	}
 }

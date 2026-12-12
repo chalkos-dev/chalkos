@@ -22,7 +22,8 @@ type format struct {
 // formats are how a pull handles each format of ociimage.Formats. Adding a format there means
 // adding its row here; TestEveryFormatPulls fails until then.
 var formats = map[ociimage.Format]format{
-	ociimage.DiskFormat: {writeDirectory: writeDirectory, directoryIdentity: diskIdentity, checkLayout: checkDiskLayout},
+	ociimage.DiskFormat:      {writeDirectory: writeDirectory, directoryIdentity: diskIdentity, checkLayout: checkDiskLayout},
+	ociimage.ContainerFormat: {writeDirectory: writeContractDirectory, directoryIdentity: contractIdentity},
 }
 
 // formatOf is how a pull handles the format f.

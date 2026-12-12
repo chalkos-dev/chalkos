@@ -25,7 +25,10 @@ import (
 	"github.com/google/go-containerregistry/pkg/name"
 	"github.com/google/go-containerregistry/pkg/registry"
 	v1 "github.com/google/go-containerregistry/pkg/v1"
+	"github.com/google/go-containerregistry/pkg/v1/mutate"
+	"github.com/google/go-containerregistry/pkg/v1/random"
 	"github.com/google/go-containerregistry/pkg/v1/remote"
+	"github.com/google/go-containerregistry/pkg/v1/types"
 
 	"github.com/chalkos-dev/chalkos/pkg/clientfile"
 	"github.com/chalkos-dev/chalkos/pkg/ociimage"
@@ -68,7 +71,53 @@ func ReferrersRegistry(t testing.TB) string {
 // RegistryWith does.
 func ReferrersRegistryWith(t testing.TB, intercept func(w http.ResponseWriter, r *http.Request) bool) string {
 	t.Helper()
-	return serve(t, registry.New(registry.Logger(log.New(io.Discard, "", 0)), registry.WithReferrersSupport(true)), intercept)
+	reg := registry.New(registry.Logger(log.New(io.Discard, "", 0)), registry.WithReferrersSupport(true))
+	return serve(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || !strings.Contains(r.URL.Path, "/referrers/") {
+			reg.ServeHTTP(w, r)
+			return
+		}
+		serveReferrers(w, r, reg)
+	}), intercept)
+}
+
+// serveReferrers answers a referrers request as the distribution spec says: go-containerregistry's
+// registry names each referrer's config media type as its artifact type, and the spec its
+// manifest's artifact type, falling back to the config media type when the manifest names none.
+func serveReferrers(w http.ResponseWriter, r *http.Request, reg http.Handler) {
+	rec := httptest.NewRecorder()
+	reg.ServeHTTP(rec, r)
+	var idx v1.IndexManifest
+	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &idx) != nil {
+		copyResponse(w, rec)
+		return
+	}
+	repo, _, _ := strings.Cut(r.URL.Path, "/referrers/")
+	for i, d := range idx.Manifests {
+		get := httptest.NewRequestWithContext(r.Context(), http.MethodGet, repo+"/manifests/"+d.Digest.String(), nil)
+		m := httptest.NewRecorder()
+		reg.ServeHTTP(m, get)
+		var manifest v1.Manifest
+		if m.Code == http.StatusOK && json.Unmarshal(m.Body.Bytes(), &manifest) == nil && manifest.ArtifactType != "" {
+			idx.Manifests[i].ArtifactType = manifest.ArtifactType
+		}
+	}
+	data, err := json.Marshal(idx)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", string(types.OCIImageIndex))
+	w.Write(data)
+}
+
+// copyResponse writes the recorded response rec to w.
+func copyResponse(w http.ResponseWriter, rec *httptest.ResponseRecorder) {
+	for k, v := range rec.Header() {
+		w.Header()[k] = v
+	}
+	w.WriteHeader(rec.Code)
+	w.Write(rec.Body.Bytes())
 }
 
 // Registries are a registry with the referrers API and one without, by a name for subtests.
@@ -275,7 +324,97 @@ func FormatImages(t testing.TB) []FormatImage {
 	t.Helper()
 	return []FormatImage{
 		{Format: ociimage.DiskFormat, Platform: "metal", Image: Manifests(t, Image(t, Header(), Contract()))},
+		{Format: ociimage.ContainerFormat, Platform: "container", Image: ContainerImage(t, strings.Repeat("cd", 32))},
 	}
+}
+
+// DescriptorOf is the descriptor of img's manifest, as a contract artifact names its subject.
+func DescriptorOf(t testing.TB, img v1.Image) v1.Descriptor {
+	t.Helper()
+	d, err := img.Digest()
+	if err != nil {
+		t.Fatal(err)
+	}
+	size, err := img.Size()
+	if err != nil {
+		t.Fatal(err)
+	}
+	mt, err := img.MediaType()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return v1.Descriptor{MediaType: mt, Digest: d, Size: size}
+}
+
+// Plain is a small OCI container image, new on each call, that names no chalkos image.
+func Plain(t testing.TB) v1.Image {
+	t.Helper()
+	img, err := random.Image(64, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return mutate.ConfigMediaType(mutate.MediaType(img, types.OCIManifestSchema1), types.OCIConfigJSON)
+}
+
+// Runnable is a Plain image whose manifest names the container format, the image name and root
+// hash, and the digest of contract's layer, as the container format's root manifest does.
+func Runnable(t testing.TB, imageName, rootHash string, contract ociimage.Contract) v1.Image {
+	t.Helper()
+	return mutate.Annotations(Plain(t), map[string]string{
+		ociimage.FormatAnnotation:   ociimage.ContainerFormat.Name(),
+		ociimage.ContractAnnotation: ContractLayer(t, contract).Digest.String(),
+		ociimage.NameAnnotation:     imageName,
+		ociimage.RootHashAnnotation: rootHash,
+	}).(v1.Image)
+}
+
+// ContractLayer is the contract layer of c, as an image's build writes it.
+func ContractLayer(t testing.TB, c ociimage.Contract) ociimage.Blob {
+	t.Helper()
+	data, err := c.Tar()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return ociimage.BytesBlob(ociimage.ContractType, data)
+}
+
+// ContainerHeader is the header of a container image of the root hash.
+func ContainerHeader(rootHash string) ociimage.Header {
+	return ociimage.Header{ImageID: "chalkos", RootHash: rootHash, Architecture: "x86-64", Platform: "container"}
+}
+
+// ContainerContract is the contract of the container image lab-container of the root hash:
+// metadata.json and one schema, no repart definitions.
+func ContainerContract(rootHash string) ociimage.Contract {
+	return ociimage.Contract{
+		Metadata: Metadata("lab-container", ContainerHeader(rootHash)),
+		Schemas:  map[string][]byte{"a.json": []byte("{}")},
+	}
+}
+
+// ContractArtifactOf is the contract artifact of the header and the contract, referring to
+// subject.
+func ContractArtifactOf(t testing.TB, h ociimage.Header, c ociimage.Contract, subject v1.Image) v1.Image {
+	t.Helper()
+	img, err := ociimage.BuildContract(h, nil, ContractLayer(t, c), DescriptorOf(t, subject))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return img
+}
+
+// ContractArtifact is the contract artifact of ContainerContract(rootHash), referring to subject.
+func ContractArtifact(t testing.TB, rootHash string, subject v1.Image) v1.Image {
+	t.Helper()
+	return ContractArtifactOf(t, ContainerHeader(rootHash), ContainerContract(rootHash), subject)
+}
+
+// ContainerImage is a small container image of the root hash: a Runnable that pins
+// ContainerContract(rootHash), and its ContractArtifact.
+func ContainerImage(t testing.TB, rootHash string) *ociimage.Manifests {
+	t.Helper()
+	runnable := Runnable(t, "lab-container", rootHash, ContainerContract(rootHash))
+	return Manifests(t, runnable, ContractArtifact(t, rootHash, runnable))
 }
 
 // Layout writes the OCI layout of the image directory in to out, as chalkbuild oci does, and

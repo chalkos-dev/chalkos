@@ -14,6 +14,7 @@ import (
 
 	v1 "github.com/google/go-containerregistry/pkg/v1"
 	"github.com/google/go-containerregistry/pkg/v1/layout"
+	"github.com/google/go-containerregistry/pkg/v1/mutate"
 	"github.com/google/go-containerregistry/pkg/v1/random"
 
 	"github.com/chalkos-dev/chalkos/pkg/ociimage"
@@ -101,7 +102,7 @@ func TestFormatOfRefuses(t *testing.T) {
 		notChalkos bool
 		want       string
 	}{
-		"plain":  {pm, true, "it is no chalkos image: its manifest names no chalkos artifact type or annotation"},
+		"plain":  {pm, true, "it is no chalkos image: its manifest names no chalkos artifact type or dev.chalkos.image.format annotation"},
 		"future": {future, false, `of the artifact type "application/vnd.chalkos.image.v2"`},
 	} {
 		_, err := ociimage.FormatOf(c.m)
@@ -114,6 +115,51 @@ func TestFormatOfRefuses(t *testing.T) {
 				t.Errorf("FormatOf(%s) = %v, which does not name the %s format", name, err, f.Name())
 			}
 		}
+	}
+}
+
+// A KubeVirt containerDisk names the image its disk holds by the annotations a container image's
+// runnable manifest carries, but no format: FormatOf takes it for a plain image.
+func TestFormatOfAContainerDisk(t *testing.T) {
+	disk := ocitest.Plain(t)
+	disk = mutate.Annotations(disk, map[string]string{
+		ociimage.NameAnnotation: "node-kvm", ociimage.RootHashAnnotation: strings.Repeat("cd", 32),
+	}).(v1.Image)
+	m, err := disk.Manifest()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f, err := ociimage.FormatOf(m); !errors.Is(err, ociimage.ErrNotChalkos) {
+		t.Errorf("FormatOf(containerDisk) = %v, %v; want ErrNotChalkos", f, err)
+	}
+}
+
+// Resolve refuses an image whose header names a platform its format does not store.
+func TestResolveRefusesAnotherFormatsPlatform(t *testing.T) {
+	h := ocitest.Header()
+	h.Platform = "container"
+	c := ocitest.Contract()
+	c.Metadata = ocitest.Metadata("node-metal", h)
+	_, err := ociimage.NewManifests(context.Background(), ocitest.Image(t, h, c))
+	if err == nil || !strings.Contains(err.Error(), "it is an image of the disk format, but its header names the platform container") {
+		t.Errorf("NewManifests = %v", err)
+	}
+	kvm := ocitest.ContainerHeader(strings.Repeat("cd", 32))
+	kvm.Platform = "kvm"
+	contract := ocitest.ContainerContract(kvm.RootHash)
+	contract.Metadata = ocitest.Metadata("lab-container", kvm)
+	runnable := ocitest.Runnable(t, "lab-container", kvm.RootHash, contract)
+	data, err := contract.Tar()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cimg, err := ociimage.BuildContract(kvm, nil, ociimage.BytesBlob(ociimage.ContractType, data), ocitest.DescriptorOf(t, runnable))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ociimage.NewManifests(context.Background(), runnable, cimg); err == nil ||
+		!strings.Contains(err.Error(), "it is an image of the container format, but its header names the platform kvm, whose images the disk format stores") {
+		t.Errorf("NewManifests(container on kvm) = %v", err)
 	}
 }
 
@@ -231,5 +277,30 @@ func TestReadLayoutRefusesOtherEntries(t *testing.T) {
 				t.Errorf("ReadLayout = %v, want %q", err, want)
 			}
 		})
+	}
+}
+
+// A manifest may list one layer twice, as an image whose two layers have the same content does:
+// FillLayout writes and checks its blob once and keeps both entries in the manifest.
+func TestFillLayoutWritesARepeatedLayerOnce(t *testing.T) {
+	plain := ocitest.Plain(t)
+	layers, err := plain.Layers()
+	if err != nil {
+		t.Fatal(err)
+	}
+	img, err := mutate.AppendLayers(plain, layers[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	tmp := t.TempDir()
+	if _, err := ociimage.FillLayout(context.Background(), &ociimage.Manifests{Format: ociimage.ContainerFormat, Root: img}, tmp); err != nil {
+		t.Fatal(err)
+	}
+	m, err := img.Manifest()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(m.Layers) != 3 || m.Layers[0].Digest != m.Layers[2].Digest {
+		t.Errorf("the manifest lists %v", m.Layers)
 	}
 }

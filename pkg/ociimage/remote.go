@@ -2,13 +2,18 @@ package ociimage
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
+	"slices"
+	"strings"
 
 	"github.com/google/go-containerregistry/pkg/authn"
 	"github.com/google/go-containerregistry/pkg/name"
 	v1 "github.com/google/go-containerregistry/pkg/v1"
 	"github.com/google/go-containerregistry/pkg/v1/remote"
+	"github.com/google/go-containerregistry/pkg/v1/remote/transport"
 	"github.com/google/go-containerregistry/pkg/v1/types"
 
 	"github.com/chalkos-dev/chalkos/pkg/schema"
@@ -74,6 +79,11 @@ func Push(ctx context.Context, ms *Manifests, ref string, src Source) (string, e
 			return "", fmt.Errorf("push %s: the manifest %s: %w", ref, descs[i].Digest, err)
 		}
 	}
+	for i, img := range ms.Referrers {
+		if err := ensureReferred(ctx, p, repo, s.opts, root, img, descs[i+1]); err != nil {
+			return "", fmt.Errorf("push %s: the referrer %s: %w", ref, descs[i+1].Digest, err)
+		}
+	}
 	if t, ok := s.ref.(name.Tag); ok {
 		if err := p.Push(ctx, t, ms.Root); err != nil {
 			return "", fmt.Errorf("push %s: the tag: %w", ref, err)
@@ -81,6 +91,50 @@ func Push(ctx context.Context, ms *Manifests, ref string, src Source) (string, e
 	}
 	return r.Context().Digest(root.String()).String(), nil
 }
+
+// ensureReferred makes the registry list img, whose descriptor is desc, among the referrers of
+// the manifest subject. go-containerregistry adds a referrer to the sha256-<digest> fallback index
+// of a registry without the referrers API only when it uploads the referrer's manifest; a push
+// retried after the index update failed finds the manifest there, uploads nothing, and would tag
+// an image whose contract no reader finds. ensureReferred adds the descriptor to that index then.
+func ensureReferred(ctx context.Context, p *remote.Pusher, repo name.Repository, opts []remote.Option, subject v1.Hash, img v1.Image, desc v1.Descriptor) error {
+	listed, err := RemoteStore(repo, opts).Referrers(ctx, subject, desc.ArtifactType)
+	if err != nil {
+		return err
+	}
+	if slices.ContainsFunc(listed, func(d v1.Descriptor) bool { return d.Digest == desc.Digest }) {
+		return nil
+	}
+	m, err := img.Manifest()
+	if err != nil {
+		return err
+	}
+	tag := repo.Tag(strings.Replace(subject.String(), ":", "-", 1))
+	idx := v1.IndexManifest{SchemaVersion: 2, MediaType: types.OCIImageIndex}
+	got, err := remote.Get(tag, append(opts, remote.WithContext(ctx))...)
+	if te, ok := errors.AsType[*transport.Error](err); ok && te.StatusCode == http.StatusNotFound {
+		err = nil
+	} else if err == nil {
+		err = json.Unmarshal(got.Manifest, &idx)
+	}
+	if err != nil {
+		return fmt.Errorf("its fallback index %s: %w", tag.TagStr(), err)
+	}
+	entry := desc
+	entry.Annotations = m.Annotations
+	idx.Manifests = append(slices.DeleteFunc(idx.Manifests, func(d v1.Descriptor) bool { return d.Digest == desc.Digest }), entry)
+	raw, err := json.Marshal(idx)
+	if err != nil {
+		return err
+	}
+	return p.Put(ctx, tag, rawIndex(raw))
+}
+
+// rawIndex is an index manifest as Pusher.Put writes it.
+type rawIndex []byte
+
+func (r rawIndex) RawManifest() ([]byte, error)        { return r, nil }
+func (r rawIndex) MediaType() (types.MediaType, error) { return types.OCIImageIndex, nil }
 
 // Remote is r as src reaches it, and the go-containerregistry options that reach it with src's
 // credentials, trust and client certificate, to read or write any image or index there, as
@@ -107,13 +161,20 @@ type Artifact struct {
 	Header            Header
 	Contract          Contract
 	Metadata          schema.Metadata
-	// Manifest is the manifest holding the contract layer, whose layers' descriptors Descriptor
-	// finds: the root's for a node image.
+	// ContractDigest is the digest of the contract layer, which a container image's runnable
+	// manifest pins.
+	ContractDigest v1.Hash
+	// Manifest is the manifest holding the contract layer: the root's for a node image, whose
+	// layers' descriptors Descriptor finds.
 	Manifest v1.Manifest
 }
 
-// Descriptor is the descriptor of the artifact's layer of the media type: its digest and size.
+// Descriptor is the descriptor of a node image's layer of the media type: its digest and size.
+// It refuses an image of another format than the disk format, whose layers no node installs.
 func (a *Artifact) Descriptor(mediaType types.MediaType) (v1.Descriptor, error) {
+	if a.Format != DiskFormat {
+		return v1.Descriptor{}, fmt.Errorf("it is an image of the %s format; a node installs images of the disk format", formatName(a.Format))
+	}
 	return find(&a.Manifest, mediaType)
 }
 
@@ -198,12 +259,13 @@ func artifactOf(repo name.Repository, ms *Manifests) (*Artifact, error) {
 		return nil, err
 	}
 	a := &Artifact{
-		Format:    ms.Format,
-		Reference: repo.Digest(root.String()).String(),
-		Header:    ms.Header,
-		Contract:  ms.Contract,
-		Metadata:  ms.Metadata,
-		Manifest:  *m,
+		Format:         ms.Format,
+		Reference:      repo.Digest(root.String()).String(),
+		Header:         ms.Header,
+		Contract:       ms.Contract,
+		Metadata:       ms.Metadata,
+		ContractDigest: ms.ContractDigest,
+		Manifest:       *m,
 	}
 	if cd != root {
 		a.ContractReference = repo.Digest(cd.String()).String()
