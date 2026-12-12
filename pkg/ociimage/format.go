@@ -5,11 +5,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 
 	v1 "github.com/google/go-containerregistry/pkg/v1"
 
+	"github.com/chalkos-dev/chalkos/pkg/atomicfile"
 	"github.com/chalkos-dev/chalkos/pkg/schema"
 )
 
@@ -35,6 +39,13 @@ type Format interface {
 	// root, checked for how they bind to it, and the image's header and contract. Resolve, the
 	// function, calls it and checks the header's platform against the format.
 	Resolve(ctx context.Context, s Store, root v1.Image) (*Manifests, error)
+	// BuildInputs are the inputs of a build besides its image directory that the format takes,
+	// each required; WriteBuildLayout refuses a build without one of them or with another.
+	BuildInputs() []BuildInput
+	// WriteBuild writes the OCI layout of an image's build into the empty directory tmp, as an
+	// image's oci attribute does. WriteBuildLayout, the function, checks the build's inputs,
+	// calls it and reads the layout back.
+	WriteBuild(ctx context.Context, b Build, tmp string) error
 }
 
 // Formats are the supported formats, in the order errors list them.
@@ -229,6 +240,105 @@ func NewManifests(ctx context.Context, root v1.Image, referrers ...v1.Image) (*M
 		return nil, fmt.Errorf("the %s format binds %d referrers to the image, not the %d given", ms.Format.Name(), len(ms.Referrers), len(referrers))
 	}
 	return ms, nil
+}
+
+// Build is what an image's build made, as chalkbuild oci names it: its image directory, and the
+// inputs its format takes besides, by name.
+type Build struct {
+	// Dir is the image directory: metadata.json, schemas/ and the contract files; for the disk
+	// format also the raw disk and repart-output.json.
+	Dir    string
+	Inputs map[BuildInput]string
+}
+
+// BuildInput names an input of a build besides its image directory, which chalkbuild oci takes
+// as the flag --<name>.
+type BuildInput string
+
+// StreamInput is the program that writes the runnable image as a docker archive, which the
+// container format takes.
+const StreamInput BuildInput = "stream"
+
+// BuildInputs are the inputs a build may have besides its image directory, each taken by some
+// format of Formats.
+var BuildInputs = []BuildInput{StreamInput}
+
+// MissingInputError is the error of a build without an input its format takes.
+type MissingInputError struct {
+	Format Format
+	Input  BuildInput
+}
+
+func (e *MissingInputError) Error() string {
+	return fmt.Sprintf("the %s format's build needs its %s", e.Format.Name(), e.Input)
+}
+
+// checkInputs refuses a build of the format f without an input f takes or with one it does not.
+func checkInputs(f Format, b Build) error {
+	for _, in := range BuildInputs {
+		takes, given := slices.Contains(f.BuildInputs(), in), b.Inputs[in] != ""
+		switch {
+		case takes && !given:
+			return &MissingInputError{Format: f, Input: in}
+		case given && !takes:
+			return fmt.Errorf("the %s format's build takes no %s", f.Name(), in)
+		}
+	}
+	return nil
+}
+
+// DirectoryFormat is the format of the image directory dir: the one that stores the platform its
+// metadata.json names.
+func DirectoryFormat(dir string) (Format, schema.Metadata, error) {
+	data, err := os.ReadFile(filepath.Join(dir, "metadata.json"))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, schema.Metadata{}, fmt.Errorf("%s holds no metadata.json; it is no image directory, such as a node image's build or a container image's image/", dir)
+	}
+	if err != nil {
+		return nil, schema.Metadata{}, err
+	}
+	md, err := schema.ParseMetadata(data)
+	if err != nil {
+		return nil, schema.Metadata{}, fmt.Errorf("%s: %w", dir, err)
+	}
+	f, err := FormatOfPlatform(md.Platform)
+	if err != nil {
+		return nil, schema.Metadata{}, fmt.Errorf("%s: %w", dir, err)
+	}
+	return f, md, nil
+}
+
+// WriteBuildLayout writes the OCI layout of b into the new directory out through the format that
+// stores the platform b's metadata.json names, reads it back through ReadLayout before it renames
+// it into place, and returns its manifests' descriptors, root first. It writes out as
+// atomicfile.NewDir does.
+func WriteBuildLayout(ctx context.Context, b Build, out string) ([]v1.Descriptor, error) {
+	f, md, err := DirectoryFormat(b.Dir)
+	if err != nil {
+		return nil, err
+	}
+	failed := func(err error) error {
+		return fmt.Errorf("%s, of the platform %s, which the %s format stores: %w", b.Dir, md.Platform, f.Name(), err)
+	}
+	if err := checkInputs(f, b); err != nil {
+		return nil, failed(err)
+	}
+	var descs []v1.Descriptor
+	err = atomicfile.NewDir(out, func(tmp string) error {
+		if err := f.WriteBuild(ctx, b, tmp); err != nil {
+			return failed(err)
+		}
+		ms, err := ReadLayout(ctx, tmp)
+		if err != nil {
+			return fmt.Errorf("the layout the %s format wrote: %w", f.Name(), err)
+		}
+		if ms.Format != f {
+			return fmt.Errorf("the %s format wrote a layout of the %s format", f.Name(), ms.Format.Name())
+		}
+		descs, err = ms.Descriptors()
+		return err
+	})
+	return descs, err
 }
 
 // memoryStore is the Store of images held in memory, by digest.

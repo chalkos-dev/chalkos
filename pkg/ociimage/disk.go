@@ -52,3 +52,21 @@ func (diskFormat) Resolve(_ context.Context, _ Store, root v1.Image) (*Manifests
 	}
 	return &Manifests{Format: DiskFormat, Root: root, Header: h, Contract: c, Metadata: md, ContractManifest: root, ContractDigest: cd.Digest}, nil
 }
+
+// BuildInputs are none: the image directory holds the whole image.
+func (diskFormat) BuildInputs() []BuildInput { return nil }
+
+// WriteBuild writes the layout of the image directory b.Dir, which holds the whole image.
+func (diskFormat) WriteBuild(ctx context.Context, b Build, tmp string) error {
+	img, closeImage, err := FromDirectory(ctx, b.Dir)
+	if err != nil {
+		return err
+	}
+	defer closeImage()
+	ms, err := NewManifests(ctx, img)
+	if err != nil {
+		return err
+	}
+	_, err = FillLayout(ctx, ms, tmp)
+	return err
+}

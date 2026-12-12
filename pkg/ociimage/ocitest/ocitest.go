@@ -2,11 +2,16 @@
 package ocitest
 
 import (
+	"archive/tar"
+	"bytes"
 	"context"
+	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log"
 	"net"
@@ -15,6 +20,7 @@ import (
 	"net/http/httputil"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -289,7 +295,7 @@ func Image(t testing.TB, h ociimage.Header, c ociimage.Contract) v1.Image {
 	if err != nil {
 		t.Fatal(err)
 	}
-	img, err := ociimage.Build(h, nil,
+	img, err := ociimage.BuildDisk(h, nil,
 		ociimage.BytesBlob(ociimage.StoreType, []byte("store")),
 		ociimage.BytesBlob(ociimage.HashTreeType, []byte("hash tree")),
 		ociimage.BytesBlob(ociimage.UKIType, []byte("uki")),
@@ -431,6 +437,146 @@ func ContainerImage(t testing.TB, rootHash string) *ociimage.Manifests {
 	t.Helper()
 	runnable := Runnable(t, "lab-container", rootHash, ContainerContract(rootHash))
 	return Manifests(t, runnable, ContractArtifact(t, rootHash, runnable))
+}
+
+// RunStream plays a container build's stream when the test binary runs as one: run through a
+// link named stream, as ContainerBuild makes one, it writes the file archive.tar beside the link
+// to stdout and exits, with status 1 when it cannot. When a link named stream-child is beside it
+// too, it first starts that link, which holds the stream's stdout open and blocks reading the
+// file hold beside it, as a stream's descendant can. A test package that uses ContainerBuild
+// calls it first in its TestMain.
+func RunStream() {
+	dir := filepath.Dir(os.Args[0])
+	switch filepath.Base(os.Args[0]) {
+	case "stream":
+	case "stream-child":
+		f, err := os.Open(filepath.Join(dir, "hold"))
+		if err == nil {
+			_, err = io.Copy(io.Discard, f)
+		}
+		if err != nil {
+			os.Exit(1)
+		}
+		os.Exit(0)
+	default:
+		return
+	}
+	var err error
+	if _, serr := os.Stat(filepath.Join(dir, "stream-child")); serr == nil {
+		child := exec.Command(filepath.Join(dir, "stream-child"))
+		child.Stdout = os.Stdout
+		err = child.Start()
+	}
+	if err == nil {
+		var f *os.File
+		if f, err = os.Open(filepath.Join(dir, "archive.tar")); err == nil {
+			_, err = io.Copy(os.Stdout, f)
+		}
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	os.Exit(0)
+}
+
+// Tar is a tar of the files, given as name and content pairs, in that order.
+func Tar(t testing.TB, files ...string) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	w := tar.NewWriter(&buf)
+	for i := 0; i < len(files); i += 2 {
+		if err := w.WriteHeader(&tar.Header{Name: files[i], Mode: 0o644, Size: int64(len(files[i+1])), Typeflag: tar.TypeReg}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := w.Write([]byte(files[i+1])); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
+}
+
+// sha is the SHA-256 of b in hex.
+func sha(b []byte) string {
+	s := sha256.Sum256(b)
+	return hex.EncodeToString(s[:])
+}
+
+// StreamArchive is the docker archive a container build's stream writes for the image
+// lab-container of the root hash, as streamLayeredImage writes one: two layers, the config, which
+// labels the image with its name and root hash, then manifest.json. edit, unless nil, changes the
+// config and manifest.json's one entry before they are written.
+func StreamArchive(t testing.TB, rootHash string, edit func(config, manifest map[string]any)) []byte {
+	t.Helper()
+	l1, l2 := Tar(t, "nix/store/a", "a"), Tar(t, "etc/os-release", "ID=chalkos\n")
+	config := map[string]any{
+		"architecture": "amd64", "os": "linux",
+		"config": map[string]any{
+			"Entrypoint": []string{"/chalkd", "container-init"},
+			"Labels":     map[string]string{ociimage.NameAnnotation: "lab-container", ociimage.RootHashAnnotation: rootHash},
+		},
+		"rootfs": map[string]any{"type": "layers", "diff_ids": []string{"sha256:" + sha(l1), "sha256:" + sha(l2)}},
+	}
+	manifest := map[string]any{
+		"RepoTags": []string{"chalkos/lab-container:" + rootHash[:12]},
+		"Layers":   []string{sha(l1) + "/layer.tar", sha(l2) + "/layer.tar"},
+	}
+	if edit != nil {
+		edit(config, manifest)
+	}
+	configData, err := json.Marshal(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	manifest["Config"] = sha(configData) + ".json"
+	manifestData, err := json.Marshal([]map[string]any{manifest})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return Tar(t, sha(l1)+"/layer.tar", string(l1), sha(l2)+"/layer.tar", string(l2),
+		sha(configData)+".json", string(configData), "manifest.json", string(manifestData))
+}
+
+// ContainerBuild writes the build of the container image lab-container of the root hash, as
+// mkImage makes one, with the stream of StreamArchive(t, rootHash, nil).
+func ContainerBuild(t testing.TB, rootHash string) ociimage.Build {
+	t.Helper()
+	return ContainerBuildOf(t, rootHash, StreamArchive(t, rootHash, nil))
+}
+
+// Stream is the stream of the container build b, as chalkbuild oci's --stream names it.
+func Stream(b ociimage.Build) string { return b.Inputs[ociimage.StreamInput] }
+
+// ContainerBuildOf writes the build of the container image lab-container of the root hash and
+// returns it as chalkbuild oci takes it: image/, the image directory of
+// ContainerContract(rootHash), and stream, a link to the test binary, which writes archive, the
+// file archive.tar beside it. The test package's TestMain must call RunStream.
+func ContainerBuildOf(t testing.TB, rootHash string, archive []byte) ociimage.Build {
+	t.Helper()
+	build := t.TempDir()
+	for name, data := range ContainerContract(rootHash).Files() {
+		path := filepath.Join(build, "image", name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, data, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(build, "archive.tar"), archive, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(self, filepath.Join(build, "stream")); err != nil {
+		t.Fatal(err)
+	}
+	return ociimage.Build{Dir: filepath.Join(build, "image"), Inputs: map[ociimage.BuildInput]string{ociimage.StreamInput: filepath.Join(build, "stream")}}
 }
 
 // Layout writes the OCI layout of the image directory in to out, as chalkbuild oci does, and
