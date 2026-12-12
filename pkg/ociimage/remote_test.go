@@ -88,9 +88,11 @@ func TestReadRefuses(t *testing.T) {
 	other := ocitest.Header()
 	other.RootHash = strings.Repeat("cd", 32)
 	ocitest.Push(t, ocitest.Image(t, other, c), host+"/chalkos/other:v1")
+	ocitest.Push(t, ocitest.Plain(t), host+"/other/plain:v1")
 	for ref, want := range map[string]string{
 		host + "/other/ctr":        "no image reference with a registry and a tag or digest",
 		host + "/other/ctr:v1":     "it is no chalkos image",
+		host + "/other/plain:v1":   "it is no chalkos image: its manifest names no chalkos artifact type or dev.chalkos.image.format annotation",
 		host + "/other/idx:v1":     "not an image manifest",
 		host + "/other/none:v1":    "NAME_UNKNOWN",
 		host + "/chalkos/other:v1": `the contract layer's metadata.json names the root hash "abab`,

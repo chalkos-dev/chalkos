@@ -10,6 +10,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/google/go-containerregistry/pkg/authn"
 	v1 "github.com/google/go-containerregistry/pkg/v1"
 	"github.com/google/go-containerregistry/pkg/v1/mutate"
 
@@ -163,6 +164,21 @@ func TestPushRepairsTheFallbackIndex(t *testing.T) {
 	}
 	a, err := ociimage.Read(context.Background(), ref, nil)
 	if err != nil || a.ContractReference != host+"/x/lab@"+descs[1].Digest.String() {
+		t.Errorf("Read = %+v, %v", a, err)
+	}
+}
+
+// A mirror that serves the runnable image but not its referrer is passed over for the registry.
+func TestReadPassesOverAMirrorWithoutTheReferrer(t *testing.T) {
+	host, mirror := ocitest.Registry(t), ocitest.Registry(t)
+	ms := ocitest.ContainerImage(t, strings.Repeat("cd", 32))
+	pinned := ocitest.PushManifests(t, ms, host+"/x/lab:v1")
+	ocitest.PushImages(t, mirror+"/x/lab:v1", ms.Root)
+	a, err := ociimage.Read(context.Background(), host+"/x/lab:v1", []ociimage.Source{
+		{Endpoint: "http://" + mirror, Auth: authn.Anonymous, Insecure: true},
+		{Auth: authn.Anonymous, Insecure: true},
+	})
+	if err != nil || a.Reference != pinned[0] {
 		t.Errorf("Read = %+v, %v", a, err)
 	}
 }
