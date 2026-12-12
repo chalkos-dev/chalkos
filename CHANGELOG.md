@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.36.0](https://github.com/chalkos-dev/chalkos/compare/v0.35.0...v0.36.0) (2026-12-12)
+
+
+### Features
+
+* **chalkbuild:** build and push container images with their contract ([#505](https://github.com/chalkos-dev/chalkos/issues/505)) ([7d4c203](https://github.com/chalkos-dev/chalkos/commit/7d4c2036b8d93e81ccb62930059bf628966f1894))
+* **chalkbuild:** copy chalkos images with every manifest of their format ([#506](https://github.com/chalkos-dev/chalkos/issues/506)) ([3ba4761](https://github.com/chalkos-dev/chalkos/commit/3ba4761aa548d267528b43eec9142f4c5184332e))
+* **ociimage:** read a container image's contract through OCI referrers ([#504](https://github.com/chalkos-dev/chalkos/issues/504)) ([5d607e1](https://github.com/chalkos-dev/chalkos/commit/5d607e1ba7f0ee971c2ce1d95a5b5112e8bc8eab))
+
+
+### Bug Fixes
+
+* **engine:** let a container node's disrupt hand over ([#503](https://github.com/chalkos-dev/chalkos/issues/503)) ([aa8c65d](https://github.com/chalkos-dev/chalkos/commit/aa8c65df33480640db7389a97dcda8e5e4288486))
+* **engine:** refuse a container node's reboot before its hooks run ([#501](https://github.com/chalkos-dev/chalkos/issues/501)) ([bb5f24f](https://github.com/chalkos-dev/chalkos/commit/bb5f24fafe6b3fad58c1db2934c881ee4b70344d))
+* **nix:** turn off wait-online, the machine ID commit and /var/empty's +i on the container platform ([#499](https://github.com/chalkos-dev/chalkos/issues/499)) ([ec3db7a](https://github.com/chalkos-dev/chalkos/commit/ec3db7a4654a9d86251682fbf475b1a383c82809))
+
 ## [0.35.0](https://github.com/chalkos-dev/chalkos/compare/v0.34.0...v0.35.0) (2026-12-12)
 
 
