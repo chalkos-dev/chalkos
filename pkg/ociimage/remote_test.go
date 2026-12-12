@@ -27,10 +27,7 @@ func TestPushAndRead(t *testing.T) {
 	root := imagetest.WriteDir(t, in, nodeImage)
 	out := filepath.Join(dir, "out")
 	d := ocitest.Layout(t, in, out)
-	img, err := ociimage.ReadLayout(out)
-	if err != nil {
-		t.Fatal(err)
-	}
+	img := ocitest.ReadLayout(t, out).Root
 	host := ocitest.Registry(t)
 	pinned, err := ociimage.Push(ctx, img, host+"/chalkos/node-metal:v1", ocitest.Source(t, host+"/chalkos/node-metal:v1"))
 	if want := host + "/chalkos/node-metal@" + d.String(); err != nil || pinned != want {

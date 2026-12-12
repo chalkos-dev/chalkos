@@ -87,12 +87,12 @@ func holds(ctx context.Context, dir, digest string, held func(ctx context.Contex
 }
 
 // layoutDigest is the manifest digest of the OCI layout at dir.
-func layoutDigest(_ context.Context, dir string) (v1.Hash, error) {
-	img, err := ociimage.ReadLayout(dir)
+func layoutDigest(ctx context.Context, dir string) (v1.Hash, error) {
+	ms, err := ociimage.ReadLayout(ctx, dir)
 	if err != nil {
 		return v1.Hash{}, err
 	}
-	return img.Digest()
+	return ms.Root.Digest()
 }
 
 // directoryDigest is the manifest digest of the image of the image directory dir, as chalkbuild

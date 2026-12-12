@@ -22,8 +22,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/go-containerregistry/pkg/name"
 	"github.com/google/go-containerregistry/pkg/registry"
 	v1 "github.com/google/go-containerregistry/pkg/v1"
+	"github.com/google/go-containerregistry/pkg/v1/remote"
 
 	"github.com/chalkos-dev/chalkos/pkg/clientfile"
 	"github.com/chalkos-dev/chalkos/pkg/ociimage"
@@ -49,6 +51,22 @@ func RegistryWith(t testing.TB, intercept func(w http.ResponseWriter, r *http.Re
 	}))
 	t.Cleanup(srv.Close)
 	return strings.TrimPrefix(srv.URL, "http://")
+}
+
+// ReferrersRegistry is Registry with the OCI referrers API, as distribution 3 serves it. Registry
+// serves none, as GHCR does, so a referrer pushed there lives in the sha256-<digest> fallback tag.
+func ReferrersRegistry(t testing.TB) string {
+	t.Helper()
+	reg := registry.New(registry.Logger(log.New(io.Discard, "", 0)), registry.WithReferrersSupport(true))
+	srv := httptest.NewServer(reg)
+	t.Cleanup(srv.Close)
+	return strings.TrimPrefix(srv.URL, "http://")
+}
+
+// Registries are a registry with the referrers API and one without, by a name for subtests.
+func Registries(t testing.TB) map[string]string {
+	t.Helper()
+	return map[string]string{"referrers API": ReferrersRegistry(t), "fallback tag": Registry(t)}
 }
 
 // CountingRegistry is Registry that counts the manifest requests it answers.
@@ -262,6 +280,16 @@ func Layout(t testing.TB, in, out string) v1.Hash {
 	return d
 }
 
+// ReadLayout is ociimage.ReadLayout of dir; an error fails the test.
+func ReadLayout(t testing.TB, dir string) *ociimage.Manifests {
+	t.Helper()
+	ms, err := ociimage.ReadLayout(context.Background(), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return ms
+}
+
 // PushDirectory pushes the image of the image directory dir to ref, as chalkbuild oci and push
 // do, and returns the reference of its manifest by digest.
 func PushDirectory(t testing.TB, dir, ref string) string {
@@ -284,14 +312,49 @@ func Source(t testing.TB, ref string) ociimage.Source {
 	return src
 }
 
-// Push pushes img to ref through Source and returns the reference of its manifest by digest.
+// Push pushes img to ref with go-containerregistry alone and returns the reference of its
+// manifest by digest. It checks nothing, so a test can push a tampered or foreign image.
 func Push(t testing.TB, img v1.Image, ref string) string {
 	t.Helper()
-	pinned, err := ociimage.Push(context.Background(), img, ref, Source(t, ref))
+	return PushImages(t, ref, img)[0]
+}
+
+// PushImages pushes root and its referrers to ref with go-containerregistry alone, each by
+// digest, then tags root if ref names a tag, and returns their references by digest. It checks
+// nothing, so a test can push what ociimage.Push refuses, such as a second contract.
+func PushImages(t testing.TB, ref string, root v1.Image, referrers ...v1.Image) []string {
+	t.Helper()
+	r, err := ociimage.ParseReference(ref)
 	if err != nil {
 		t.Fatal(err)
 	}
+	dest, opts, err := ociimage.Remote(r, Source(t, ref))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var pinned []string
+	for _, img := range append([]v1.Image{root}, referrers...) {
+		d, err := img.Digest()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := remote.Write(dest.Context().Digest(d.String()), img, opts...); err != nil {
+			t.Fatal(err)
+		}
+		pinned = append(pinned, r.Context().Digest(d.String()).String())
+	}
+	if _, ok := r.(name.Tag); ok {
+		if err := remote.Write(dest, root, opts...); err != nil {
+			t.Fatal(err)
+		}
+	}
 	return pinned
+}
+
+// PushManifests pushes every manifest of ms to ref, as PushImages does.
+func PushManifests(t testing.TB, ms *ociimage.Manifests, ref string) []string {
+	t.Helper()
+	return PushImages(t, ref, ms.Root, ms.Referrers...)
 }
 
 // AuthRegistry is Registry that answers only requests with the user and the password, as a

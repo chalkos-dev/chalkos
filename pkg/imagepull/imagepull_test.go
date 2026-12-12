@@ -244,10 +244,7 @@ func TestLayoutKeepsTheDigest(t *testing.T) {
 	if p.Reference != pinned {
 		t.Errorf("pulled %s, want %s", p.Reference, pinned)
 	}
-	img, err := ociimage.ReadLayout(out)
-	if err != nil {
-		t.Fatal(err)
-	}
+	img := ocitest.ReadLayout(t, out).Root
 	if d, _ := img.Digest(); host+"/lab/node-metal@"+d.String() != pinned {
 		t.Errorf("the layout holds %s, want %s", d, pinned)
 	}

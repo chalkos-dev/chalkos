@@ -1,6 +1,7 @@
 package ociimage_test
 
 import (
+	"context"
 	"errors"
 	"strings"
 	"testing"
@@ -105,6 +106,30 @@ func TestFormatOfRefuses(t *testing.T) {
 			if !strings.Contains(err.Error(), f.Name()+" ("+f.Describe()+")") {
 				t.Errorf("FormatOf(%s) = %v, which does not name the %s format", name, err, f.Name())
 			}
+		}
+	}
+}
+
+// Read of each format's image, pushed by tag, on registries with and without the referrers API,
+// resolves it through its format: the root's reference, the contract's, the header.
+func TestReadEveryFormat(t *testing.T) {
+	for kind, host := range ocitest.Registries(t) {
+		for _, fi := range ocitest.FormatImages(t) {
+			t.Run(kind+"/"+fi.Format.Name(), func(t *testing.T) {
+				ref := host + "/x/" + fi.Format.Name() + ":v1"
+				pinned := ocitest.PushManifests(t, fi.Image, ref)
+				a, err := ociimage.Read(context.Background(), ref, nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				wantContract := ""
+				if len(pinned) > 1 {
+					wantContract = pinned[1]
+				}
+				if a.Format != fi.Format || a.Reference != pinned[0] || a.ContractReference != wantContract || a.Header != fi.Image.Header {
+					t.Errorf("Read = the %s format, %s, %q, %+v", a.Format.Name(), a.Reference, a.ContractReference, a.Header)
+				}
+			})
 		}
 	}
 }

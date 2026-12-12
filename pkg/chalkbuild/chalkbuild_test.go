@@ -10,7 +10,6 @@ import (
 
 	"github.com/chalkos-dev/chalkos/pkg/cli/clitest"
 	"github.com/chalkos-dev/chalkos/pkg/image/imagetest"
-	"github.com/chalkos-dev/chalkos/pkg/ociimage"
 	"github.com/chalkos-dev/chalkos/pkg/ociimage/ocitest"
 )
 
@@ -67,17 +66,11 @@ func TestOCISignAndPush(t *testing.T) {
 	if status, stdout, stderr := run("sign", "--key", key, "--cert", cert, layout, signed); status != 0 || !strings.HasPrefix(stdout, "signed "+signed+", manifest sha256:") {
 		t.Fatalf("sign = %d, stdout %q, stderr %q", status, stdout, stderr)
 	}
-	signedImg, err := ociimage.ReadLayout(signed)
-	if err != nil {
-		t.Fatal(err)
-	}
+	signedImg := ocitest.ReadLayout(t, signed).Root
 	// The manifest carries metadata.json's annotations, and signing keeps them.
 	want := map[string]string{"org.opencontainers.image.revision": "abc123", "org.opencontainers.image.version": "v1"}
 	for name, dir := range map[string]string{"oci": layout, "sign": signed} {
-		img, err := ociimage.ReadLayout(dir)
-		if err != nil {
-			t.Fatal(err)
-		}
+		img := ocitest.ReadLayout(t, dir).Root
 		m, err := img.Manifest()
 		if err != nil {
 			t.Fatal(err)

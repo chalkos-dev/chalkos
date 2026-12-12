@@ -10,6 +10,8 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 
 	v1 "github.com/google/go-containerregistry/pkg/v1"
 	"github.com/google/go-containerregistry/pkg/v1/empty"
@@ -164,9 +166,11 @@ func (v *VerifiedReader) Verify() error {
 	return nil
 }
 
-// ReadLayout reads the chalkos image of the layout at dir, whose index.json names one manifest.
-// It checks the manifest and config against their digests; VerifiedReader checks the layers.
-func ReadLayout(dir string) (v1.Image, error) {
+// ReadLayout reads the chalkos image of the OCI image layout at dir, as WriteLayout writes it:
+// index.json names the image's root manifest first and the manifests that refer to it after it,
+// in its format's order, and nothing else. It checks each manifest and config against their
+// digests; VerifiedReader checks the layers.
+func ReadLayout(ctx context.Context, dir string) (*Manifests, error) {
 	p, err := layout.FromPath(dir)
 	if err != nil {
 		return nil, err
@@ -179,36 +183,35 @@ func ReadLayout(dir string) (v1.Image, error) {
 	if err != nil {
 		return nil, err
 	}
-	if len(im.Manifests) != 1 {
-		return nil, fmt.Errorf("%s names %d manifests in its index.json; a chalkos image's layout names one", dir, len(im.Manifests))
+	if len(im.Manifests) == 0 {
+		return nil, fmt.Errorf("%s names no manifest in its index.json", dir)
 	}
-	desc := im.Manifests[0]
-	img, err := index.Image(desc.Digest)
+	s := LayoutStore(index)
+	root, err := s.Image(ctx, im.Manifests[0].Digest)
 	if err != nil {
-		return nil, err
-	}
-	rawManifest, err := img.RawManifest()
-	if err != nil {
-		return nil, err
-	}
-	if err := checkBlobDigest(rawManifest, desc.Digest, desc.Size); err != nil {
-		return nil, fmt.Errorf("%s: its manifest %w", dir, err)
-	}
-	m, err := img.Manifest()
-	if err != nil {
-		return nil, err
-	}
-	config, err := img.RawConfigFile()
-	if err != nil {
-		return nil, err
-	}
-	if err := checkBlobDigest(config, m.Config.Digest, m.Config.Size); err != nil {
-		return nil, fmt.Errorf("%s: its config %w", dir, err)
-	}
-	if _, err := ReadHeader(img); err != nil {
 		return nil, fmt.Errorf("%s: %w", dir, err)
 	}
-	return img, nil
+	ms, err := Resolve(ctx, s, root)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", dir, err)
+	}
+	want, err := ms.Descriptors()
+	if err != nil {
+		return nil, err
+	}
+	if !slices.EqualFunc(im.Manifests, want, func(a, b v1.Descriptor) bool { return a.Digest == b.Digest }) {
+		return nil, fmt.Errorf("%s names %d manifests in its index.json, %s; an image of the %s format names %d, %s, in that order", dir, len(im.Manifests), digests(im.Manifests), ms.Format.Name(), len(want), digests(want))
+	}
+	return ms, nil
+}
+
+// digests lists the descriptors' digests, for an error.
+func digests(descs []v1.Descriptor) string {
+	var s []string
+	for _, d := range descs {
+		s = append(s, d.Digest.String())
+	}
+	return strings.Join(s, ", ")
 }
 
 // checkBlobDigest fails unless data is exactly size bytes whose digest is want.

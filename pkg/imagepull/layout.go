@@ -18,11 +18,11 @@ import (
 // registry serves them and its layers, each checked against its digest, then checks its store
 // against its hash tree.
 func writeLayout(ctx context.Context, tmp string, a *ociimage.Artifact, src ociimage.Source) error {
-	img, err := ociimage.Image(ctx, a.Reference, src)
+	ms, err := ociimage.FetchManifests(ctx, a.Reference, src)
 	if err != nil {
 		return err
 	}
-	if _, err := ociimage.FillLayout(ctx, img, tmp); err != nil {
+	if _, err := ociimage.FillLayout(ctx, ms.Root, tmp); err != nil {
 		return err
 	}
 	blob := func(mediaType types.MediaType) (*os.File, int64, error) {

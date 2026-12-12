@@ -58,10 +58,7 @@ func TestWriteLayout(t *testing.T) {
 	root := imagetest.WriteDir(t, in, nodeImage)
 	out := filepath.Join(dir, "out")
 	d := ocitest.Layout(t, in, out)
-	img, err := ociimage.ReadLayout(out)
-	if err != nil {
-		t.Fatal(err)
-	}
+	img := ocitest.ReadLayout(t, out).Root
 	if got, err := img.Digest(); err != nil || got != d {
 		t.Errorf("the layout's manifest is %s, %v; WriteLayout returned %s", got, err, d)
 	}
@@ -360,10 +357,7 @@ func TestReadLayoutRefusesACorruptManifestOrConfig(t *testing.T) {
 			out := filepath.Join(dir, "out")
 			target := ocitest.Layout(t, in, out)
 			if which == "config" {
-				img, err := ociimage.ReadLayout(out)
-				if err != nil {
-					t.Fatal(err)
-				}
+				img := ocitest.ReadLayout(t, out).Root
 				m, err := img.Manifest()
 				if err != nil {
 					t.Fatal(err)
@@ -379,7 +373,7 @@ func TestReadLayoutRefusesACorruptManifestOrConfig(t *testing.T) {
 			if err := os.WriteFile(path, data, 0o644); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := ociimage.ReadLayout(out); err == nil {
+			if _, err := ociimage.ReadLayout(context.Background(), out); err == nil {
 				t.Errorf("ReadLayout with a corrupt %s = nil error", which)
 			}
 		})
