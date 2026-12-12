@@ -31,6 +31,7 @@ import (
 	"github.com/google/go-containerregistry/pkg/v1/types"
 
 	"github.com/chalkos-dev/chalkos/pkg/clientfile"
+	"github.com/chalkos-dev/chalkos/pkg/image/imagetest"
 	"github.com/chalkos-dev/chalkos/pkg/ociimage"
 	"github.com/chalkos-dev/chalkos/pkg/pki"
 	"github.com/chalkos-dev/chalkos/pkg/schema"
@@ -310,6 +311,21 @@ func Manifests(t testing.TB, root v1.Image, referrers ...v1.Image) *ociimage.Man
 	return ms
 }
 
+// DiskImage is the node image node-metal of a small image directory, as imagetest writes one with
+// the repart definitions of a whole system region, so that a pull can lay out its disk.
+func DiskImage(t testing.TB) *ociimage.Manifests {
+	t.Helper()
+	dir := filepath.Join(t.TempDir(), "node-metal")
+	imagetest.WriteDir(t, dir, imagetest.Image{Name: "node-metal", Platform: "metal", Seed: "a"})
+	imagetest.WriteDefinitions(t, dir)
+	img, closeImage, err := ociimage.FromDirectory(context.Background(), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { closeImage() })
+	return Manifests(t, img)
+}
+
 // FormatImage is a small image of one supported format, for the tests every format must pass.
 type FormatImage struct {
 	Format ociimage.Format
@@ -323,7 +339,7 @@ type FormatImage struct {
 func FormatImages(t testing.TB) []FormatImage {
 	t.Helper()
 	return []FormatImage{
-		{Format: ociimage.DiskFormat, Platform: "metal", Image: Manifests(t, Image(t, Header(), Contract()))},
+		{Format: ociimage.DiskFormat, Platform: "metal", Image: DiskImage(t)},
 		{Format: ociimage.ContainerFormat, Platform: "container", Image: ContainerImage(t, strings.Repeat("cd", 32))},
 	}
 }
