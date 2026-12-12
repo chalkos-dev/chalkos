@@ -50,6 +50,26 @@ const ociExample = `  chalkbuild oci images/node-metal oci/node-metal
   # A container image's build.
   chalkbuild oci --stream result/stream result/image oci/lab-container`
 
+const inspectLong = `Reads the image of an OCI image layout, as chalkbuild oci, sign or pull --layout writes it,
+through its format, and reports the format, the digest of the image's manifest, the manifests that
+refer to it, such as a container image's contract, by digest and artifact type, and whether the
+image boots under Secure Boot, which chalkbuild sign signs. It checks the layout as chalkbuild push
+does and changes nothing. With --json it prints one JSON object:
+
+  {"format": "container", "manifest": "sha256:…",
+   "referrers": [{"digest": "sha256:…", "artifactType": "application/vnd.chalkos.image.contract.v1"}],
+   "secureBoot": false}
+
+A release script reads it to sign each image for Secure Boot only when secureBoot is true, and to
+sign each referrer with cosign beside the image.`
+
+const inspectExample = `  chalkbuild inspect oci/lab-container
+
+  # Sign every referrer of a pushed image with cosign.
+  for digest in $(chalkbuild inspect --json oci/lab-container | jq -r '.referrers[].digest'); do
+    cosign sign --yes "ghcr.io/example/lab-container@$digest"
+  done`
+
 // registryText is how push and pull reach a registry, which their long descriptions share.
 const registryText = `chalkbuild reads no cluster files, so the Mirror and Registry documents that tell nodes how to
 pull play no part here. chalkbuild authenticates with the credentials docker login stores in

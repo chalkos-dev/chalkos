@@ -3,6 +3,8 @@ package chalkbuild
 import (
 	"bytes"
 	"context"
+	"encoding/json"
+	"errors"
 	"io"
 	"maps"
 	"os"
@@ -205,6 +207,67 @@ func TestSignRefusesAContainerImage(t *testing.T) {
 		if status != 1 || !strings.Contains(stderr, in+" holds an image of the container format: an image of that format has no UKI or boot loader that Secure Boot checks") ||
 			!strings.HasSuffix(stderr, "chalkbuild: push its layout unsigned: chalkbuild sign signs images that boot under Secure Boot, such as node images\n") {
 			t.Errorf("sign %s = %d, %q", in, status, stderr)
+		}
+	}
+}
+
+// inspect reports a layout through its format: as JSON for scripts, and as text.
+func TestInspect(t *testing.T) {
+	disk := filepath.Join(t.TempDir(), "oci")
+	ocitest.Layout(t, builtImage(t), disk)
+	for name, layout := range map[string]string{"disk": disk, "container": containerLayout(t)} {
+		t.Run(name, func(t *testing.T) {
+			descs, err := ocitest.ReadLayout(t, layout).Descriptors()
+			if err != nil {
+				t.Fatal(err)
+			}
+			status, stdout, stderr := run("inspect", "--json", layout)
+			if status != 0 {
+				t.Fatalf("inspect --json = %d, %q", status, stderr)
+			}
+			var got struct {
+				Format     string `json:"format"`
+				Manifest   string `json:"manifest"`
+				SecureBoot bool   `json:"secureBoot"`
+				Referrers  []struct {
+					Digest       string `json:"digest"`
+					ArtifactType string `json:"artifactType"`
+				} `json:"referrers"`
+			}
+			if err := json.Unmarshal([]byte(stdout), &got); err != nil {
+				t.Fatal(err)
+			}
+			if got.Format != name || got.Manifest != descs[0].Digest.String() || got.SecureBoot != (name == "disk") ||
+				len(got.Referrers) != len(descs)-1 || !strings.Contains(stdout, `"referrers":[`) {
+				t.Errorf("inspect --json = %s", stdout)
+			}
+			for i, r := range got.Referrers {
+				if r.Digest != descs[i+1].Digest.String() || r.ArtifactType != descs[i+1].ArtifactType {
+					t.Errorf("referrer %d = %+v, want %+v", i, r, descs[i+1])
+				}
+			}
+			status, stdout, _ = run("inspect", layout)
+			if want := layout + ": an image of the " + name + " format, manifest " + descs[0].Digest.String(); status != 0 || !strings.HasPrefix(stdout, want) {
+				t.Errorf("inspect = %d, %q, want %q", status, stdout, want)
+			}
+		})
+	}
+	if status, _, stderr := run("inspect", t.TempDir()); status != 1 || !strings.Contains(stderr, "index.json") {
+		t.Errorf("inspect of no layout = %d, %q", status, stderr)
+	}
+}
+
+// failingWriter fails every write.
+type failingWriter struct{}
+
+func (failingWriter) Write([]byte) (int, error) { return 0, errors.New("disk full") }
+
+// inspect fails when it cannot write its report, as text or as JSON.
+func TestInspectWriteError(t *testing.T) {
+	layout := containerLayout(t)
+	for _, asJSON := range []bool{false, true} {
+		if err := inspect(context.Background(), failingWriter{}, layout, asJSON); err == nil || !strings.Contains(err.Error(), "disk full") {
+			t.Errorf("inspect (json %v) to a failing writer = %v", asJSON, err)
 		}
 	}
 }
