@@ -43,7 +43,12 @@ func Registry(t testing.TB) string {
 // intercept handled it and returns true. A nil intercept handles none.
 func RegistryWith(t testing.TB, intercept func(w http.ResponseWriter, r *http.Request) bool) string {
 	t.Helper()
-	reg := registry.New(registry.Logger(log.New(io.Discard, "", 0)))
+	return serve(t, registry.New(registry.Logger(log.New(io.Discard, "", 0))), intercept)
+}
+
+// serve serves reg until the test ends, handing each request to intercept first, as RegistryWith
+// does, and returns its host.
+func serve(t testing.TB, reg http.Handler, intercept func(w http.ResponseWriter, r *http.Request) bool) string {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if intercept == nil || !intercept(w, r) {
 			reg.ServeHTTP(w, r)
@@ -56,17 +61,26 @@ func RegistryWith(t testing.TB, intercept func(w http.ResponseWriter, r *http.Re
 // ReferrersRegistry is Registry with the OCI referrers API, as distribution 3 serves it. Registry
 // serves none, as GHCR does, so a referrer pushed there lives in the sha256-<digest> fallback tag.
 func ReferrersRegistry(t testing.TB) string {
+	return ReferrersRegistryWith(t, nil)
+}
+
+// ReferrersRegistryWith is ReferrersRegistry that hands each request to intercept first, as
+// RegistryWith does.
+func ReferrersRegistryWith(t testing.TB, intercept func(w http.ResponseWriter, r *http.Request) bool) string {
 	t.Helper()
-	reg := registry.New(registry.Logger(log.New(io.Discard, "", 0)), registry.WithReferrersSupport(true))
-	srv := httptest.NewServer(reg)
-	t.Cleanup(srv.Close)
-	return strings.TrimPrefix(srv.URL, "http://")
+	return serve(t, registry.New(registry.Logger(log.New(io.Discard, "", 0)), registry.WithReferrersSupport(true)), intercept)
 }
 
 // Registries are a registry with the referrers API and one without, by a name for subtests.
 func Registries(t testing.TB) map[string]string {
 	t.Helper()
 	return map[string]string{"referrers API": ReferrersRegistry(t), "fallback tag": Registry(t)}
+}
+
+// RegistryKinds are ReferrersRegistryWith and RegistryWith, by the names Registries gives them,
+// for a test that watches the requests of both kinds of registry.
+var RegistryKinds = map[string]func(testing.TB, func(http.ResponseWriter, *http.Request) bool) string{
+	"referrers API": ReferrersRegistryWith, "fallback tag": RegistryWith,
 }
 
 // CountingRegistry is Registry that counts the manifest requests it answers.
@@ -273,7 +287,7 @@ func Layout(t testing.TB, in, out string) v1.Hash {
 		t.Fatal(err)
 	}
 	defer closeImage()
-	d, err := ociimage.WriteLayout(context.Background(), img, out)
+	d, err := ociimage.WriteLayout(context.Background(), Manifests(t, img), out)
 	if err != nil {
 		t.Fatal(err)
 	}

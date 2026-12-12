@@ -27,9 +27,9 @@ func TestPushAndRead(t *testing.T) {
 	root := imagetest.WriteDir(t, in, nodeImage)
 	out := filepath.Join(dir, "out")
 	d := ocitest.Layout(t, in, out)
-	img := ocitest.ReadLayout(t, out).Root
+	ms := ocitest.ReadLayout(t, out)
 	host := ocitest.Registry(t)
-	pinned, err := ociimage.Push(ctx, img, host+"/chalkos/node-metal:v1", ocitest.Source(t, host+"/chalkos/node-metal:v1"))
+	pinned, err := ociimage.Push(ctx, ms, host+"/chalkos/node-metal:v1", ocitest.Source(t, host+"/chalkos/node-metal:v1"))
 	if want := host + "/chalkos/node-metal@" + d.String(); err != nil || pinned != want {
 		t.Fatalf("Push = %s, %v; want %s", pinned, err, want)
 	}
@@ -43,7 +43,7 @@ func TestPushAndRead(t *testing.T) {
 	if want, _ := ociimage.ReadContractDir(in); !reflect.DeepEqual(a.Contract, want) {
 		t.Errorf("contract = %+v, want %+v", a.Contract, want)
 	}
-	storeLayer, err := ociimage.Layer(img, ociimage.StoreType)
+	storeLayer, err := ociimage.Layer(ms.Root, ociimage.StoreType)
 	if err != nil {
 		t.Fatal(err)
 	}

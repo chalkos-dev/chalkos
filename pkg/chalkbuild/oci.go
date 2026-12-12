@@ -37,7 +37,11 @@ func writeOCI(ctx context.Context, stdout io.Writer, args []string) error {
 		return err
 	}
 	defer closeImage()
-	digest, err := ociimage.WriteLayout(ctx, img, args[1])
+	ms, err := ociimage.NewManifests(ctx, img)
+	if err != nil {
+		return err
+	}
+	digest, err := ociimage.WriteLayout(ctx, ms, args[1])
 	if err != nil {
 		return err
 	}
@@ -68,7 +72,7 @@ func push(ctx context.Context, stdout io.Writer, reg Registry, dir, ref string) 
 	if err != nil {
 		return err
 	}
-	pinned, err := reg.Push(ctx, ms.Root, ref)
+	pinned, err := reg.Push(ctx, ms, ref)
 	if err != nil {
 		return err
 	}

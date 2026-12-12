@@ -40,9 +40,11 @@ func KeychainSource(ref string) (Source, error) {
 	return Source{Auth: auth, Insecure: r.Context().Scheme() == "http"}, nil
 }
 
-// Push pushes a chalkos image to ref through src, which names no endpoint, and returns the
-// reference of its manifest by digest, repository@sha256:….
-func Push(ctx context.Context, img v1.Image, ref string, src Source) (string, error) {
+// Push pushes the image's manifests to ref through src, which names no endpoint: each by digest,
+// the root first, then the tag ref names, if any, so that a tag never names an image whose
+// referrers the registry lacks. A registry without the referrers API indexes each referrer in the
+// sha256-<digest> fallback tag. It returns the root's reference by digest, repository@sha256:….
+func Push(ctx context.Context, ms *Manifests, ref string, src Source) (string, error) {
 	r, err := ParseReference(ref)
 	if err != nil {
 		return "", err
@@ -54,18 +56,30 @@ func Push(ctx context.Context, img v1.Image, ref string, src Source) (string, er
 	if err != nil {
 		return "", err
 	}
+	descs, err := ms.Descriptors()
+	if err != nil {
+		return "", err
+	}
+	root := descs[0].Digest
+	if d, ok := r.(name.Digest); ok && d.DigestStr() != root.String() {
+		return "", fmt.Errorf("push %s: the image's root manifest is %s", ref, root)
+	}
 	p, err := remote.NewPusher(s.opts...)
 	if err != nil {
 		return "", err
 	}
-	if err := p.Push(ctx, s.ref, img); err != nil {
-		return "", fmt.Errorf("push %s: %w", ref, err)
+	repo := s.ref.Context()
+	for i, img := range ms.All() {
+		if err := p.Push(ctx, repo.Digest(descs[i].Digest.String()), img); err != nil {
+			return "", fmt.Errorf("push %s: the manifest %s: %w", ref, descs[i].Digest, err)
+		}
 	}
-	d, err := img.Digest()
-	if err != nil {
-		return "", err
+	if t, ok := s.ref.(name.Tag); ok {
+		if err := p.Push(ctx, t, ms.Root); err != nil {
+			return "", fmt.Errorf("push %s: the tag: %w", ref, err)
+		}
 	}
-	return r.Context().Digest(d.String()).String(), nil
+	return r.Context().Digest(root.String()).String(), nil
 }
 
 // Remote is r as src reaches it, and the go-containerregistry options that reach it with src's

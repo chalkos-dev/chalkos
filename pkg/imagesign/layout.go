@@ -73,7 +73,11 @@ func SignLayout(ctx context.Context, in, out, key, cert string) (v1.Hash, error)
 	if err != nil {
 		return v1.Hash{}, err
 	}
-	return ociimage.WriteLayout(ctx, signedImg, out)
+	signedMs, err := ociimage.NewManifests(ctx, signedImg)
+	if err != nil {
+		return v1.Hash{}, err
+	}
+	return ociimage.WriteLayout(ctx, signedMs, out)
 }
 
 // extractLayer writes img's layer of the media type to a new file at path and fails unless it

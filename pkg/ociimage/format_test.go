@@ -3,10 +3,17 @@ package ociimage_test
 import (
 	"context"
 	"errors"
+	"fmt"
+	"net/http"
+	"path/filepath"
+	"reflect"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	v1 "github.com/google/go-containerregistry/pkg/v1"
+	"github.com/google/go-containerregistry/pkg/v1/layout"
 	"github.com/google/go-containerregistry/pkg/v1/random"
 
 	"github.com/chalkos-dev/chalkos/pkg/ociimage"
@@ -131,5 +138,98 @@ func TestReadEveryFormat(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// Every format's image writes a layout that reads back as the same image of that format, its
+// root first in index.json.
+func TestLayoutEveryFormat(t *testing.T) {
+	for _, fi := range ocitest.FormatImages(t) {
+		t.Run(fi.Format.Name(), func(t *testing.T) {
+			out := filepath.Join(t.TempDir(), "oci")
+			root, err := ociimage.WriteLayout(context.Background(), fi.Image, out)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ms, err := ociimage.ReadLayout(context.Background(), out)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want, _ := fi.Image.Descriptors()
+			got, _ := ms.Descriptors()
+			if ms.Format != fi.Format || root != want[0].Digest || !reflect.DeepEqual(got, want) {
+				t.Errorf("ReadLayout = the %s format, %v; want %v", ms.Format.Name(), got, want)
+			}
+		})
+	}
+}
+
+// Push writes each manifest by digest, the root first, and the tag last. A registry without the
+// referrers API gets each referrer's fallback tag right after it; one with it gets none.
+func TestPushEveryFormat(t *testing.T) {
+	for kind, registryWith := range ocitest.RegistryKinds {
+		for _, fi := range ocitest.FormatImages(t) {
+			t.Run(kind+"/"+fi.Format.Name(), func(t *testing.T) {
+				var mu sync.Mutex
+				var puts []string
+				host := registryWith(t, func(_ http.ResponseWriter, r *http.Request) bool {
+					if r.Method == http.MethodPut && strings.Contains(r.URL.Path, "/manifests/") {
+						mu.Lock()
+						puts = append(puts, r.URL.Path[strings.LastIndex(r.URL.Path, "/")+1:])
+						mu.Unlock()
+					}
+					return false
+				})
+				ref := host + "/x/" + fi.Format.Name() + ":v1"
+				pinned, err := ociimage.Push(context.Background(), fi.Image, ref, ocitest.Source(t, ref))
+				if err != nil {
+					t.Fatal(err)
+				}
+				descs, _ := fi.Image.Descriptors()
+				want := []string{descs[0].Digest.String()}
+				for _, d := range descs[1:] {
+					want = append(want, d.Digest.String())
+					if kind == "fallback tag" {
+						want = append(want, "sha256-"+descs[0].Digest.Hex)
+					}
+				}
+				want = append(want, "v1")
+				mu.Lock()
+				defer mu.Unlock()
+				if !slices.Equal(puts, want) || pinned != host+"/x/"+fi.Format.Name()+"@"+descs[0].Digest.String() {
+					t.Errorf("Push = %s with the manifest PUTs %v; want %v", pinned, puts, want)
+				}
+			})
+		}
+	}
+}
+
+// ReadLayout refuses a layout whose index.json lists other manifests than the image's format
+// names, in another order or with one more.
+func TestReadLayoutRefusesOtherEntries(t *testing.T) {
+	for _, fi := range ocitest.FormatImages(t) {
+		t.Run(fi.Format.Name(), func(t *testing.T) {
+			out := filepath.Join(t.TempDir(), "oci")
+			if _, err := ociimage.WriteLayout(context.Background(), fi.Image, out); err != nil {
+				t.Fatal(err)
+			}
+			p, err := layout.FromPath(out)
+			if err != nil {
+				t.Fatal(err)
+			}
+			extra, err := random.Image(16, 1)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := p.AppendImage(extra); err != nil {
+				t.Fatal(err)
+			}
+			descs, _ := fi.Image.Descriptors()
+			want := fmt.Sprintf("names %d manifests in its index.json", len(descs)+1)
+			if _, err := ociimage.ReadLayout(context.Background(), out); err == nil || !strings.Contains(err.Error(), want) ||
+				!strings.Contains(err.Error(), fmt.Sprintf("an image of the %s format names %d", fi.Format.Name(), len(descs))) {
+				t.Errorf("ReadLayout = %v, want %q", err, want)
+			}
+		})
 	}
 }

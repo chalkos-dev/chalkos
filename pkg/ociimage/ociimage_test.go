@@ -132,7 +132,7 @@ func TestWriteLayoutNeedsANewDirectory(t *testing.T) {
 		filepath.Join(dir, "exists"):         "exists",
 		filepath.Join(dir, "missing", "out"): "no such file or directory",
 	} {
-		if _, err := ociimage.WriteLayout(context.Background(), ocitest.Image(t, ocitest.Header(), ocitest.Contract()), out); err == nil || !strings.Contains(err.Error(), want) {
+		if _, err := ociimage.WriteLayout(context.Background(), ocitest.Manifests(t, ocitest.Image(t, ocitest.Header(), ocitest.Contract())), out); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("WriteLayout(%s) = %v, want %q", out, err, want)
 		}
 	}
@@ -319,7 +319,7 @@ func TestWriteLayoutStopsOnCtxCancellation(t *testing.T) {
 	out := filepath.Join(dir, "out")
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, err := ociimage.WriteLayout(ctx, ocitest.Image(t, ocitest.Header(), ocitest.Contract()), out); err == nil || !errors.Is(err, context.Canceled) {
+	if _, err := ociimage.WriteLayout(ctx, ocitest.Manifests(t, ocitest.Image(t, ocitest.Header(), ocitest.Contract())), out); err == nil || !errors.Is(err, context.Canceled) {
 		t.Errorf("WriteLayout = %v, want context.Canceled", err)
 	}
 	if entries, _ := os.ReadDir(dir); len(entries) != 0 {
@@ -338,7 +338,7 @@ func TestWriteLayoutRefusesALayerWhoseContentDoesNotMatchItsDigest(t *testing.T)
 	}
 	dir := t.TempDir()
 	out := filepath.Join(dir, "out")
-	if _, err := ociimage.WriteLayout(context.Background(), img, out); err == nil {
+	if _, err := ociimage.WriteLayout(context.Background(), ocitest.Manifests(t, img), out); err == nil {
 		t.Error("WriteLayout = nil error, want a digest mismatch")
 	}
 	if entries, _ := os.ReadDir(dir); len(entries) != 0 {
