@@ -304,6 +304,12 @@ qcow2's virtual size against the system region's, from `chalkos.disk` and from t
 and that its annotations are the image's with the image's name and the root hash of its header.
 They run in the `e2e` tier, one job each, as full images are too heavy for every pull request.
 
+chalkos releases no container image, but the flavors do. The image check `release-container`
+runs the same check on a small container image, so a change that breaks it fails in chalkos
+first. The check reads the layout through its format with `chalkbuild inspect`. It compares the
+image's own annotations, without the `dev.chalkos.image.*` keys a format adds, and for a
+container image also checks that the runnable manifest names the image's name and root hash.
+
 Each release image's `sbom` attribute builds its SPDX 2.3 SBOM, the release asset
 `<name>.spdx.json`. It is the image's own `sbom`, which every image of `mkImage` has, named after
 the repository and created at the commit's time. `chalkctl.sbom` and `chalkbuild.sbom` build the CycloneDX SBOMs of the

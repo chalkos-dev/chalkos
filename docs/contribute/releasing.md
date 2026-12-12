@@ -134,10 +134,10 @@ The same run then publishes the release from the tagged commit:
 | Job | What it does |
 | --- | --- |
 | `dispatch` | Sends the repository dispatch `upstream-release` with the release's tag to chalkos-router, chalkos-k8s and chalkos-controller, whose `bump-upstream.yml` opens the pull request that moves each to the release, as [Dependency updates](dependencies.md#releases-reach-the-flavors) describes. It runs beside the other jobs. |
-| `plan` | Lists the images of the flake output `releaseImages`, none at present, and fails when `version.nix` or an image's tag is not the release's. |
-| `image <name>` | One job per image, skipped while the release has none: builds its OCI layout and its SBOM, `releaseImages.<name>.sbom`, pushes the image with `chalkbuild push` to its repository and tag, signs the digest with `cosign sign`, attests its provenance in the registry, and attaches the SBOM to the digest with `cosign attest --type spdxjson` and with a GitHub SBOM attestation. A KVM image's job also builds its containerDisk, `releaseImages.<name>.containerDisk`, pushes it with `crane push` from the flake's nixpkgs to `<name>-disk` with the same tag, since `chalkbuild push` pushes chalkos images alone, signs it and attests its provenance; it has no SBOM of its own, since it holds the same image. |
+| `plan` | Lists the images of the flake output `releaseImages`, none at present, each with its platform, and fails when `version.nix` or an image's tag is not the release's. |
+| `image <name>` | One job per image, skipped while the release has none: builds its OCI layout and its SBOM, `releaseImages.<name>.sbom`, pushes the image with `chalkbuild push` to its repository and tag, signs the digest with `cosign sign`, and each digest `chalkbuild inspect` lists as a referrer, such as a container image's contract, attests its provenance in the registry, and attaches the SBOM to the digest with `cosign attest --type spdxjson` and with a GitHub SBOM attestation. A KVM image's job also builds its containerDisk, `releaseImages.<name>.containerDisk`, pushes it with `crane push` from the flake's nixpkgs to `<name>-disk` with the same tag, since `chalkbuild push` pushes chalkos images alone, signs it and attests its provenance; it has no SBOM of its own, since it holds the same image. |
 | `assets` | Waits for the images, if any. Builds the generic installer, chalkctl and chalkbuild with their SBOMs, `chalkctl.sbom` and `chalkbuild.sbom`, compresses the installer's raw image, adds any images' SBOMs as `<image>.spdx.json`, writes `SHA256SUMS`, signs every file with `cosign sign-blob`, attests their provenance and the programs' SBOMs and uploads them to the release. |
-| `notes` | Appends the images' references by digest, when the release has images, and the commands that verify the images and assets to the release's notes. |
+| `notes` | Appends the images' references by digest, when the release has images, the references of the container images' contracts, and the commands that verify the images and assets to the release's notes. |
 
 Signing is keyless: cosign and the attestations use a certificate that Sigstore issues to the
 workflow run, `release.yml` on `refs/heads/main`, so the repository holds no signing key. The
@@ -147,7 +147,9 @@ merge to `main` starts.
 One release workflow runs at a time, and a run that publishes is never cancelled. When a job
 fails, use "Re-run failed jobs" on the run: it builds the same commit, pushes the same digests,
 uploads the assets again over the old ones and replaces the section of the notes it added
-before.
+before. A container image's job signs the image and its contract after the push, so a job that
+fails between the two leaves the tag live with the contract unsigned until the rerun signs it;
+check both digests with `cosign verify` afterwards.
 
 The jobs substitute from the caches what runs on `main` built, and build the rest. They write
 nothing to the caches.

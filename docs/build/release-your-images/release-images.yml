@@ -51,8 +51,10 @@ jobs:
           jq . <<<"$images"
           echo "images=$images" >>"$GITHUB_OUTPUT"
 
-  # Builds an image's layout, signs it for Secure Boot if the secrets are set, pushes it, signs
-  # the pushed digest with cosign and attests its provenance in the registry.
+  # Builds an image's layout, signs it for Secure Boot if the secrets are set and the image boots
+  # under Secure Boot, pushes it, signs the pushed digest and those of the manifests that refer to
+  # it, such as a container image's contract, with cosign and attests its provenance in the
+  # registry.
   image:
     needs: plan
     name: image ${{ matrix.name }}
@@ -88,20 +90,42 @@ jobs:
           nix build --print-build-logs -o oci ".#$NAME-oci"
           # The chalkbuild of the chalkos that flake.lock locks.
           nix build --inputs-from . -o chalkbuild chalkos#chalkbuild
+      # Decides which layout the push publishes: the signed copy, or the layout as built when the
+      # image boots under no Secure Boot or the secrets are not set. Anything chalkbuild inspect
+      # does not report as true or false fails the job.
       - name: Sign the layout for Secure Boot
+        id: sign
         env:
           DB_KEY: ${{ secrets.DB_KEY }}
           DB_CERT: ${{ secrets.DB_CERT }}
         run: |
-          if [ -z "$DB_KEY" ]; then
-            echo "No secret DB_KEY: the image is not signed for Secure Boot"
-            exit 0
-          fi
-          umask 077
-          printf '%s\n' "$DB_KEY" >"$RUNNER_TEMP/db.key"
-          printf '%s\n' "$DB_CERT" >"$RUNNER_TEMP/db.crt"
-          chalkbuild/bin/chalkbuild sign --key "$RUNNER_TEMP/db.key" --cert "$RUNNER_TEMP/db.crt" oci oci-signed
-          rm "$RUNNER_TEMP/db.key"
+          set -euo pipefail
+          # chalkbuild inspect tells from the image's format whether it boots under Secure Boot; a
+          # container image does not.
+          secure_boot=$(chalkbuild/bin/chalkbuild inspect --json oci | jq -r .secureBoot)
+          layout=oci
+          case $secure_boot in
+            false)
+              echo "The image boots under no Secure Boot: it is not signed for it"
+              ;;
+            true)
+              if [ -z "$DB_KEY" ]; then
+                echo "No secret DB_KEY: the image is not signed for Secure Boot"
+              else
+                umask 077
+                printf '%s\n' "$DB_KEY" >"$RUNNER_TEMP/db.key"
+                printf '%s\n' "$DB_CERT" >"$RUNNER_TEMP/db.crt"
+                chalkbuild/bin/chalkbuild sign --key "$RUNNER_TEMP/db.key" --cert "$RUNNER_TEMP/db.crt" oci oci-signed
+                rm "$RUNNER_TEMP/db.key"
+                layout=oci-signed
+              fi
+              ;;
+            *)
+              echo "::error title=Unknown Secure Boot::chalkbuild inspect reports secureBoot $secure_boot, neither true nor false"
+              exit 1
+              ;;
+          esac
+          echo "layout=$layout" >>"$GITHUB_OUTPUT"
       - name: Push the layout
         id: push
         env:
@@ -110,12 +134,16 @@ jobs:
           REPOSITORY: ${{ matrix.repository }}
           TAG: ${{ github.ref_name }}
           NAME: ${{ matrix.name }}
+          LAYOUT: ${{ steps.sign.outputs.layout }}
         run: |
-          layout=oci
-          if [ -d oci-signed ]; then
-            layout=oci-signed
-          fi
-          digest=$(jq -r '.manifests[0].digest' "$layout/index.json")
+          set -euo pipefail
+          # The layout the signing step decided on, and nothing else.
+          layout=${LAYOUT:?the signing step named no layout}
+          info=$(chalkbuild/bin/chalkbuild inspect --json "$layout")
+          digest=$(jq -r .manifest <<<"$info")
+          # The manifests that refer to the image, such as a container image's contract, which
+          # chalkbuild push attaches to the digest; checked before the push.
+          referrers=$(jq -c '.referrers | if type == "array" then map(.digest | if type == "string" then . else error("a referrer names no digest") end) else error("chalkbuild inspect reports no referrers array") end' <<<"$info")
           docker login ghcr.io --username "$ACTOR" --password-stdin <<<"$GH_TOKEN"
           pushed=$(chalkbuild/bin/chalkbuild push "$layout" "$REPOSITORY:$TAG")
           if [ "$pushed" != "$REPOSITORY@$digest" ]; then
@@ -123,6 +151,7 @@ jobs:
             exit 1
           fi
           echo "digest=$digest" >>"$GITHUB_OUTPUT"
+          echo "referrers=$referrers" >>"$GITHUB_OUTPUT"
           mkdir image
           jq -n --arg name "$NAME" --arg reference "$REPOSITORY:$TAG@$digest" \
             '{$name, $reference}' >"image/$NAME.json"
@@ -132,6 +161,17 @@ jobs:
           REPOSITORY: ${{ matrix.repository }}
           DIGEST: ${{ steps.push.outputs.digest }}
         run: cosign sign --yes "$REPOSITORY@$DIGEST"
+      - name: Sign the image's referrers with cosign
+        env:
+          REPOSITORY: ${{ matrix.repository }}
+          REFERRERS: ${{ steps.push.outputs.referrers }}
+        run: |
+          set -euo pipefail
+          # A missing or malformed list fails the step; an empty one signs nothing.
+          referrers=$(jq -r 'if type == "array" then .[] else error("no referrers list") end' <<<"${REFERRERS:?the build named no referrers}")
+          for referrer in $referrers; do
+            cosign sign --yes "$REPOSITORY@$referrer"
+          done
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-name: ${{ matrix.repository }}

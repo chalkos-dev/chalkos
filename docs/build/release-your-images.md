@@ -156,7 +156,7 @@ The workflow has three jobs:
 | Job | Permissions | What it does |
 | --- | --- | --- |
 | `plan` | `contents: read` | Fails when the tag is not `v` and the version of `version.nix`, or when `flake.lock` does not lock the inputs `flake.nix` names. Lists the packages `<image>-oci` as the matrix of `image`, each with its repository `ghcr.io/<owner>/<image>`. |
-| `image <name>` | `contents: read`, `packages: write`, `id-token: write`, `attestations: write` | One job per image: builds its layout, signs it for Secure Boot when the secrets exist, pushes it with `chalkbuild push`, signs the pushed digest with `cosign sign` and attests its provenance in the registry. |
+| `image <name>` | `contents: read`, `packages: write`, `id-token: write`, `attestations: write` | One job per image: builds its layout, signs it for Secure Boot when the secrets exist and the image boots under Secure Boot, pushes it with `chalkbuild push`, signs the pushed digest with `cosign sign`, and each manifest that refers to it, such as a container image's contract, and attests its provenance in the registry. |
 | `notes` | `contents: write` | Appends each image's reference with its tag and digest to the tag's GitHub release, and creates the release when the tag has none. |
 
 The workflow grants no permission at the top, and each job only what it uses: `packages: write`
@@ -172,7 +172,12 @@ and checksum would then need updating at every chalkos release.
 
 `chalkbuild push` prints the reference of the pushed manifest by digest, which the step compares
 with the digest of the layout's `index.json`, so the job fails if the registry stored anything
-else. cosign then signs that digest.
+else. cosign then signs that digest. A container image's layout names a second manifest, the
+image's contract, which the push attaches to the image as an OCI referrer; cosign signs its digest
+too. The workflow reads both digests from
+[`chalkbuild inspect --json`](../reference/cli/chalkbuild_inspect.md), which also says whether the
+image boots under Secure Boot; a container image does not.
+[Publish images to a registry](publish-images.md#container-images) shows how to verify both.
 
 ### Set up the repository
 
@@ -211,7 +216,10 @@ git push origin v1.4.0
 A tag that a workflow creates with its own `GITHUB_TOKEN`, such as one from release-please run
 with that token, starts no workflow. Push the tag yourself, or create it with a GitHub App's token.
 When a job fails, "Re-run failed jobs" builds the same commit: the push sends the same digest
-again, and the `notes` job replaces the section it added before.
+again, and the `notes` job replaces the section it added before. A container image's job signs
+two digests after the push, so a job that fails in between leaves the tag live while its contract
+is not yet signed. Rerun the job, which signs both again, and check both digests with
+`cosign verify`.
 
 The release notes end with a section like this one:
 
@@ -350,8 +358,8 @@ REGISTRY=registry.example.com/cluster COSIGN_KEY=cosign.key ./release-images.sh
 | Variable | What it does |
 | --- | --- |
 | `REGISTRY` | The registry and path to push to; each image goes to `$REGISTRY/<image>`. Required. |
-| `DB_KEY_FILE`, `DB_CERT_FILE` | The db key and certificate. When `DB_KEY_FILE` is set, the script signs each layout for Secure Boot before the push. |
-| `COSIGN_KEY` | A cosign key, as `cosign generate-key-pair` writes it, that signs each pushed digest. |
+| `DB_KEY_FILE`, `DB_CERT_FILE` | The db key and certificate. When `DB_KEY_FILE` is set, the script signs each layout whose image boots under Secure Boot, as `chalkbuild inspect` reports, before the push. |
+| `COSIGN_KEY` | A cosign key, as `cosign generate-key-pair` writes it, that signs each pushed digest and the digest of each manifest that refers to it, such as a container image's contract. |
 | `COSIGN_KEYLESS` | `1` signs keyless instead, where the CI system has an OIDC token that Sigstore accepts, such as GitLab CI's. |
 
 The script writes the references with their digests to `images.txt`. Check a signature made with
