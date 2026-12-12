@@ -257,32 +257,16 @@ func writePartitions(path string, ar arch.Arch, root []byte, d disk) error {
 	return os.WriteFile(path, append(data, '\n'), 0o644)
 }
 
-// writeContract writes the contract's files as an image directory holds them: metadata.json,
-// schemas/, repart.d/ and facts/.
+// writeContract writes the contract's files as an image directory holds them: every file of
+// Contract.Files, in name order, making schemas/ and repart.d/ for the files in them.
 func writeContract(dir string, c ociimage.Contract) error {
-	files := map[string][]byte{"metadata.json": c.Metadata}
-	if c.Orchestration != nil {
-		files["orchestration.json"] = c.Orchestration
-	}
-	if c.Hooks != nil {
-		files["hooks.json"] = c.Hooks
-	}
-	for name, data := range c.Schemas {
-		files[filepath.Join("schemas", name)] = data
-	}
-	for name, data := range c.Definitions {
-		files[filepath.Join("repart.d", name)] = data
-	}
-	if c.FlavorFacts != nil {
-		files["flavor-facts.json"] = c.FlavorFacts
-	}
-	for _, sub := range []string{"schemas", "repart.d"} {
-		if err := os.Mkdir(filepath.Join(dir, sub), 0o755); err != nil {
+	files := c.Files()
+	for _, name := range slices.Sorted(maps.Keys(files)) {
+		path := filepath.Join(dir, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 			return err
 		}
-	}
-	for _, name := range slices.Sorted(maps.Keys(files)) {
-		if err := os.WriteFile(filepath.Join(dir, name), files[name], 0o644); err != nil {
+		if err := os.WriteFile(path, files[name], 0o644); err != nil {
 			return err
 		}
 	}

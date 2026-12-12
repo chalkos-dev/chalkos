@@ -29,8 +29,8 @@ type Pulled struct {
 }
 
 // Directory pulls the image ref names, by tag or by digest, into dir as an image directory: the
-// raw disk image with repart-output.json, metadata.json, schemas/, repart.d/ and facts/. The tag
-// is resolved once, and every fetch after it names the digest.
+// raw disk image with repart-output.json and every file of the contract: metadata.json, schemas/,
+// repart.d/ and the optional files at its root. The tag is resolved once, and every fetch after it names the digest.
 //
 // dir must not exist, be empty, or hold the same image already: a directory ociimage.FromDirectory
 // reads as the image of the same manifest digest, which the pull leaves as it is. dir appears only

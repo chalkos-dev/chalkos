@@ -117,13 +117,7 @@ func (c Contract) check() error {
 // root when the contract has them, schemas/ and repart.d/ in name order, of regular files of mode 0644, owned by 0:0 and modified at the epoch,
 // so that the same contract always makes the same layer.
 func (c Contract) Tar() ([]byte, error) {
-	files := c.rootFiles()
-	for name, data := range c.Schemas {
-		files["schemas/"+name] = data
-	}
-	for name, data := range c.Definitions {
-		files["repart.d/"+name] = data
-	}
+	files := c.Files()
 	var buf bytes.Buffer
 	w := tar.NewWriter(&buf)
 	for _, name := range slices.Sorted(maps.Keys(files)) {
@@ -139,6 +133,19 @@ func (c Contract) Tar() ([]byte, error) {
 		return nil, err
 	}
 	return buf.Bytes(), nil
+}
+
+// Files are the contract's files by their path in its layer and in an image directory: the root
+// files, schemas/<name> and repart.d/<name>.
+func (c Contract) Files() map[string][]byte {
+	files := c.rootFiles()
+	for name, data := range c.Schemas {
+		files["schemas/"+name] = data
+	}
+	for name, data := range c.Definitions {
+		files["repart.d/"+name] = data
+	}
+	return files
 }
 
 // rootFiles are the files at the contract's root by name: metadata.json, and flavor-facts.json,

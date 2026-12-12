@@ -149,6 +149,38 @@ func TestDirectoryRoundTrip(t *testing.T) {
 	}
 }
 
+// TestDirectoryKeepsTheWholeContract pulls an image whose contract holds every optional file
+// into a directory whose contract reads as the built one, and finds the image there on a second
+// pull.
+func TestDirectoryKeepsTheWholeContract(t *testing.T) {
+	built := buildImage(t, "a")
+	for _, name := range []string{"flavor-facts.json", "orchestration.json", "hooks.json", "secrets.json"} {
+		if err := os.WriteFile(filepath.Join(built, name), []byte(`{"file": "`+name+`"}`), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ref := ocitest.Registry(t) + "/lab/node-metal:v1"
+	ocitest.PushDirectory(t, built, ref)
+	out := filepath.Join(t.TempDir(), "node-metal")
+	if _, err := imagepull.Directory(context.Background(), ref, out, ocitest.Source(t, ref)); err != nil {
+		t.Fatal(err)
+	}
+	got, err := ociimage.ReadContractDir(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := ociimage.ReadContractDir(built)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("the pulled contract is %+v, want %+v", got, want)
+	}
+	if p, err := imagepull.Directory(context.Background(), ref, out, ocitest.Source(t, ref)); err != nil || !p.Present {
+		t.Errorf("pulling the same image again: %+v, %v, want it left as present", p, err)
+	}
+}
+
 // TestDirectoryIsReproducible pulls the same image twice into the same raw disk image, byte for
 // byte, whose disk GUID, ESP partition UUID and ESP volume ID are those systemd-repart gives an
 // image's build.
