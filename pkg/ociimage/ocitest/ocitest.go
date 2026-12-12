@@ -6,6 +6,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/base64"
+	"encoding/json"
 	"io"
 	"log"
 	"net"
@@ -27,6 +28,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/clientfile"
 	"github.com/chalkos-dev/chalkos/pkg/ociimage"
 	"github.com/chalkos-dev/chalkos/pkg/pki"
+	"github.com/chalkos-dev/chalkos/pkg/schema"
 )
 
 // Registry serves an empty registry from memory until the test ends and returns its host,
@@ -177,9 +179,24 @@ func Header() ociimage.Header {
 	return ociimage.Header{ImageID: "chalkos", RootHash: strings.Repeat("ab", 32), Architecture: "x86-64", Platform: "metal"}
 }
 
-// Contract is a small contract, built fresh so a test may change its copy.
+// Metadata is a metadata.json of the image name describing the header's image, as an image's
+// build writes one.
+func Metadata(imageName string, h ociimage.Header) []byte {
+	data, err := json.Marshal(schema.Metadata{ID: h.ImageID, Name: imageName, Platform: h.Platform, RootHash: h.RootHash, Revision: h.Revision, Tag: h.Tag})
+	if err != nil {
+		panic(err)
+	}
+	return data
+}
+
+// Contract is a small contract whose metadata.json describes Header's image, built fresh so a
+// test may change its copy.
 func Contract() ociimage.Contract {
-	return ociimage.Contract{Metadata: []byte("{}"), Schemas: map[string][]byte{"a.json": []byte("{}")}, Definitions: map[string][]byte{"00-esp.conf": []byte("esp")}}
+	return ociimage.Contract{
+		Metadata:    Metadata("node-metal", Header()),
+		Schemas:     map[string][]byte{"a.json": []byte("{}")},
+		Definitions: map[string][]byte{"00-esp.conf": []byte("esp")},
+	}
 }
 
 // Image is a chalkos image of the header and the contract whose store, hash tree, UKI and boot
@@ -200,6 +217,33 @@ func Image(t testing.TB, h ociimage.Header, c ociimage.Contract) v1.Image {
 		t.Fatal(err)
 	}
 	return img
+}
+
+// Manifests is ociimage.NewManifests of root and its referrers; an error fails the test.
+func Manifests(t testing.TB, root v1.Image, referrers ...v1.Image) *ociimage.Manifests {
+	t.Helper()
+	ms, err := ociimage.NewManifests(context.Background(), root, referrers...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return ms
+}
+
+// FormatImage is a small image of one supported format, for the tests every format must pass.
+type FormatImage struct {
+	Format ociimage.Format
+	// Platform is the platform the image's header names.
+	Platform string
+	Image    *ociimage.Manifests
+}
+
+// FormatImages are one small image of each supported format. Adding a format to
+// ociimage.Formats means adding its row here; TestFormatImagesCoverFormats fails until then.
+func FormatImages(t testing.TB) []FormatImage {
+	t.Helper()
+	return []FormatImage{
+		{Format: ociimage.DiskFormat, Platform: "metal", Image: Manifests(t, Image(t, Header(), Contract()))},
+	}
 }
 
 // Layout writes the OCI layout of the image directory in to out, as chalkbuild oci does, and
