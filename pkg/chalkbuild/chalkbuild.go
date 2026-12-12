@@ -7,10 +7,12 @@ package chalkbuild
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	"github.com/spf13/cobra"
 
 	"github.com/chalkos-dev/chalkos/pkg/cli"
+	"github.com/chalkos-dev/chalkos/pkg/imagesign"
 	"github.com/chalkos-dev/chalkos/pkg/ociimage"
 	"github.com/chalkos-dev/chalkos/pkg/version"
 )
@@ -25,7 +27,7 @@ func NewCommand() *cobra.Command {
 		// A flag before a subcommand's name is parsed as the root's, which has none: a usage error.
 		TraverseChildren: true,
 	})
-	root.AddCommand(ociCommand(), pushCommand(), pullCommand(), copyCommand(), signCommand(), bootstrapCACommand(), version.Command("chalkbuild"))
+	root.AddCommand(ociCommand(), inspectCommand(), pushCommand(), pullCommand(), copyCommand(), signCommand(), bootstrapCACommand(), version.Command("chalkbuild"))
 	return root
 }
 
@@ -37,8 +39,14 @@ func Execute(ctx context.Context, root *cobra.Command) int {
 
 // hint is what an image author can do about err, which chalkbuild prints after it.
 func hint(err error) string {
-	if errors.Is(err, ociimage.ErrNoReferrer) {
+	var missing *ociimage.MissingInputError
+	switch {
+	case errors.Is(err, ociimage.ErrNoReferrer):
 		return "push the container image's OCI layout with chalkbuild push, which pushes its contract with it"
+	case errors.Is(err, imagesign.ErrNoSecureBoot):
+		return "push its layout unsigned: chalkbuild sign signs images that boot under Secure Boot, such as node images"
+	case errors.As(err, &missing):
+		return fmt.Sprintf("pass the build's %s, the file %s of its output, with --%s", missing.Input, missing.Input, missing.Input)
 	}
 	return ""
 }

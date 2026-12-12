@@ -22,17 +22,53 @@ const rootExample = `  nix build .#node-metal -o images/node-metal
   chalkbuild sign --key db.key --cert db.crt oci/node-metal oci/node-metal-signed
   chalkbuild push oci/node-metal-signed ghcr.io/example/node-metal:v1`
 
-const ociLong = `Writes an image directory, as nix build makes it, as an OCI image layout: one manifest of the
-artifact type application/vnd.chalkos.image.v1. Its config is the image's header: its ID, root
-hash, architecture, platform, revision and tag. Its layers, uncompressed, are the store data the
-root hash covers, the hash tree, the UKI, the boot loader and the contract, a tar of metadata.json,
-schemas/, repart.d/ and facts/. Its annotations are those metadata.json names, such as the git
-revision and tag. The same image directory always makes the same layout, and
-an image's oci attribute runs this command. The layout directory must not exist; when anything
-fails, or Ctrl-C stops the command, it is removed again. The command needs no secrets file or
-client file.`
+const ociLong = `Writes an image directory, as nix build makes it, as an OCI image layout, in the format that
+stores the platform its metadata.json names; an image's oci attribute runs this command. The
+layout directory must not exist; when anything fails, or Ctrl-C stops the command, it is removed
+again. The command needs no secrets file or client file. It prints the digest of the image's
+manifest and of each manifest that refers to it.
 
-const ociExample = `  chalkbuild oci images/node-metal oci/node-metal`
+A node image, of the disk format, is one manifest of the artifact type
+application/vnd.chalkos.image.v1. Its config is the image's header: its ID, root hash,
+architecture, platform, revision and tag. Its layers, uncompressed, are the store data the root
+hash covers, the hash tree, the UKI, the boot loader and the contract, a tar of metadata.json,
+schemas/, repart.d/ and facts/. Its annotations are those metadata.json names, such as the git
+revision and tag. Its image directory holds the whole image and takes no --stream.
+
+A container image's build writes its image directory to result/image and its runnable image as a
+program, result/stream, which writes it as a docker archive and which --stream names. The layout
+then holds two manifests: the runnable image, with its layers gzipped and the annotations
+metadata.json names, and the image's contract as its OCI referrer, of the artifact type
+application/vnd.chalkos.image.contract.v1. The runnable manifest names the format, the image's
+name and root hash, and the digest of the contract layer, which pins the contract. chalkbuild
+push pushes both.
+
+The same build and the same chalkbuild always write the same layout.`
+
+const ociExample = `  chalkbuild oci images/node-metal oci/node-metal
+
+  # A container image's build.
+  chalkbuild oci --stream result/stream result/image oci/lab-container`
+
+const inspectLong = `Reads the image of an OCI image layout, as chalkbuild oci, sign or pull --layout writes it,
+through its format, and reports the format, the digest of the image's manifest, the manifests that
+refer to it, such as a container image's contract, by digest and artifact type, and whether the
+image boots under Secure Boot, which chalkbuild sign signs. It checks the layout as chalkbuild push
+does and changes nothing. With --json it prints one JSON object:
+
+  {"format": "container", "manifest": "sha256:…",
+   "referrers": [{"digest": "sha256:…", "artifactType": "application/vnd.chalkos.image.contract.v1"}],
+   "secureBoot": false}
+
+A release script reads it to sign each image for Secure Boot only when secureBoot is true, and to
+sign each referrer with cosign beside the image.`
+
+const inspectExample = `  chalkbuild inspect oci/lab-container
+
+  # Sign every referrer of a pushed image with cosign.
+  for digest in $(chalkbuild inspect --json oci/lab-container | jq -r '.referrers[].digest'); do
+    cosign sign --yes "ghcr.io/example/lab-container@$digest"
+  done`
 
 // registryText is how push and pull reach a registry, which their long descriptions share.
 const registryText = `chalkbuild reads no cluster files, so the Mirror and Registry documents that tell nodes how to
@@ -52,7 +88,12 @@ pull --layout writes it, to a registry, and prints the reference of its root man
 <repository>@sha256:<digest>, which cluster files name as the image's oci source. The reference to
 push to names its registry and a tag or a digest. The push writes every manifest of the image by
 digest, the root first and then those that refer to it, such as a container image's contract,
-and the tag last, so the tag never names an image whose contract the registry lacks. Some registries, Quay among them, reject a
+and the tag last, so the tag never names an image whose contract the registry lacks; stderr names
+each manifest it attached. A registry with the OCI referrers API indexes the contract, and on one
+without, such as GHCR, the sha256-<digest> fallback tag lists it. Rerunning an interrupted push
+completes it. Push one image at a time: two pushes that attach to one image at once can lose an
+entry of its fallback tag. On GHCR, keep the untagged versions and the sha256-* tags, which hold
+the contract as they hold cosign's signatures. Some registries, Quay among them, reject a
 manifest of an artifact type they do not recognize unless an operator allow-lists it; the
 registry's own documentation names the setting.
 
@@ -156,7 +197,10 @@ client file.
 Given an OCI image layout, as chalkbuild oci writes it, it signs copies of the UKI and boot-loader
 layers, checks them against --cert, and writes a new layout with them in place of the old layers
 and a new manifest; the store, hash tree and contract layers are copied as they are. It prints the
-new manifest's digest.`
+new manifest's digest.
+
+sign signs images of the disk format alone: it refuses a container image's layout or image
+directory, which has no UKI or boot loader.`
 
 const signExample = `  # Sign the build of the node-metal image into the directory the cluster files name.
   chalkbuild sign --key db.key --cert db.crt images/node-metal images/node-metal-signed

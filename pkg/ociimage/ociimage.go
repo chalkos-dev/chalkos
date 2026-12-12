@@ -51,7 +51,7 @@ const (
 	ContractType   types.MediaType = "application/vnd.chalkos.image.contract.v1.tar"
 )
 
-// layerTypes are the media types of a node image's layers, in the order Build writes them.
+// layerTypes are the media types of a node image's layers, in the order BuildDisk writes them.
 var layerTypes = []types.MediaType{StoreType, HashTreeType, UKIType, BootLoaderType, ContractType}
 
 // contractLayerTypes are the media types of a contract artifact's layers.
@@ -128,9 +128,9 @@ func SectionBlob(mediaType types.MediaType, s *io.SectionReader) (Blob, error) {
 	})
 }
 
-// Build is the chalkos image of the header, the manifest's annotations and the blobs of its store,
-// hash tree, UKI, boot loader and contract.
-func Build(h Header, annotations map[string]string, store, hashTree, uki, bootLoader, contract Blob) (v1.Image, error) {
+// BuildDisk is the node image, of the disk format, of the header, the manifest's annotations and
+// the blobs of its store, hash tree, UKI, boot loader and contract.
+func BuildDisk(h Header, annotations map[string]string, store, hashTree, uki, bootLoader, contract Blob) (v1.Image, error) {
 	if err := h.check(); err != nil {
 		return nil, fmt.Errorf("the image: %w", err)
 	}

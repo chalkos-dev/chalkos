@@ -3,16 +3,28 @@ package chalkbuild
 import (
 	"bytes"
 	"context"
+	"encoding/json"
+	"errors"
 	"io"
 	"maps"
+	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
+	v1 "github.com/google/go-containerregistry/pkg/v1"
+
 	"github.com/chalkos-dev/chalkos/pkg/cli/clitest"
 	"github.com/chalkos-dev/chalkos/pkg/image/imagetest"
+	"github.com/chalkos-dev/chalkos/pkg/ociimage"
 	"github.com/chalkos-dev/chalkos/pkg/ociimage/ocitest"
 )
+
+func TestMain(m *testing.M) {
+	ocitest.RunStream()
+	os.Exit(m.Run())
+}
 
 // run runs chalkbuild with the arguments and returns its exit status and output.
 func run(args ...string) (status int, stdout, stderr string) {
@@ -100,5 +112,162 @@ func TestPullHintsAtTheContract(t *testing.T) {
 	if status := Execute(context.Background(), root); status != 1 || !strings.Contains(stderr.String(), "no chalkos referrer") ||
 		!strings.HasSuffix(stderr.String(), "chalkbuild: push the container image's OCI layout with chalkbuild push, which pushes its contract with it\n") {
 		t.Errorf("pull = %d, stderr %q", status, stderr.String())
+	}
+}
+
+// chalkbuild oci of a container build writes its layout and prints the runnable's and the
+// contract's digests; without --stream it says what is missing and how to pass it.
+func TestOCIOfAContainerBuild(t *testing.T) {
+	b := ocitest.ContainerBuild(t, strings.Repeat("ab", 32))
+	out := filepath.Join(t.TempDir(), "oci")
+	status, stdout, stderr := run("oci", "--stream", ocitest.Stream(b), b.Dir, out)
+	if status != 0 || !strings.HasPrefix(stdout, "wrote "+out+", manifest sha256:") || !strings.Contains(stdout, ", referrer sha256:") {
+		t.Fatalf("oci = %d, stdout %q, stderr %q", status, stdout, stderr)
+	}
+	ms := ocitest.ReadLayout(t, out)
+	descs, err := ms.Descriptors()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "wrote " + out + ", manifest " + descs[0].Digest.String() + ", referrer " + descs[1].Digest.String() + "\n"; stdout != want {
+		t.Errorf("oci printed %q, want %q", stdout, want)
+	}
+	status, _, stderr = run("oci", b.Dir, filepath.Join(t.TempDir(), "oci"))
+	if status != 1 || !strings.Contains(stderr, "the container format's build needs its stream") ||
+		!strings.HasSuffix(stderr, "chalkbuild: pass the build's stream, the file stream of its output, with --stream\n") {
+		t.Errorf("oci without --stream = %d, %q", status, stderr)
+	}
+}
+
+// containerLayout writes the layout of a container build with chalkbuild oci and returns it.
+func containerLayout(t *testing.T) string {
+	t.Helper()
+	b := ocitest.ContainerBuild(t, strings.Repeat("ab", 32))
+	out := filepath.Join(t.TempDir(), "oci")
+	if status, _, stderr := run("oci", "--stream", ocitest.Stream(b), b.Dir, out); status != 0 {
+		t.Fatal(stderr)
+	}
+	return out
+}
+
+// push of a container layout prints the runnable's reference and reports the contract on
+// stderr, on a registry with the referrers API and on one without; Read then finds the contract
+// by the tag. A pull of the layout brings back the same manifests, and a pull into a directory
+// the same contract layer, so a pushed and pulled container image keeps its digests.
+func TestPushContainerLayout(t *testing.T) {
+	layout := containerLayout(t)
+	built := ocitest.ReadLayout(t, layout)
+	want, err := built.Descriptors()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for kind, host := range ocitest.Registries(t) {
+		t.Run(kind, func(t *testing.T) {
+			ref := host + "/x/lab-container:v1"
+			status, stdout, stderr := run("push", layout, ref)
+			if status != 0 || stdout != host+"/x/lab-container@"+want[0].Digest.String()+"\n" ||
+				stderr != "attached "+want[1].Digest.String()+" (lab-container on container, root hash abababababab)\n" {
+				t.Fatalf("push = %d, stdout %q, stderr %q", status, stdout, stderr)
+			}
+			a, err := ociimage.Read(context.Background(), ref, nil)
+			if err != nil || a.Reference+"\n" != stdout || a.Format != ociimage.ContainerFormat ||
+				a.ContractReference != host+"/x/lab-container@"+want[1].Digest.String() {
+				t.Errorf("Read = %+v, %v", a, err)
+			}
+			pulled := filepath.Join(t.TempDir(), "pulled")
+			if status, _, stderr := run("pull", "--layout", ref, pulled); status != 0 {
+				t.Fatalf("pull --layout: %s", stderr)
+			}
+			got, err := ocitest.ReadLayout(t, pulled).Descriptors()
+			if err != nil || !slices.EqualFunc(got, want, func(a, b v1.Descriptor) bool { return a.Digest == b.Digest }) {
+				t.Errorf("the pulled layout names %v, %v; want %v", got, err, want)
+			}
+			dir := filepath.Join(t.TempDir(), "dir")
+			if status, _, stderr := run("pull", ref, dir); status != 0 {
+				t.Fatalf("pull: %s", stderr)
+			}
+			c, err := ociimage.ReadContractDir(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if data, err := c.Tar(); err != nil || ociimage.BytesBlob(ociimage.ContractType, data).Digest != built.ContractDigest {
+				t.Errorf("the pulled directory's contract is not the contract the image pins: %v", err)
+			}
+		})
+	}
+}
+
+// sign refuses a container image's layout and its image directory, naming the format.
+func TestSignRefusesAContainerImage(t *testing.T) {
+	dir := t.TempDir()
+	key, cert, _ := imagetest.Signer(t, dir, "db")
+	layout := containerLayout(t)
+	for _, in := range []string{layout, ocitest.ContainerBuild(t, strings.Repeat("cd", 32)).Dir} {
+		status, _, stderr := run("sign", "--key", key, "--cert", cert, in, filepath.Join(t.TempDir(), "signed"))
+		if status != 1 || !strings.Contains(stderr, in+" holds an image of the container format: an image of that format has no UKI or boot loader that Secure Boot checks") ||
+			!strings.HasSuffix(stderr, "chalkbuild: push its layout unsigned: chalkbuild sign signs images that boot under Secure Boot, such as node images\n") {
+			t.Errorf("sign %s = %d, %q", in, status, stderr)
+		}
+	}
+}
+
+// inspect reports a layout through its format: as JSON for scripts, and as text.
+func TestInspect(t *testing.T) {
+	disk := filepath.Join(t.TempDir(), "oci")
+	ocitest.Layout(t, builtImage(t), disk)
+	for name, layout := range map[string]string{"disk": disk, "container": containerLayout(t)} {
+		t.Run(name, func(t *testing.T) {
+			descs, err := ocitest.ReadLayout(t, layout).Descriptors()
+			if err != nil {
+				t.Fatal(err)
+			}
+			status, stdout, stderr := run("inspect", "--json", layout)
+			if status != 0 {
+				t.Fatalf("inspect --json = %d, %q", status, stderr)
+			}
+			var got struct {
+				Format     string `json:"format"`
+				Manifest   string `json:"manifest"`
+				SecureBoot bool   `json:"secureBoot"`
+				Referrers  []struct {
+					Digest       string `json:"digest"`
+					ArtifactType string `json:"artifactType"`
+				} `json:"referrers"`
+			}
+			if err := json.Unmarshal([]byte(stdout), &got); err != nil {
+				t.Fatal(err)
+			}
+			if got.Format != name || got.Manifest != descs[0].Digest.String() || got.SecureBoot != (name == "disk") ||
+				len(got.Referrers) != len(descs)-1 || !strings.Contains(stdout, `"referrers":[`) {
+				t.Errorf("inspect --json = %s", stdout)
+			}
+			for i, r := range got.Referrers {
+				if r.Digest != descs[i+1].Digest.String() || r.ArtifactType != descs[i+1].ArtifactType {
+					t.Errorf("referrer %d = %+v, want %+v", i, r, descs[i+1])
+				}
+			}
+			status, stdout, _ = run("inspect", layout)
+			if want := layout + ": an image of the " + name + " format, manifest " + descs[0].Digest.String(); status != 0 || !strings.HasPrefix(stdout, want) {
+				t.Errorf("inspect = %d, %q, want %q", status, stdout, want)
+			}
+		})
+	}
+	if status, _, stderr := run("inspect", t.TempDir()); status != 1 || !strings.Contains(stderr, "index.json") {
+		t.Errorf("inspect of no layout = %d, %q", status, stderr)
+	}
+}
+
+// failingWriter fails every write.
+type failingWriter struct{}
+
+func (failingWriter) Write([]byte) (int, error) { return 0, errors.New("disk full") }
+
+// inspect fails when it cannot write its report, as text or as JSON.
+func TestInspectWriteError(t *testing.T) {
+	layout := containerLayout(t)
+	for _, asJSON := range []bool{false, true} {
+		if err := inspect(context.Background(), failingWriter{}, layout, asJSON); err == nil || !strings.Contains(err.Error(), "disk full") {
+			t.Errorf("inspect (json %v) to a failing writer = %v", asJSON, err)
+		}
 	}
 }

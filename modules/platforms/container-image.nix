@@ -1,6 +1,7 @@
 # The container platform's image, mkImage's output: image/, the directory chalkctl reads
-# (metadata.json, the schemas and the contract files), and oci, the runnable OCI image as a layer
-# stream for docker load. The OCI image holds the system's closure, /etc laid out as NixOS's
+# (metadata.json, the schemas and the contract files), and stream, a program that writes the
+# runnable OCI image as a docker archive, for docker load and for chalkbuild oci, which writes the
+# image's OCI layout from both. The OCI image holds the system's closure, /etc laid out as NixOS's
 # setup-etc lays it out at boot, the file that names the image's store to chalkd and the mount
 # points the runtime fills; chalkd container-init is its entry point. The root hash is the SHA-256
 # of the system's store path: it names the image's content, as a node's dm-verity root hash does,
@@ -39,7 +40,7 @@ let
       exit 1
     fi
   '';
-  oci = pkgs.dockerTools.streamLayeredImage {
+  stream = pkgs.dockerTools.streamLayeredImage {
     name = "chalkos/${name}";
     tag = builtins.substring 0 12 rootHash;
     # The root as files rather than links into the store. setup-etc copies an entry with a .mode
@@ -74,6 +75,12 @@ let
       ];
       Env = [ "container=docker" ];
       StopSignal = "SIGRTMIN+3";
+      # The image's name and root hash, which docker inspect shows; the OCI layout's manifests
+      # carry them as annotations.
+      Labels = {
+        "dev.chalkos.image.name" = name;
+        "dev.chalkos.image.root-hash" = rootHash;
+      };
     };
   };
   # The OCI image holds no shell: the system's check, on what the image packs besides.
@@ -98,6 +105,11 @@ let
   };
 in
 {
+  # chalkbuild oci writes the OCI layout from the image directory and the stream beside it.
+  system.build.chalkosOCIBuild = lib.mkForce {
+    directory = "${config.system.build.chalkosImage}/image";
+    inputs.stream = "${config.system.build.chalkosImage}/stream";
+  };
   system.build.chalkosImage = lib.mkForce (
     pkgs.runCommand "${name}-image"
       {
@@ -109,7 +121,7 @@ in
         cp ${metadata} $out/image/metadata.json
         ln -s ${config.system.build.chalkosSchemas} $out/image/schemas
         ${config.system.build.chalkosContractLinks "$out/image"}
-        ln -s ${oci} $out/oci
+        ln -s ${stream} $out/stream
       ''
   );
 }

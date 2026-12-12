@@ -3,9 +3,10 @@
 # release-image-<name> check, with its name's dots as dashes, builds the image and its OCI image
 # layout, whose manifest carries the annotations its metadata.json names, and its SBOM, which it
 # validates. A KVM image's check also builds its containerDisk and checks its layout, its layer and
-# that its annotations name the image's root hash. sbom builds and validates the SBOMs of the KVM
-# test image, which the image checks build too, and of chalkctl and chalkbuild, so a broken SBOM
-# fails before a release.
+# that its annotations name the image's root hash. release-container runs the same check on a
+# container image, which chalkos does not release, so the check of a flavor's container release
+# image has run before. sbom builds and validates the SBOMs of the KVM test image, which the image
+# checks build too, and of chalkctl and chalkbuild, so a broken SBOM fails before a release.
 {
   pkgs,
   self,
@@ -18,44 +19,35 @@ let
   inherit (pkgs) lib;
   inherit (pkgs.stdenv.hostPlatform) system;
   images = self.releaseImages.${system};
-in
-{
-  release-eval = checkLib.evalTests "release-eval" "release evaluation" (
-    import ../../test/nix/release.nix { inherit lib self images; }
-  );
-
-  sbom =
-    pkgs.runCommand "chalkos-sbom"
-      {
-        nativeBuildInputs = sbom.validateInputs;
-        image = testing.test-kvm.sbom;
-        chalkctl = self.packages.${system}.chalkctl.sbom;
-        chalkbuild = self.packages.${system}.chalkbuild.sbom;
-      }
-      ''
-        ${sbom.validate}
-        validate-spdx "$image"
-        validate-cyclonedx "$chalkctl"
-        validate-cyclonedx "$chalkbuild"
-        touch $out
-      '';
-}
-// lib.mapAttrs' (
-  name: image:
-  lib.nameValuePair "release-image-${lib.replaceStrings [ "." ] [ "-" ] name}" (
+  # The check of a release image: its OCI layout, read through its format by chalkbuild inspect,
+  # whose root manifest carries the image's annotations, those its metadata.json names, and, in
+  # the container format, the image's name and root hash; its SBOM; and a KVM image's
+  # containerDisk.
+  releaseImageCheck =
+    name: image:
     pkgs.runCommand "chalkos-release-image-${name}"
       {
-        nativeBuildInputs = sbom.validateInputs;
+        nativeBuildInputs = sbom.validateInputs ++ [ pkgs.chalkos.chalkbuild ];
         expected = builtins.toJSON image.nixos.config.chalkos.imageDirectory.annotations;
+        directory = image.nixos.config.system.build.chalkosOCIBuild.directory;
         disk = image.containerDisk or "";
-        systemRegion = toString image.nixos.config.chalkos.disk.systemRegionSize;
+        systemRegion = lib.optionalString (image ? containerDisk) (
+          toString image.nixos.config.chalkos.disk.systemRegionSize
+        );
       }
       ''
         l=${image.oci}
         blob() { echo "$l/blobs/sha256/''${1#sha256:}"; }
+        format=$(chalkbuild inspect --json $l | jq -r .format)
         m=$(blob "$(jq -r '.manifests[0].digest' $l/index.json)")
-        jq -e --argjson want "$expected" '.annotations == $want' $m
-        jq -e --slurpfile md ${image}/metadata.json '.annotations == $md[0].annotations' $m
+        # The image's own annotations, without those a format adds.
+        own='.annotations | with_entries(select(.key | startswith("dev.chalkos.image.") | not))'
+        jq -e --argjson want "$expected" "$own == \$want" $m
+        jq -e --slurpfile md $directory/metadata.json "$own == (\$md[0].annotations // {})" $m
+        if [ "$format" = container ]; then
+          jq -e --slurpfile md $directory/metadata.json '.annotations
+            | ."dev.chalkos.image.name" == $md[0].name and ."dev.chalkos.image.root-hash" == $md[0].rootHash' $m
+        fi
         ${sbom.validate}
         validate-spdx ${image.sbom}
 
@@ -105,6 +97,47 @@ in
           done
         fi
         touch $out
+      '';
+in
+{
+  release-eval = checkLib.evalTests "release-eval" "release evaluation" (
+    import ../../test/nix/release.nix { inherit lib self images; }
+  );
+
+  sbom =
+    pkgs.runCommand "chalkos-sbom"
+      {
+        nativeBuildInputs = sbom.validateInputs;
+        image = testing.test-kvm.sbom;
+        chalkctl = self.packages.${system}.chalkctl.sbom;
+        chalkbuild = self.packages.${system}.chalkbuild.sbom;
+      }
       ''
+        ${sbom.validate}
+        validate-spdx "$image"
+        validate-cyclonedx "$chalkctl"
+        validate-cyclonedx "$chalkbuild"
+        touch $out
+      '';
+}
+// lib.mapAttrs' (
+  name: image:
+  lib.nameValuePair "release-image-${lib.replaceStrings [ "." ] [ "-" ] name}" (
+    releaseImageCheck name image
   )
 ) images
+// {
+  release-container = releaseImageCheck "release-container" (
+    self.lib.mkImage {
+      name = "release-container";
+      platform = "container";
+      modules = [
+        ../../modules/testing/motd.nix
+        {
+          chalkos.imageDirectory.annotations."org.opencontainers.image.source" =
+            "https://github.com/chalkos-dev/chalkos";
+        }
+      ];
+    }
+  );
+}

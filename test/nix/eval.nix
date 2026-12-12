@@ -1190,7 +1190,8 @@ in
     };
   };
   # The container platform's image is a container: it keeps the shell checks of the system, sets
-  # no kernel-wide sysctl, refuses one of the image's own and leaves chalkbuild's OCI layout out.
+  # no kernel-wide sysctl and refuses one of the image's own. Its OCI layout is chalkbuild oci's of
+  # its image directory and its stream, and its docker-load stream is stream.
   testContainerPlatform =
     let
       image =
@@ -1200,7 +1201,8 @@ in
           platform = "container";
           inherit modules;
         };
-      c = (image [ ]).nixos.config;
+      plain = image [ ];
+      c = plain.nixos.config;
       set =
         cfg: lib.filter (k: cfg.boot.kernel.sysctl.${k} != null) (lib.attrNames cfg.boot.kernel.sysctl);
     in
@@ -1217,7 +1219,13 @@ in
           refuses "sysctls alone"
             (image [ { boot.kernel.sysctl."net.ipv4.ip_forward" = 1; } ]).nixos.config;
         shellsForbidden = c.system.forbiddenDependenciesRegexes != [ ];
-        chalkbuildOCI = (image [ ]) ? oci;
+        oci = lib.isDerivation plain.oci && lib.hasSuffix "-oci" plain.oci.name;
+        ociCommand = lib.all (s: lib.hasInfix s plain.oci.buildCommand) [
+          "chalkbuild oci --stream /nix/store/"
+          "-worker-container-image/stream /nix/store/"
+          "-worker-container-image/image $out"
+        ];
+        stream = lib.hasInfix "$out/stream" plain.buildCommand;
       };
       expected = {
         isContainer = true;
@@ -1225,7 +1233,9 @@ in
         global = true;
         net = false;
         shellsForbidden = true;
-        chalkbuildOCI = false;
+        oci = true;
+        ociCommand = true;
+        stream = true;
       };
     };
   # osCAOf is gone: no image carries a cluster's CA.

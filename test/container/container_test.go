@@ -1,5 +1,5 @@
 // Package container runs a node of the container platform in Docker: chalkctl node state writes
-// its state, the test image's OCI image runs it unprivileged, or privileged when
+// its state, the test image's OCI image, which its stream loads, runs it unprivileged, or privileged when
 // CHALKOS_CONTAINER_PRIVILEGED is 1, and chalkctl operates it until chalkd refuses what a container
 // cannot do. The flake's app container-test runs it with CHALKOS_CONTAINER_IMAGE, the output of
 // the test image of the container platform, CHALKLAB_CHALKCTL and CHALKLAB_SECRETS; without them
@@ -26,6 +26,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/lab/labtest"
 	"github.com/chalkos-dev/chalkos/pkg/pki"
 	"github.com/chalkos-dev/chalkos/pkg/reason"
+	"github.com/chalkos-dev/chalkos/pkg/schema"
 	"github.com/chalkos-dev/chalkos/pkg/sdk"
 	"github.com/chalkos-dev/chalkos/pkg/testwait"
 )
@@ -79,7 +80,20 @@ func TestContainerNode(t *testing.T) {
 	if err != nil || !strings.Contains(out, "n1: wrote an installed state for image test-container (container, root hash ") {
 		t.Fatalf("node state: %v", err)
 	}
-	c := start(t, filepath.Join(image, "oci"), state, privileged)
+	c := start(t, filepath.Join(image, "stream"), state, privileged)
+	// The image's config names its name and root hash for docker inspect.
+	data, err := os.ReadFile(filepath.Join(image, "image", "metadata.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	md, err := schema.ParseMetadata(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	labels := docker(t, "inspect", "--format", `{{index .Config.Labels "dev.chalkos.image.name"}} {{index .Config.Labels "dev.chalkos.image.root-hash"}}`, c.name)
+	if want := md.Name + " " + md.RootHash; strings.TrimSpace(labels) != want {
+		t.Errorf("the container's labels name %q, not %q", strings.TrimSpace(labels), want)
+	}
 	node := func(args ...string) (string, error) { return chalkctl(append(args, "--address", "n1="+c.addr)...) }
 	conn := c.dial(t)
 

@@ -24,6 +24,9 @@ layers, checks them against --cert, and writes a new layout with them in place o
 and a new manifest; the store, hash tree and contract layers are copied as they are. It prints the
 new manifest's digest.
 
+sign signs images of the disk format alone: it refuses a container image's layout or image
+directory, which has no UKI or boot loader.
+
 ## Flags
 
 | Flag | Type | Default | Description |

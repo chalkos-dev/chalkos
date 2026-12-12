@@ -29,3 +29,15 @@ func SetFastRetries(t *testing.T) {
 
 // Passable is passable.
 var Passable = passable
+
+// Tail is the tail of a stream's standard error that its error keeps, of max bytes.
+func Tail(max int) interface {
+	Write([]byte) (int, error)
+	String() string
+} {
+	return &tailString{tail{max: max}}
+}
+
+type tailString struct{ tail }
+
+func (t *tailString) String() string { return string(t.b) }

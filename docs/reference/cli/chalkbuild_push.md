@@ -14,7 +14,12 @@ pull --layout writes it, to a registry, and prints the reference of its root man
 &lt;repository>@sha256:&lt;digest>, which cluster files name as the image's oci source. The reference to
 push to names its registry and a tag or a digest. The push writes every manifest of the image by
 digest, the root first and then those that refer to it, such as a container image's contract,
-and the tag last, so the tag never names an image whose contract the registry lacks. Some registries, Quay among them, reject a
+and the tag last, so the tag never names an image whose contract the registry lacks; stderr names
+each manifest it attached. A registry with the OCI referrers API indexes the contract, and on one
+without, such as GHCR, the sha256-&lt;digest> fallback tag lists it. Rerunning an interrupted push
+completes it. Push one image at a time: two pushes that attach to one image at once can lose an
+entry of its fallback tag. On GHCR, keep the untagged versions and the sha256-* tags, which hold
+the contract as they hold cosign's signatures. Some registries, Quay among them, reject a
 manifest of an artifact type they do not recognize unless an operator allow-lists it; the
 registry's own documentation names the setting.
 

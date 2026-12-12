@@ -56,6 +56,7 @@ let
       "module-policy"
       "no-shell"
       "no-shell-calls"
+      "release-container"
       "rules"
       "sbom"
     ];

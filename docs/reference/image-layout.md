@@ -362,8 +362,10 @@ through its `subject`, an OCI referrer. chalkctl finds it through the registry's
 through the tag `sha256-<runnable digest>` on a registry without that API, such as GHCR, as
 cosign finds its signatures.
 
-The runnable manifest carries four annotations besides the image's own
-[annotations](#oci-annotations):
+The runnable manifest has the layers of the image's `stream`, gzipped, and its config, which
+names the entry point `chalkd container-init` and carries the labels `dev.chalkos.image.name` and
+`dev.chalkos.image.root-hash`, so `docker inspect` shows them. It carries four annotations
+besides the image's own [annotations](#oci-annotations):
 
 | Annotation | Value |
 | --- | --- |
@@ -450,8 +452,9 @@ cosign's signatures beside the contract:
 
 The contract manifest has no tag of its own. A registry cleanup that deletes untagged manifests
 removes it, so keep the `sha256-*` tags and the manifests they name, as cosign's signatures need
-too. An OCI image layout of a container image, as
-[`chalkbuild pull --layout`](cli/chalkbuild_pull.md) writes it, names the runnable manifest first
+too. An OCI image layout of a container image, as the image's `oci` attribute,
+[`chalkbuild oci`](cli/chalkbuild_oci.md) and
+[`chalkbuild pull --layout`](cli/chalkbuild_pull.md) write it, names the runnable manifest first
 and the contract second in its `index.json`, and [`chalkbuild push`](cli/chalkbuild_push.md)
 pushes both by digest before it tags the runnable manifest.
 

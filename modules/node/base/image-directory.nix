@@ -160,6 +160,13 @@ in
     chalkosMetadata = metadata;
     chalkosMetadataWith = metadataWith;
     chalkosContractLinks = contractLinks;
+    # What chalkbuild oci writes the image's OCI layout from, as mkImage's oci runs it: the image
+    # directory, and the inputs the image's format takes besides, by the name of their flag. A
+    # node image's directory holds the whole image; a platform whose build writes more sets its own.
+    chalkosOCIBuild = {
+      directory = "${config.system.build.chalkosImage}";
+      inputs = { };
+    };
     chalkosImage =
       let
         image = config.system.build.image;

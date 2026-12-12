@@ -105,12 +105,18 @@ let
       # The image's chalkos.tests, which a flake exports as its checks so nix flake check runs them.
       tests = system.config.system.build.chalkosTests;
     }
-    # The image directory as an OCI image layout, which the image's own nixpkgs builds as it
-    # builds chalkd. A container image's directory holds its runnable OCI image instead.
-    // lib.optionalAttrs (cfg.platform != "container") {
-      oci = pkgs.runCommand "chalkos-${cfg.name}-oci" {
-        nativeBuildInputs = [ pkgs.chalkos.chalkbuild ];
-      } "chalkbuild oci ${image} $out";
+    # The image as an OCI image layout, which the image's own nixpkgs builds as it builds chalkd,
+    # in the format chalkbuild oci reads from metadata.json's platform, from what the image's
+    # platform names in chalkosOCIBuild.
+    // {
+      oci =
+        let
+          build = system.config.system.build.chalkosOCIBuild;
+          inputs = lib.concatStrings (lib.mapAttrsToList (input: path: "--${input} ${path} ") build.inputs);
+        in
+        pkgs.runCommand "chalkos-${cfg.name}-oci" {
+          nativeBuildInputs = [ pkgs.chalkos.chalkbuild ];
+        } "chalkbuild oci ${inputs}${build.directory} $out";
     }
     # A KVM image's raw disk as a KubeVirt containerDisk, an OCI image layout, which the image's
     # own nixpkgs builds.
@@ -207,7 +213,7 @@ in
       );
 
   # Each image's OCI image layout, evaluated NixOS system and tests.
-  ociOf = images: lib.mapAttrs (_: i: i.oci) (lib.filterAttrs (_: i: i ? oci) (imagesOf images));
+  ociOf = images: lib.mapAttrs (_: i: i.oci) (imagesOf images);
   nixosOf = images: lib.mapAttrs (_: i: i.nixos) (imagesOf images);
   testsOf = images: lib.mapAttrs (_: i: i.tests) (imagesOf images);
 }
