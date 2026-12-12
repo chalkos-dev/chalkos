@@ -60,16 +60,16 @@ func pushCommand() *cobra.Command {
 		Example: pushExample,
 		Args:    cli.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return push(cmd.Context(), cmd.OutOrStdout(), reg, args[0], args[1])
+			return push(cmd.Context(), cmd.OutOrStdout(), cmd.ErrOrStderr(), reg, args[0], args[1])
 		},
 	}
 	reg.AddFlags(cmd.Flags())
 	return cmd
 }
 
-// push pushes the image of the layout dir to ref and prints the pushed manifest's reference by
-// digest.
-func push(ctx context.Context, stdout io.Writer, reg Registry, dir, ref string) error {
+// push pushes the image of the layout dir to ref, every manifest of its format, and prints the
+// root manifest's reference by digest; stderr names each referrer it attached.
+func push(ctx context.Context, stdout, stderr io.Writer, reg Registry, dir, ref string) error {
 	ms, err := ociimage.ReadLayout(ctx, dir)
 	if err != nil {
 		return err
@@ -77,6 +77,13 @@ func push(ctx context.Context, stdout io.Writer, reg Registry, dir, ref string) 
 	pinned, err := reg.Push(ctx, ms, ref)
 	if err != nil {
 		return err
+	}
+	for _, img := range ms.Referrers {
+		d, err := img.Digest()
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(stderr, "attached %s (%s on %s, root hash %.12s)\n", d, ms.Metadata.Name, ms.Header.Platform, ms.Header.RootHash)
 	}
 	fmt.Fprintln(stdout, pinned)
 	return nil

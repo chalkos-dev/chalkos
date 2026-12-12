@@ -12,6 +12,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/chalkos-dev/chalkos/pkg/cli"
+	"github.com/chalkos-dev/chalkos/pkg/imagesign"
 	"github.com/chalkos-dev/chalkos/pkg/ociimage"
 	"github.com/chalkos-dev/chalkos/pkg/version"
 )
@@ -42,6 +43,8 @@ func hint(err error) string {
 	switch {
 	case errors.Is(err, ociimage.ErrNoReferrer):
 		return "push the container image's OCI layout with chalkbuild push, which pushes its contract with it"
+	case errors.Is(err, imagesign.ErrNoSecureBoot):
+		return "push its layout unsigned: chalkbuild sign signs images that boot under Secure Boot, such as node images"
 	case errors.As(err, &missing):
 		return fmt.Sprintf("pass the build's %s, the file %s of its output, with --%s", missing.Input, missing.Input, missing.Input)
 	}

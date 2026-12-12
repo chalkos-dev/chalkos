@@ -39,6 +39,9 @@ type Format interface {
 	// root, checked for how they bind to it, and the image's header and contract. Resolve, the
 	// function, calls it and checks the header's platform against the format.
 	Resolve(ctx context.Context, s Store, root v1.Image) (*Manifests, error)
+	// SecureBoot reports whether the format's images boot a UKI and a boot loader that Secure
+	// Boot checks, which chalkbuild sign signs.
+	SecureBoot() bool
 	// BuildInputs are the inputs of a build besides its image directory that the format takes,
 	// each required; WriteBuildLayout refuses a build without one of them or with another.
 	BuildInputs() []BuildInput

@@ -68,7 +68,7 @@ func TestSignDirectory(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	write(t, filepath.Join(in, "metadata.json"), "{}")
+	write(t, filepath.Join(in, "metadata.json"), `{"schemaVersion": 0, "id": "chalkos-installer", "name": "", "platform": null}`)
 	raw, err := os.ReadFile(filepath.Join(in, "chalkos.raw"))
 	if err != nil {
 		t.Fatal(err)

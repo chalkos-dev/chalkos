@@ -3,6 +3,7 @@ package imagesign
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -137,8 +138,8 @@ func TestSignLayoutRefusesAContainerImage(t *testing.T) {
 	if _, err := ociimage.WriteLayout(context.Background(), ocitest.ContainerImage(t, strings.Repeat("cd", 32)), in); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := SignLayout(context.Background(), in, filepath.Join(dir, "signed"), key, cert); err == nil ||
-		!strings.Contains(err.Error(), "holds an image of the container format; chalkbuild sign signs") {
+	if _, err := SignLayout(context.Background(), in, filepath.Join(dir, "signed"), key, cert); !errors.Is(err, ErrNoSecureBoot) ||
+		!strings.Contains(err.Error(), "holds an image of the container format") {
 		t.Errorf("SignLayout = %v", err)
 	}
 }

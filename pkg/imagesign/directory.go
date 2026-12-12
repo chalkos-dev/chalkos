@@ -5,13 +5,16 @@ import (
 	"crypto/x509"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 
 	"github.com/chalkos-dev/chalkos/pkg/atomicfile"
 	"github.com/chalkos-dev/chalkos/pkg/filecopy"
 	"github.com/chalkos-dev/chalkos/pkg/image"
+	"github.com/chalkos-dev/chalkos/pkg/ociimage"
 	"github.com/chalkos-dev/chalkos/pkg/pki"
+	"github.com/chalkos-dev/chalkos/pkg/schema"
 	"github.com/chalkos-dev/chalkos/pkg/secureboot"
 )
 
@@ -27,6 +30,9 @@ func SignDirectory(ctx context.Context, in, out, key, cert string) ([]string, er
 	}
 	if !info.IsDir() {
 		return nil, fmt.Errorf("%s is no image directory", in)
+	}
+	if err := checkSecureBoot(in); err != nil {
+		return nil, err
 	}
 	if err := atomicfile.CheckNew(out); err != nil {
 		return nil, err
@@ -73,6 +79,43 @@ func SignDirectory(ctx context.Context, in, out, key, cert string) ([]string, er
 	}
 	return names, nil
 }
+
+// checkSecureBoot refuses an image directory whose metadata.json names a platform of a format
+// that boots under no Secure Boot. The installer's names no platform, and a directory without
+// metadata.json holds raw images alone; both are signed.
+func checkSecureBoot(dir string) error {
+	data, err := os.ReadFile(filepath.Join(dir, "metadata.json"))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	md, err := schema.ParseMetadata(data)
+	if err != nil {
+		return fmt.Errorf("%s: %w", dir, err)
+	}
+	if md.Platform == "" {
+		return nil
+	}
+	f, err := ociimage.FormatOfPlatform(md.Platform)
+	if err != nil {
+		return fmt.Errorf("%s: %w", dir, err)
+	}
+	return checkFormat(dir, f)
+}
+
+// checkFormat refuses an image of the format f in dir unless f's images boot under Secure Boot.
+func checkFormat(dir string, f ociimage.Format) error {
+	if !f.SecureBoot() {
+		return fmt.Errorf("%s holds an image of the %s format: %w", dir, f.Name(), ErrNoSecureBoot)
+	}
+	return nil
+}
+
+// ErrNoSecureBoot is the error of an image whose format boots under no Secure Boot, such as a
+// container image: it has no UKI or boot loader to sign.
+var ErrNoSecureBoot = errors.New("an image of that format has no UKI or boot loader that Secure Boot checks")
 
 // diskImage is a disk image of an image directory and the file that describes its partitions.
 type diskImage struct{ name, partitions string }

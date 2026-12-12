@@ -7,11 +7,15 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
+	v1 "github.com/google/go-containerregistry/pkg/v1"
+
 	"github.com/chalkos-dev/chalkos/pkg/cli/clitest"
 	"github.com/chalkos-dev/chalkos/pkg/image/imagetest"
+	"github.com/chalkos-dev/chalkos/pkg/ociimage"
 	"github.com/chalkos-dev/chalkos/pkg/ociimage/ocitest"
 )
 
@@ -130,5 +134,77 @@ func TestOCIOfAContainerBuild(t *testing.T) {
 	if status != 1 || !strings.Contains(stderr, "the container format's build needs its stream") ||
 		!strings.HasSuffix(stderr, "chalkbuild: pass the build's stream, the file stream of its output, with --stream\n") {
 		t.Errorf("oci without --stream = %d, %q", status, stderr)
+	}
+}
+
+// containerLayout writes the layout of a container build with chalkbuild oci and returns it.
+func containerLayout(t *testing.T) string {
+	t.Helper()
+	b := ocitest.ContainerBuild(t, strings.Repeat("ab", 32))
+	out := filepath.Join(t.TempDir(), "oci")
+	if status, _, stderr := run("oci", "--stream", ocitest.Stream(b), b.Dir, out); status != 0 {
+		t.Fatal(stderr)
+	}
+	return out
+}
+
+// push of a container layout prints the runnable's reference and reports the contract on
+// stderr, on a registry with the referrers API and on one without; Read then finds the contract
+// by the tag. A pull of the layout brings back the same manifests, and a pull into a directory
+// the same contract layer, so a pushed and pulled container image keeps its digests.
+func TestPushContainerLayout(t *testing.T) {
+	layout := containerLayout(t)
+	built := ocitest.ReadLayout(t, layout)
+	want, err := built.Descriptors()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for kind, host := range ocitest.Registries(t) {
+		t.Run(kind, func(t *testing.T) {
+			ref := host + "/x/lab-container:v1"
+			status, stdout, stderr := run("push", layout, ref)
+			if status != 0 || stdout != host+"/x/lab-container@"+want[0].Digest.String()+"\n" ||
+				stderr != "attached "+want[1].Digest.String()+" (lab-container on container, root hash abababababab)\n" {
+				t.Fatalf("push = %d, stdout %q, stderr %q", status, stdout, stderr)
+			}
+			a, err := ociimage.Read(context.Background(), ref, nil)
+			if err != nil || a.Reference+"\n" != stdout || a.Format != ociimage.ContainerFormat ||
+				a.ContractReference != host+"/x/lab-container@"+want[1].Digest.String() {
+				t.Errorf("Read = %+v, %v", a, err)
+			}
+			pulled := filepath.Join(t.TempDir(), "pulled")
+			if status, _, stderr := run("pull", "--layout", ref, pulled); status != 0 {
+				t.Fatalf("pull --layout: %s", stderr)
+			}
+			got, err := ocitest.ReadLayout(t, pulled).Descriptors()
+			if err != nil || !slices.EqualFunc(got, want, func(a, b v1.Descriptor) bool { return a.Digest == b.Digest }) {
+				t.Errorf("the pulled layout names %v, %v; want %v", got, err, want)
+			}
+			dir := filepath.Join(t.TempDir(), "dir")
+			if status, _, stderr := run("pull", ref, dir); status != 0 {
+				t.Fatalf("pull: %s", stderr)
+			}
+			c, err := ociimage.ReadContractDir(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if data, err := c.Tar(); err != nil || ociimage.BytesBlob(ociimage.ContractType, data).Digest != built.ContractDigest {
+				t.Errorf("the pulled directory's contract is not the contract the image pins: %v", err)
+			}
+		})
+	}
+}
+
+// sign refuses a container image's layout and its image directory, naming the format.
+func TestSignRefusesAContainerImage(t *testing.T) {
+	dir := t.TempDir()
+	key, cert, _ := imagetest.Signer(t, dir, "db")
+	layout := containerLayout(t)
+	for _, in := range []string{layout, ocitest.ContainerBuild(t, strings.Repeat("cd", 32)).Dir} {
+		status, _, stderr := run("sign", "--key", key, "--cert", cert, in, filepath.Join(t.TempDir(), "signed"))
+		if status != 1 || !strings.Contains(stderr, in+" holds an image of the container format: an image of that format has no UKI or boot loader that Secure Boot checks") ||
+			!strings.HasSuffix(stderr, "chalkbuild: push its layout unsigned: chalkbuild sign signs images that boot under Secure Boot, such as node images\n") {
+			t.Errorf("sign %s = %d, %q", in, status, stderr)
+		}
 	}
 }

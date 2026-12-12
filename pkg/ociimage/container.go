@@ -149,6 +149,9 @@ func containerManifests(root, img v1.Image, pinned v1.Hash, rootHash, name strin
 	return &Manifests{Format: ContainerFormat, Root: root, Referrers: []v1.Image{img}, Header: h, Contract: c, Metadata: md, ContractManifest: img, ContractDigest: pinned}, nil
 }
 
+// SecureBoot is false: a container runs on its host's kernel and boots nothing.
+func (containerFormat) SecureBoot() bool { return false }
+
 // BuildInputs is the stream, the program that writes the runnable image.
 func (containerFormat) BuildInputs() []BuildInput { return []BuildInput{StreamInput} }
 

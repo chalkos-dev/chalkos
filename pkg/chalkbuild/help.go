@@ -68,7 +68,12 @@ pull --layout writes it, to a registry, and prints the reference of its root man
 <repository>@sha256:<digest>, which cluster files name as the image's oci source. The reference to
 push to names its registry and a tag or a digest. The push writes every manifest of the image by
 digest, the root first and then those that refer to it, such as a container image's contract,
-and the tag last, so the tag never names an image whose contract the registry lacks. Some registries, Quay among them, reject a
+and the tag last, so the tag never names an image whose contract the registry lacks; stderr names
+each manifest it attached. A registry with the OCI referrers API indexes the contract, and on one
+without, such as GHCR, the sha256-<digest> fallback tag lists it. Rerunning an interrupted push
+completes it. Push one image at a time: two pushes that attach to one image at once can lose an
+entry of its fallback tag. On GHCR, keep the untagged versions and the sha256-* tags, which hold
+the contract as they hold cosign's signatures. Some registries, Quay among them, reject a
 manifest of an artifact type they do not recognize unless an operator allow-lists it; the
 registry's own documentation names the setting.
 
@@ -172,7 +177,10 @@ client file.
 Given an OCI image layout, as chalkbuild oci writes it, it signs copies of the UKI and boot-loader
 layers, checks them against --cert, and writes a new layout with them in place of the old layers
 and a new manifest; the store, hash tree and contract layers are copied as they are. It prints the
-new manifest's digest.`
+new manifest's digest.
+
+sign signs images of the disk format alone: it refuses a container image's layout or image
+directory, which has no UKI or boot loader.`
 
 const signExample = `  # Sign the build of the node-metal image into the directory the cluster files name.
   chalkbuild sign --key db.key --cert db.crt images/node-metal images/node-metal-signed

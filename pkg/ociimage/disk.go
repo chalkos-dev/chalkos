@@ -53,6 +53,9 @@ func (diskFormat) Resolve(_ context.Context, _ Store, root v1.Image) (*Manifests
 	return &Manifests{Format: DiskFormat, Root: root, Header: h, Contract: c, Metadata: md, ContractManifest: root, ContractDigest: cd.Digest}, nil
 }
 
+// SecureBoot is true: a node image boots its UKI through its boot loader.
+func (diskFormat) SecureBoot() bool { return true }
+
 // BuildInputs are none: the image directory holds the whole image.
 func (diskFormat) BuildInputs() []BuildInput { return nil }
 
