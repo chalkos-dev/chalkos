@@ -217,6 +217,9 @@ and exits with 1 after a line such as `chalkbuild: 1 of 4 copies failed`. `--ca`
 credentials of docker's config. Without `--from`, `chalkbuild copy` reads each image from its
 registry and pushes it straight to the `--to` registries.
 
+A chalkos image goes with every manifest of its format, such as a container image's contract, as
+[Carry a container image into an air gap](#carry-a-container-image-into-an-air-gap) shows.
+
 ## Name the digest in the cluster files
 
 The image's `source` in the Cluster's `images` takes the reference as `oci`, in place of
@@ -368,6 +371,41 @@ cosign verify ghcr.io/example/lab-container@sha256:<runnable digest> \
 cosign verify ghcr.io/example/lab-container@sha256:<contract digest> \
   --certificate-identity <identity> --certificate-oidc-issuer <issuer>
 ```
+
+### Carry a container image into an air gap
+
+`chalkbuild pull --layout` writes both manifests, with every layer of the runnable image, and
+`chalkbuild push` of that layout publishes them under the same digests:
+
+```console
+$ chalkbuild pull --layout ghcr.io/example/lab-container:v1.2.0 oci/lab-container
+$ chalkbuild push --client-file admin.json oci/lab-container \
+    192.168.1.11:5000/ghcr.io/example/lab-container:v1.2.0
+```
+
+`chalkbuild copy` carries a container image with the cluster's other images. It reads the
+image's format from the runnable manifest, finds the contract as its referrer, and copies both:
+
+```console
+$ chalkbuild copy --to images/containers ghcr.io/example/lab-container:v1.2.0@sha256:9f2c41d0a7e3…
+copied ghcr.io/example/lab-container:v1.2.0@sha256:9f2c41d0a7e3… (container format, referrer sha256:c07a7c1e5d3b…) to images/containers
+$ chalkbuild copy --from images/containers --client-file admin.json --to 192.168.1.11:5000 \
+    ghcr.io/example/lab-container:v1.2.0@sha256:9f2c41d0a7e3…
+copied ghcr.io/example/lab-container:v1.2.0@sha256:9f2c41d0a7e3… (container format, referrer sha256:c07a7c1e5d3b…) to 192.168.1.11:5000
+```
+
+In the directory's `index.json` the contract has an entry of its artifact type without an
+`io.containerd.image.name`, so containerd's image import leaves it out;
+`ctr images import --digests` imports such an entry as an image named by its digest. A registry
+gets the runnable manifest by digest, then the contract, then the tag, as `chalkbuild push` writes
+them. Reading a container image costs a referrers lookup and a read of the contract at the source,
+and each registry destination costs a referrers lookup and a read of the contract to tell whether
+it holds the image already.
+
+A runnable image whose contract the source lacks, such as one pushed with `docker push`, fails its
+copy with `no chalkos referrer`. So does an index that holds a chalkos image; copy the image by its
+own digest. An image of no chalkos format, a KubeVirt containerDisk included, is copied as it is.
+`chalkbuild copy` copies no cosign signatures; `cosign copy` copies those.
 
 ## Install from the registry
 

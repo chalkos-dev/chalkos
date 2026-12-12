@@ -98,12 +98,8 @@ func Push(ctx context.Context, ms *Manifests, ref string, src Source) (string, e
 // retried after the index update failed finds the manifest there, uploads nothing, and would tag
 // an image whose contract no reader finds. ensureReferred adds the descriptor to that index then.
 func ensureReferred(ctx context.Context, p *remote.Pusher, repo name.Repository, opts []remote.Option, subject v1.Hash, img v1.Image, desc v1.Descriptor) error {
-	listed, err := RemoteStore(repo, opts).Referrers(ctx, subject, desc.ArtifactType)
-	if err != nil {
+	if ok, err := referred(ctx, RemoteStore(repo, opts), subject, desc); err != nil || ok {
 		return err
-	}
-	if slices.ContainsFunc(listed, func(d v1.Descriptor) bool { return d.Digest == desc.Digest }) {
-		return nil
 	}
 	m, err := img.Manifest()
 	if err != nil {

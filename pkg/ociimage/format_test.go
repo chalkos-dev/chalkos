@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
+	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -13,9 +15,11 @@ import (
 	"testing"
 
 	v1 "github.com/google/go-containerregistry/pkg/v1"
+	"github.com/google/go-containerregistry/pkg/v1/empty"
 	"github.com/google/go-containerregistry/pkg/v1/layout"
 	"github.com/google/go-containerregistry/pkg/v1/mutate"
 	"github.com/google/go-containerregistry/pkg/v1/random"
+	"github.com/google/go-containerregistry/pkg/v1/remote"
 
 	"github.com/chalkos-dev/chalkos/pkg/ociimage"
 	"github.com/chalkos-dev/chalkos/pkg/ociimage/ocitest"
@@ -250,6 +254,62 @@ func TestPushEveryFormat(t *testing.T) {
 	}
 }
 
+// Referred finds each format's image referred in registries with and without the referrers API
+// once every manifest is pushed, and not while the root alone is there unless the format has no
+// referrers.
+func TestReferredEveryFormat(t *testing.T) {
+	ctx := context.Background()
+	for kind, host := range ocitest.Registries(t) {
+		for _, fi := range ocitest.FormatImages(t) {
+			t.Run(kind+"/"+fi.Format.Name(), func(t *testing.T) {
+				ref := host + "/x/" + fi.Format.Name() + ":v1"
+				r, err := ociimage.ParseReference(ref)
+				if err != nil {
+					t.Fatal(err)
+				}
+				r, opts, err := ociimage.Remote(r, ocitest.Source(t, ref))
+				if err != nil {
+					t.Fatal(err)
+				}
+				s := ociimage.RemoteStore(r.Context(), opts)
+				ocitest.Push(t, fi.Image.Root, ref)
+				if got, err := fi.Image.Referred(ctx, s); err != nil || got != (len(fi.Image.Referrers) == 0) {
+					t.Errorf("Referred with the root alone = %v, %v", got, err)
+				}
+				ocitest.PushManifests(t, fi.Image, ref)
+				if got, err := fi.Image.Referred(ctx, s); err != nil || !got {
+					t.Errorf("Referred with every manifest = %v, %v", got, err)
+				}
+				// A referrer whose layer or manifest is deleted after it was listed is missing.
+				descs, _ := fi.Image.Descriptors()
+				for _, img := range fi.Image.Referrers {
+					m, _ := img.Manifest()
+					for _, l := range m.Layers {
+						req, _ := http.NewRequestWithContext(ctx, http.MethodDelete, "http://"+host+"/v2/x/"+fi.Format.Name()+"/blobs/"+l.Digest.String(), nil)
+						resp, err := http.DefaultClient.Do(req)
+						if err != nil || resp.StatusCode != http.StatusAccepted {
+							t.Fatalf("delete the layer %s = %v, %v", l.Digest, resp, err)
+						}
+						resp.Body.Close()
+						if got, err := fi.Image.Referred(ctx, s); err != nil || got {
+							t.Errorf("Referred without the layer %s = %v, %v", l.Digest, got, err)
+						}
+						ocitest.PushManifests(t, fi.Image, ref)
+					}
+				}
+				for _, d := range descs[1:] {
+					if err := remote.Delete(r.Context().Digest(d.Digest.String()), opts...); err != nil {
+						t.Fatal(err)
+					}
+					if got, err := fi.Image.Referred(ctx, s); err != nil || got {
+						t.Errorf("Referred without the manifest %s = %v, %v", d.Digest, got, err)
+					}
+				}
+			})
+		}
+	}
+}
+
 // ReadLayout refuses a layout whose index.json lists other manifests than the image's format
 // names, in another order or with one more.
 func TestReadLayoutRefusesOtherEntries(t *testing.T) {
@@ -302,5 +362,211 @@ func TestFillLayoutWritesARepeatedLayerOnce(t *testing.T) {
 	}
 	if len(m.Layers) != 3 || m.Layers[0].Digest != m.Layers[2].Digest {
 		t.Errorf("the manifest lists %v", m.Layers)
+	}
+}
+
+// indexOf is the index manifest of the layout dir.
+func indexOf(t *testing.T, dir string) *v1.IndexManifest {
+	t.Helper()
+	idx, err := layout.ImageIndexFromPath(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	im, err := idx.IndexManifest()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return im
+}
+
+// AppendLayout adds each format's image to a layout of another image: the root's entry with its
+// annotations, then the referrers', each once, and LayoutStore resolves the image there. It adds
+// nothing to a layout that holds the image, and writes a referrer's manifest again once deleted.
+func TestAppendLayoutEveryFormat(t *testing.T) {
+	ctx := context.Background()
+	for _, fi := range ocitest.FormatImages(t) {
+		t.Run(fi.Format.Name(), func(t *testing.T) {
+			dir := t.TempDir()
+			p, err := layout.Write(dir, empty.Index)
+			if err != nil {
+				t.Fatal(err)
+			}
+			other, err := random.Image(16, 1)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := p.AppendImage(other); err != nil {
+				t.Fatal(err)
+			}
+			want, _ := fi.Image.Descriptors()
+			for i, name := range []string{"a", "a", "b"} {
+				added, err := ociimage.AppendLayout(ctx, fi.Image, dir, map[string]string{"name": name})
+				if err != nil || added != (i != 1) {
+					t.Fatalf("AppendLayout %d (%s) = %v, %v", i+1, name, added, err)
+				}
+			}
+			im := indexOf(t, dir)
+			var got []string
+			for _, d := range im.Manifests[1:] {
+				got = append(got, d.Digest.String()+" "+d.ArtifactType+" "+d.Annotations["name"])
+			}
+			wantEntries := []string{want[0].Digest.String() + " " + want[0].ArtifactType + " a"}
+			for _, d := range want[1:] {
+				wantEntries = append(wantEntries, d.Digest.String()+" "+d.ArtifactType+" ")
+			}
+			wantEntries = append(wantEntries, want[0].Digest.String()+" "+want[0].ArtifactType+" b")
+			if !slices.Equal(got, wantEntries) {
+				t.Errorf("index.json names %q after the other image, want %q", got, wantEntries)
+			}
+			if fi, err := os.Stat(filepath.Join(dir, "index.json")); err != nil || fi.Mode().Perm() != 0o644 {
+				t.Errorf("index.json = %v, %v; want the mode 0644", fi, err)
+			}
+			idx, err := layout.ImageIndexFromPath(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ms, err := ociimage.Resolve(ctx, ociimage.LayoutStore(idx), fi.Image.Root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if d, _ := ms.Descriptors(); !slices.EqualFunc(d, want, func(a, b v1.Descriptor) bool { return a.Digest == b.Digest }) {
+				t.Errorf("Resolve in the layout = %v, want %v", d, want)
+			}
+			// A manifest, config or layer deleted from the layout is written again.
+			var blobs []v1.Hash
+			for _, img := range fi.Image.All() {
+				m, _ := img.Manifest()
+				d, _ := img.Digest()
+				blobs = append(blobs, d, m.Config.Digest)
+				for _, l := range m.Layers {
+					blobs = append(blobs, l.Digest)
+				}
+			}
+			for _, d := range blobs {
+				blob := filepath.Join(dir, "blobs", "sha256", d.Hex)
+				if err := os.Remove(blob); err != nil {
+					t.Fatal(err)
+				}
+				if added, err := ociimage.AppendLayout(ctx, fi.Image, dir, map[string]string{"name": "a"}); err != nil || !added {
+					t.Errorf("AppendLayout without the blob %s = %v, %v", d, added, err)
+				}
+				if _, err := os.Stat(blob); err != nil || len(indexOf(t, dir).Manifests) != len(im.Manifests) {
+					t.Errorf("AppendLayout wrote the blob %s: %v, and named %d manifests, want %d", d, err, len(indexOf(t, dir).Manifests), len(im.Manifests))
+				}
+			}
+		})
+	}
+}
+
+// LayoutStore passes over a contract entry it cannot read when it finds another image's contract,
+// and fails with its error when it finds none.
+func TestLayoutStoreReferrersPassOverUnreadable(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	if _, err := layout.Write(dir, empty.Index); err != nil {
+		t.Fatal(err)
+	}
+	a, b := ocitest.ContainerImage(t, strings.Repeat("ab", 32)), ocitest.ContainerImage(t, strings.Repeat("cd", 32))
+	for _, ms := range []*ociimage.Manifests{a, b} {
+		if _, err := ociimage.AppendLayout(ctx, ms, dir, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	broken, _ := b.Referrers[0].Digest()
+	if err := os.Remove(filepath.Join(dir, "blobs", "sha256", broken.Hex)); err != nil {
+		t.Fatal(err)
+	}
+	idx, err := layout.ImageIndexFromPath(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ociimage.Resolve(ctx, ociimage.LayoutStore(idx), a.Root); err != nil {
+		t.Errorf("Resolve of the image with its contract = %v", err)
+	}
+	if _, err := ociimage.Resolve(ctx, ociimage.LayoutStore(idx), b.Root); err == nil || !strings.Contains(err.Error(), "its index.json entry "+broken.String()) {
+		t.Errorf("Resolve of the image without its contract = %v", err)
+	}
+}
+
+// hookImage is an image that runs hook once, when a layer's content is first opened.
+type hookImage struct {
+	v1.Image
+	hook *sync.Once
+	run  func()
+}
+
+func (h hookImage) LayerByDigest(d v1.Hash) (v1.Layer, error) {
+	l, err := h.Image.LayerByDigest(d)
+	return hookLayer{l, h}, err
+}
+
+type hookLayer struct {
+	v1.Layer
+	h hookImage
+}
+
+func (l hookLayer) Compressed() (io.ReadCloser, error) {
+	l.h.hook.Do(l.h.run)
+	return l.Layer.Compressed()
+}
+
+// Two AppendLayouts into one layout keep both images' entries when one commits its entries
+// while the other writes its blobs.
+func TestAppendLayoutKeepsAConcurrentAppend(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	if _, err := layout.Write(dir, empty.Index); err != nil {
+		t.Fatal(err)
+	}
+	b := &ociimage.Manifests{Format: ociimage.ContainerFormat, Root: ocitest.Plain(t)}
+	a := &ociimage.Manifests{Format: ociimage.ContainerFormat, Root: hookImage{Image: ocitest.Plain(t), hook: &sync.Once{}, run: func() {
+		if _, err := ociimage.AppendLayout(ctx, b, dir, map[string]string{"name": "b"}); err != nil {
+			t.Error(err)
+		}
+	}}}
+	if _, err := ociimage.AppendLayout(ctx, a, dir, map[string]string{"name": "a"}); err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, d := range indexOf(t, dir).Manifests {
+		names = append(names, d.Annotations["name"])
+	}
+	if !slices.Equal(names, []string{"b", "a"}) {
+		t.Errorf("index.json names %q, want b and a", names)
+	}
+}
+
+// AppendLayout gives an entry of a referrer's digest without its artifact type, as a copy of the
+// manifest by its own digest writes one, the artifact type, so LayoutStore finds the referrer.
+func TestAppendLayoutGivesAReferrerItsArtifactType(t *testing.T) {
+	ctx := context.Background()
+	ms := ocitest.ContainerImage(t, strings.Repeat("cd", 32))
+	dir := t.TempDir()
+	p, err := layout.Write(dir, empty.Index)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := ociimage.WriteImage(ctx, dir, ms.Referrers[0]); err != nil {
+		t.Fatal(err)
+	}
+	descs, _ := ms.Descriptors()
+	bare := descs[1]
+	bare.ArtifactType = ""
+	if err := p.AppendDescriptor(bare); err != nil {
+		t.Fatal(err)
+	}
+	if added, err := ociimage.AppendLayout(ctx, ms, dir, nil); err != nil || !added {
+		t.Fatalf("AppendLayout = %v, %v", added, err)
+	}
+	im := indexOf(t, dir)
+	if len(im.Manifests) != 2 || im.Manifests[0].Digest != descs[1].Digest || im.Manifests[0].ArtifactType != ociimage.ContractArtifactType {
+		t.Errorf("index.json = %+v", im.Manifests)
+	}
+	idx, err := layout.ImageIndexFromPath(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ociimage.Resolve(ctx, ociimage.LayoutStore(idx), ms.Root); err != nil {
+		t.Errorf("Resolve in the layout = %v", err)
 	}
 }

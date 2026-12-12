@@ -40,7 +40,10 @@ func Execute(ctx context.Context, root *cobra.Command) int {
 // hint is what an image author can do about err, which chalkbuild prints after it.
 func hint(err error) string {
 	var missing *ociimage.MissingInputError
+	var read *readError
 	switch {
+	case errors.Is(err, ociimage.ErrNoReferrer) && errors.As(err, &read) && read.dir != "":
+		return "copy the image into the directory again from a registry that holds its contract"
 	case errors.Is(err, ociimage.ErrNoReferrer):
 		return "push the container image's OCI layout with chalkbuild push, which pushes its contract with it"
 	case errors.Is(err, imagesign.ErrNoSecureBoot):

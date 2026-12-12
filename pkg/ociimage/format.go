@@ -93,6 +93,49 @@ func (ms *Manifests) Descriptors() ([]v1.Descriptor, error) {
 	return out, nil
 }
 
+// Referred reports whether s holds each referrer of the image as a reader that resolves the root
+// there finds it: listed among the referrers of the root, and served by its digest with its
+// config and layers. It is true for an image without referrers.
+func (ms *Manifests) Referred(ctx context.Context, s Store) (bool, error) {
+	descs, err := ms.Descriptors()
+	if err != nil {
+		return false, err
+	}
+	for _, d := range descs[1:] {
+		if ok, err := referred(ctx, s, descs[0].Digest, d); err != nil || !ok {
+			return false, err
+		}
+	}
+	return true, nil
+}
+
+// referred reports whether s lists the manifest d among the referrers of subject and serves it,
+// with its config and layers where s is a blobStore. A listed manifest that s fails to serve, such
+// as one deleted after its listing, counts as missing; a write that follows meets any other cause.
+func referred(ctx context.Context, s Store, subject v1.Hash, d v1.Descriptor) (bool, error) {
+	listed, err := s.Referrers(ctx, subject, d.ArtifactType)
+	if err != nil {
+		return false, err
+	}
+	if !slices.ContainsFunc(listed, func(l v1.Descriptor) bool { return l.Digest == d.Digest }) {
+		return false, nil
+	}
+	img, err := s.Image(ctx, d.Digest)
+	if err != nil {
+		return false, nil
+	}
+	if bs, ok := s.(blobStore); ok {
+		return bs.hasBlobs(ctx, img)
+	}
+	return true, nil
+}
+
+// blobStore is a Store that tells whether it holds an image's config and layers, which Image
+// serves without them: a registry's.
+type blobStore interface {
+	hasBlobs(ctx context.Context, img v1.Image) (bool, error)
+}
+
 // descriptorOf is the descriptor of img's manifest, with its artifact type.
 func descriptorOf(img v1.Image) (v1.Descriptor, error) {
 	raw, err := img.RawManifest()
