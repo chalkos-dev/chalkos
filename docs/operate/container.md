@@ -17,8 +17,8 @@ it at `127.0.0.1:50443`. The examples use the cluster `lab`.
 In short:
 
 ```sh
-nix build .#images.lab-container
-./result/oci | docker load
+nix build .#lab-container
+./result/stream | docker load
 chalkctl node state n1 --out state/n1
 docker run -d --name n1 --hostname n1 --cgroupns=private --tty --read-only \
   --cap-add SYS_ADMIN --cap-add NET_ADMIN \
@@ -75,6 +75,16 @@ images = chalkos.lib.mkImages {
 };
 ```
 
+The flake exports the image as a package, as [Your first image flake](../build/first-image.md)
+exports `node-metal`, and its OCI layout too when the image goes to a registry:
+
+```nix
+packages.${system} = {
+  inherit (images) lab-container;
+  lab-container-oci = images.lab-container.oci;
+};
+```
+
 The examples run `lab.nix`, a module with a `Motd` kind, an output rendered from it and a unit
 that logs it. chalkd restarts the unit when the output changes:
 
@@ -122,13 +132,20 @@ in
 The build gives two things:
 
 ```sh
-nix build .#images.lab-container
+nix build .#lab-container
 ```
 
 - `result/image` is the image directory that chalkctl reads, with the image's metadata and
   schemas. It holds no disk image.
-- `result/oci` is a program that writes the runnable OCI image to its standard output, for
+- `result/stream` is a program that writes the runnable OCI image to its standard output, for
   `docker load`.
+
+The image's config carries the labels `dev.chalkos.image.name` and `dev.chalkos.image.root-hash`,
+so `docker inspect` shows which image a container runs.
+
+To push the image to a registry, build its OCI layout, the package `lab-container-oci`, and push
+that with `chalkbuild push`, as [Publish your images](../build/publish-images.md#container-images)
+describes. The layout holds the runnable image and its contract.
 
 The OCI image holds no shell. Its entry point is `chalkd container-init`, which prepares the
 container and then runs the image's systemd.
@@ -262,7 +279,7 @@ root. Remove them with root's rights. On a rootless host, the container's root i
 Load the OCI image into Docker. The tag is the first 12 characters of the image's root hash:
 
 ```console
-$ ./result/oci | docker load
+$ ./result/stream | docker load
 Loaded image: chalkos/lab-container:0e3f96ab5f28
 ```
 

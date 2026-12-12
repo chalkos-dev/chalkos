@@ -300,6 +300,75 @@ the image's parts, uncompressed.
 [Image and partition layout](../reference/image-layout.md#oci-artifact)
 lists the media types and the header's fields.
 
+## Container images
+
+An image of the container platform publishes the same way, with three differences: its layout
+holds two manifests, it takes no Secure Boot signature, and Docker runs the pushed reference too.
+[Run a node in a container](../operate/container.md) covers running it.
+
+Export the image and its layout as packages of the flake, as [Expose the layout](#expose-the-layout)
+does for `node-metal`, and build the layout:
+
+```nix
+packages.x86_64-linux = {
+  inherit (images) lab-container;
+  lab-container-oci = images.lab-container.oci;
+};
+```
+
+```sh
+nix build .#lab-container-oci -o oci/lab-container
+```
+
+The image's `oci` attribute runs `chalkbuild oci` on the build's image directory, `image/`, and
+on its stream, the program that writes the runnable image for `docker load`. By hand, from a
+build that `nix build` already wrote:
+
+```console
+$ nix build .#lab-container
+$ chalkbuild oci --stream result/stream result/image oci/lab-container
+wrote oci/lab-container, manifest sha256:9f2c41d0a7e3…, referrer sha256:c07a7c1e5d3b…
+```
+
+The first manifest is the runnable image, with gzip layers, which Docker and containerlab run.
+The second is the image's contract, an OCI artifact of the type
+`application/vnd.chalkos.image.contract.v1` whose `subject` names the runnable manifest, which
+chalkctl reads. The runnable manifest pins the contract by the digest of its contract layer, so the
+runnable image's digest fixes the contract too.
+[Container images in registries](../reference/image-layout.md#container-referrers) describes both.
+`chalkbuild oci` picks the layout's format from the platform `metadata.json` names, and refuses a
+container image's directory without `--stream`.
+
+Skip [Sign the layout](#sign-the-layout): `chalkbuild sign` refuses a container image, which has
+no UKI or boot loader. Push the layout as any other:
+
+```console
+$ chalkbuild push oci/lab-container ghcr.io/example/lab-container:v1.2.0
+attached sha256:c07a7c1e5d3b… (lab-container on container, root hash 0e3f96ab5f28)
+ghcr.io/example/lab-container@sha256:9f2c41d0a7e3…
+```
+
+Standard output is the runnable image's reference by digest, which the cluster files' `oci`
+source and `docker run` both name. Standard error names the contract the push attached. The push
+writes the runnable manifest by digest, then the contract, then the tag, so the tag never names an
+image whose contract the registry lacks; rerunning an interrupted push completes it.
+
+A registry with the OCI referrers API indexes the contract. On one without it, such as GHCR, the
+contract lives in the `sha256-<digest>` tag, as cosign's signatures do. The contract has no tag of
+its own, so a cleanup of untagged versions on GHCR deletes it: keep the untagged versions and the
+`sha256-*` tags of the image's repository. Push one image at a time, because two pushes that attach
+to one image at once can lose an entry of that tag.
+
+A release signs both digests with cosign, and `cosign verify` checks each, with the identity and
+issuer of [Release your own images](release-your-images.md#verify-what-you-pulled):
+
+```sh
+cosign verify ghcr.io/example/lab-container@sha256:<runnable digest> \
+  --certificate-identity <identity> --certificate-oidc-issuer <issuer>
+cosign verify ghcr.io/example/lab-container@sha256:<contract digest> \
+  --certificate-identity <identity> --certificate-oidc-issuer <issuer>
+```
+
 ## Install from the registry
 
 `chalkctl install` without `--image`, on a machine that runs the installer, sends the installer
