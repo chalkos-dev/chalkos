@@ -5,6 +5,7 @@ import (
 	"context"
 	"io"
 	"maps"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -13,6 +14,11 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/image/imagetest"
 	"github.com/chalkos-dev/chalkos/pkg/ociimage/ocitest"
 )
+
+func TestMain(m *testing.M) {
+	ocitest.RunStream()
+	os.Exit(m.Run())
+}
 
 // run runs chalkbuild with the arguments and returns its exit status and output.
 func run(args ...string) (status int, stdout, stderr string) {
@@ -100,5 +106,29 @@ func TestPullHintsAtTheContract(t *testing.T) {
 	if status := Execute(context.Background(), root); status != 1 || !strings.Contains(stderr.String(), "no chalkos referrer") ||
 		!strings.HasSuffix(stderr.String(), "chalkbuild: push the container image's OCI layout with chalkbuild push, which pushes its contract with it\n") {
 		t.Errorf("pull = %d, stderr %q", status, stderr.String())
+	}
+}
+
+// chalkbuild oci of a container build writes its layout and prints the runnable's and the
+// contract's digests; without --stream it says what is missing and how to pass it.
+func TestOCIOfAContainerBuild(t *testing.T) {
+	b := ocitest.ContainerBuild(t, strings.Repeat("ab", 32))
+	out := filepath.Join(t.TempDir(), "oci")
+	status, stdout, stderr := run("oci", "--stream", ocitest.Stream(b), b.Dir, out)
+	if status != 0 || !strings.HasPrefix(stdout, "wrote "+out+", manifest sha256:") || !strings.Contains(stdout, ", referrer sha256:") {
+		t.Fatalf("oci = %d, stdout %q, stderr %q", status, stdout, stderr)
+	}
+	ms := ocitest.ReadLayout(t, out)
+	descs, err := ms.Descriptors()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "wrote " + out + ", manifest " + descs[0].Digest.String() + ", referrer " + descs[1].Digest.String() + "\n"; stdout != want {
+		t.Errorf("oci printed %q, want %q", stdout, want)
+	}
+	status, _, stderr = run("oci", b.Dir, filepath.Join(t.TempDir(), "oci"))
+	if status != 1 || !strings.Contains(stderr, "the container format's build needs its stream") ||
+		!strings.HasSuffix(stderr, "chalkbuild: pass the build's stream, the file stream of its output, with --stream\n") {
+		t.Errorf("oci without --stream = %d, %q", status, stderr)
 	}
 }

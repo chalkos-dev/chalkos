@@ -7,6 +7,7 @@ package chalkbuild
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	"github.com/spf13/cobra"
 
@@ -37,8 +38,12 @@ func Execute(ctx context.Context, root *cobra.Command) int {
 
 // hint is what an image author can do about err, which chalkbuild prints after it.
 func hint(err error) string {
-	if errors.Is(err, ociimage.ErrNoReferrer) {
+	var missing *ociimage.MissingInputError
+	switch {
+	case errors.Is(err, ociimage.ErrNoReferrer):
 		return "push the container image's OCI layout with chalkbuild push, which pushes its contract with it"
+	case errors.As(err, &missing):
+		return fmt.Sprintf("pass the build's %s, the file %s of its output, with --%s", missing.Input, missing.Input, missing.Input)
 	}
 	return ""
 }
