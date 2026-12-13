@@ -134,7 +134,7 @@ The same run then publishes the release from the tagged commit:
 | Job | What it does |
 | --- | --- |
 | `dispatch` | Sends the repository dispatch `upstream-release` with the release's tag to chalkos-router, chalkos-k8s and chalkos-controller, whose `bump-upstream.yml` opens the pull request that moves each to the release, as [Dependency updates](dependencies.md#releases-reach-the-flavors) describes. It runs beside the other jobs. |
-| `plan` | Lists the images of the flake output `releaseImages`, none at present, each with its platform, and fails when `version.nix` or an image's tag is not the release's. |
+| `plan` | Lists the images of the flake output `releaseImages`, none at present, each with its platform, and fails when `version.nix` or an image's tag is not the release's, or when a run that publishes would build a commit that is not on `main`. |
 | `image <name>` | One job per image, skipped while the release has none: builds its OCI layout and its SBOM, `releaseImages.<name>.sbom`, pushes the image with `chalkbuild push` to its repository and tag, signs the digest with `cosign sign`, and each digest `chalkbuild inspect` lists as a referrer, such as a container image's contract, attests its provenance in the registry, and attaches the SBOM to the digest with `cosign attest --type spdxjson` and with a GitHub SBOM attestation. A KVM image's job also builds its containerDisk, `releaseImages.<name>.containerDisk`, pushes it with `crane push` from the flake's nixpkgs to `<name>-disk` with the same tag, since `chalkbuild push` pushes chalkos images alone, signs it and attests its provenance; it has no SBOM of its own, since it holds the same image. |
 | `assets` | Waits for the images, if any. Builds the generic installer, chalkctl and chalkbuild with their SBOMs, `chalkctl.sbom` and `chalkbuild.sbom`, compresses the installer's raw image, adds any images' SBOMs as `<image>.spdx.json`, writes `SHA256SUMS`, signs every file with `cosign sign-blob`, attests their provenance and the programs' SBOMs and uploads them to the release. |
 | `notes` | Appends the images' references by digest, when the release has images, the references of the container images' contracts, and the commands that verify the images and assets to the release's notes. |
@@ -185,8 +185,8 @@ gh workflow run release.yml --ref main -f tag=v0.7.0 -f dry-run=false # publish 
 
 The run skips release-please and runs `plan` and the jobs after it at the tag's commit. `plan`
 fails when `version.nix` at the tag names another version. With `dry-run=false`, it also fails
-when the run is not on `main`, since the signatures name `release.yml` on `refs/heads/main`, and
-when the tag has no GitHub release. The run pushes the same digests the merge's run would have,
+when the run is not on `main`, since the signatures name `release.yml` on `refs/heads/main`,
+when the tag's commit is not on `main` and when the tag has no GitHub release. The run pushes the same digests the merge's run would have,
 uploads the assets over any that are there and replaces the images' section of the notes.
 
 ## Before the first release
