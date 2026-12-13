@@ -227,6 +227,9 @@ changes keep every byte of existing data, and the node applies them while it run
 - a new, changed or removed mount point;
 - a changed `exec`, which mounts the volume again with its new options.
 
+A volume with a new mount point stays mounted at its old one until systemd-repart has run on
+every disk the change touches. A change that fails before then leaves the volume where it was.
+
 Destructive changes need a volume to be wiped:
 
 - a `Volume` removed from the node's config;
@@ -250,6 +253,10 @@ until the disk is back:
 ```text
 the config is refused: Volume data: its disk data (model "WDC WD40EFRX", size 4T, serial "WD-1234") is not plugged in; plug it in
 ```
+
+Changes to volumes on the node's other disks still apply while that disk is missing, unless the
+config also changes the missing disk's definitions, such as a `repart` passthrough key of a volume
+on it. Such a config waits for the disk too.
 
 `chalkctl storage reset` wipes one volume and creates it again, empty, as the config defines it.
 The new volume is sealed to the TPM again and gets its fallback keyslot, and its data is lost.

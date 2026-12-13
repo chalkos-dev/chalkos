@@ -11,13 +11,24 @@ import (
 )
 
 // WriteFile replaces path with data and perm, creating its directory, and syncs the file and the
-// directory, so the new content survives a crash once WriteFile returns.
+// directory, so the new content survives a crash once WriteFile returns. A failure after path was
+// replaced is a ReplacedError.
 func WriteFile(path string, data []byte, perm fs.FileMode) error {
 	if err := Replace(path, data, perm); err != nil {
 		return err
 	}
-	return SyncDir(filepath.Dir(path))
+	if err := SyncDir(filepath.Dir(path)); err != nil {
+		return &ReplacedError{err}
+	}
+	return nil
 }
+
+// ReplacedError is the failure of a write after its target was replaced: readers find the new
+// content, and Err is what failed after, such as the sync of the directory.
+type ReplacedError struct{ Err error }
+
+func (e *ReplacedError) Error() string { return e.Err.Error() }
+func (e *ReplacedError) Unwrap() error { return e.Err }
 
 // Replace replaces path with data and perm, creating its directory, and syncs the file but not
 // the directory. It suits callers that write several files and sync their directories once.

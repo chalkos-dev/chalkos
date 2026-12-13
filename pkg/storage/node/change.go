@@ -4,12 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"maps"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
 
+	"github.com/chalkos-dev/chalkos/pkg/atomicfile"
 	"github.com/chalkos-dev/chalkos/pkg/storage"
 	"github.com/chalkos-dev/chalkos/pkg/storage/gpt"
 	"github.com/chalkos-dev/chalkos/pkg/storage/hostops"
@@ -34,15 +34,21 @@ func IsInternal(err error) bool {
 }
 
 // ApplyAll applies the section as Apply does, but fails when any disk could not take its
-// volumes: an install and a change of the node's storage create every volume they record.
+// volumes: an install creates every volume it records.
 func (s *Storage) ApplyAll(ctx context.Context, section storage.Section) (storage.Pins, error) {
+	return s.applyOn(ctx, section, section.DiskNames())
+}
+
+// applyOn applies the section as Apply does, but fails when one of disks could not take its
+// volumes.
+func (s *Storage) applyOn(ctx context.Context, section storage.Section, disks []string) (storage.Pins, error) {
 	status := storage.Status{Disks: map[string]storage.DiskStatus{}}
 	pins, err := s.Apply(ctx, section, &status)
 	if err != nil {
 		return storage.Pins{}, err
 	}
 	var problems []string
-	for _, name := range slices.Sorted(maps.Keys(status.Disks)) {
+	for _, name := range slices.Sorted(slices.Values(disks)) {
 		if e := status.Disks[name].Error; e != "" {
 			problems = append(problems, fmt.Sprintf("disk %s: %s", name, e))
 		}
@@ -136,8 +142,10 @@ func (s *Storage) Enroll(ctx context.Context, devices []EncryptedVolume, secret 
 }
 
 // Change makes the additive changes a delivered section makes to the recorded one:
-//  1. It stops the units of volumes that move to another mount point.
-//  2. repart creates and grows partitions, and new encrypted volumes get the fallback keyslot.
+//  1. repart creates and grows partitions, and new encrypted volumes get the fallback keyslot.
+//     Only a disk that holds a changed volume or whose definitions change must take the section.
+//  2. It stops the units of volumes that move to another mount point. repart does not need them
+//     stopped, so a refusal of the disks leaves them mounted where they were.
 //  3. It records the section, reloads systemd and starts the units of new and moved volumes.
 //  4. It mounts volumes that change between exec and noexec again.
 //
@@ -160,13 +168,22 @@ func (s *Storage) Change(ctx context.Context, recorded, section storage.Section,
 			moved = append(moved, c.Volume)
 		}
 	}
-	for _, name := range moved {
-		if err := s.stopUnits(ctx, old.Of(name)); err != nil {
-			return err
+
+	// A disk none of the changes touches may be missing or unusable, as it may be at boot: the
+	// rules refuse changes to volumes on such a disk alone. A disk whose definitions change, such
+	// as by a repart passthrough key, must take them before the section records them.
+	var disks []string
+	for name, d := range section.Disks {
+		if old, ok := recorded.Disks[name]; !ok || !old.Equal(d) {
+			disks = append(disks, name)
 		}
 	}
-
-	pins, err := s.ApplyAll(ctx, section)
+	for _, c := range changes {
+		if !slices.Contains(disks, section.Volumes[c.Volume].Disk) {
+			disks = append(disks, section.Volumes[c.Volume].Disk)
+		}
+	}
+	pins, err := s.applyOn(ctx, section, disks)
 	if err != nil {
 		return err
 	}
@@ -179,8 +196,30 @@ func (s *Storage) Change(ctx context.Context, recorded, section storage.Section,
 			return err
 		}
 	}
+	var stopped []string
+	for _, name := range moved {
+		stopped = append(stopped, old.Of(name)...)
+	}
+	if err := s.stopUnits(ctx, stopped); err != nil {
+		return err
+	}
+	// A record that failed after storage.json was replaced holds the section all the same: chalkd
+	// reads it from now on, so the change goes on, and Change returns the failure at its end.
+	var recordErr error
 	if err := s.RecordSection(section); err != nil {
-		return internalError{fmt.Errorf("record the storage section: %w", err)}
+		if _, replaced := errors.AsType[*atomicfile.ReplacedError](err); replaced {
+			recordErr = internalError{fmt.Errorf("the storage section is recorded, but syncing it failed: %w", err)}
+		} else {
+			err = fmt.Errorf("record the storage section: %w", err)
+			// systemd still has the units of the recorded section, which mount the volumes where
+			// they were.
+			if len(stopped) > 0 {
+				if _, startErr := tool.Run(ctx, s.Run, "systemctl", append([]string{"start"}, stopped...)...); startErr != nil {
+					err = errors.Join(err, fmt.Errorf("start the units of moved volumes again: %w", startErr))
+				}
+			}
+			return internalError{err}
+		}
 	}
 	if _, err := tool.Run(ctx, s.Run, "systemctl", "daemon-reload"); err != nil {
 		return internalError{err}
@@ -217,7 +256,7 @@ func (s *Storage) Change(ctx context.Context, recorded, section storage.Section,
 			return fmt.Errorf("mount volumes again with their new options: %w", err)
 		}
 	}
-	return nil
+	return recordErr
 }
 
 func (s *Storage) stopUnits(ctx context.Context, units []string) error {

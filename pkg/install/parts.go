@@ -177,7 +177,7 @@ func sectionDifference(a, b storage.Section) []string {
 	for _, name := range slices.Sorted(maps.Keys(union(a.Disks, b.Disks))) {
 		da, oka := a.Disks[name]
 		db, okb := b.Disks[name]
-		if oka != okb || da.Ref != db.Ref || da.Seed != db.Seed || !maps.Equal(da.Repart, db.Repart) {
+		if oka != okb || !da.Equal(db) {
 			diff = append(diff, "disk "+name)
 		}
 	}

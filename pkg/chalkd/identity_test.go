@@ -253,6 +253,147 @@ func TestApplyConfigRemountsVolumeWithExec(t *testing.T) {
 	}
 }
 
+// A volume that moves to another mount point keeps its old one when its disk then refuses the
+// change: its units are stopped only once the disks took the section.
+func TestApplyConfigKeepsAMovedVolumeMountedOnARefusal(t *testing.T) {
+	s, r := installedServer(t, section("", "ext4"), true)
+	dir := filepath.Join(s.Paths.StateDir, "storage")
+	r.Rules = append([]tooltest.Rule{{
+		Prefix: "systemd-repart --dry-run=no --json=short --definitions=" + filepath.Join(dir, "disks", "extra"),
+		Err:    &tool.Error{Command: "systemd-repart", Code: 1, Stderr: "no space left"},
+	}}, r.Rules...)
+	next := identityWith(editSection(t, section("", "ext4"), func(s *storage.Section) {
+		v := s.Volumes["extra"]
+		v.MountPoint = "/srv/moved"
+		s.Volumes["extra"] = v
+	}))
+
+	_, err := apply(s, next, secret)
+	if codeOf(err) != connect.CodeFailedPrecondition || !strings.Contains(err.Error(), "disk extra") {
+		t.Fatalf("err = %v, want the disk's refusal", err)
+	}
+	for _, call := range r.Calls {
+		if strings.HasPrefix(call, "systemctl stop") {
+			t.Errorf("stopped the units of the moved volume for a refused change: %s", call)
+		}
+	}
+}
+
+// sectionBlocker runs every command as Runner does; once the units of a volume are stopped, it
+// calls block, which makes recording the storage section fail.
+type sectionBlocker struct {
+	tool.Runner
+	block func() error
+}
+
+func (b sectionBlocker) Exec(ctx context.Context, c tool.Cmd) ([]byte, error) {
+	out, err := b.Runner.Exec(ctx, c)
+	if c.Name == "systemctl" && len(c.Args) > 0 && c.Args[0] == "stop" {
+		if err := b.block(); err != nil {
+			return nil, err
+		}
+	}
+	return out, err
+}
+
+// A moved volume whose section cannot be recorded is mounted where it was again.
+func TestApplyConfigRemountsAMovedVolumeWhenItCannotRecord(t *testing.T) {
+	s, r := installedServer(t, section("", "ext4"), true)
+	// A directory where the section is recorded cannot be replaced.
+	path := filepath.Join(s.Paths.StateDir, "storage", "storage.json")
+	s.Run = sectionBlocker{s.Run, func() error {
+		if err := os.Remove(path); err != nil {
+			return err
+		}
+		return os.MkdirAll(filepath.Join(path, "blocked"), 0o755)
+	}}
+	next := identityWith(editSection(t, section("", "ext4"), func(s *storage.Section) {
+		v := s.Volumes["extra"]
+		v.MountPoint = "/srv/moved"
+		s.Volumes["extra"] = v
+	}))
+
+	if _, err := apply(s, next, secret); err == nil || !strings.Contains(err.Error(), "record the storage section") {
+		t.Fatalf("err = %v, want the section's failure", err)
+	}
+	stop := slices.Index(r.Calls, "systemctl stop systemd-cryptsetup@extra.service srv-extra.mount")
+	start := slices.Index(r.Calls, "systemctl start systemd-cryptsetup@extra.service srv-extra.mount")
+	if stop < 0 || start < stop || contains(r.Calls, "systemctl daemon-reload") {
+		t.Errorf("the units of the moved volume were not started again: %v", r.Calls)
+	}
+}
+
+// A moved volume whose section is recorded, but whose record's directory cannot then be synced,
+// is mounted where the recorded section puts it: chalkd reads that section from then on.
+func TestApplyConfigMountsAMovedVolumeWhenItsRecordCannotBeSynced(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root opens what it cannot read")
+	}
+	s, r := installedServer(t, section("", "ext4"), true)
+	// Without read permission the directory takes the section but cannot be opened to be synced.
+	dir := filepath.Join(s.Paths.StateDir, "storage")
+	s.Run = sectionBlocker{s.Run, func() error { return os.Chmod(dir, 0o300) }}
+	t.Cleanup(func() { os.Chmod(dir, 0o755) })
+	next := identityWith(editSection(t, section("", "ext4"), func(s *storage.Section) {
+		v := s.Volumes["extra"]
+		v.MountPoint = "/srv/moved"
+		s.Volumes["extra"] = v
+	}))
+
+	if _, err := apply(s, next, secret); err == nil || !strings.Contains(err.Error(), "the storage section is recorded") {
+		t.Fatalf("err = %v, want the sync's failure", err)
+	}
+	if contains(r.Calls, "systemctl start systemd-cryptsetup@extra.service srv-extra.mount") ||
+		!contains(r.Calls, "systemctl daemon-reload") || !contains(r.Calls, "systemctl start systemd-cryptsetup@extra.service srv-moved.mount") {
+		t.Errorf("the moved volume was not mounted at its new mount point: %v", r.Calls)
+	}
+}
+
+// A disk the change does not touch may be missing: the node changes the volumes on its other
+// disks, as the image's rules let it.
+func TestApplyConfigIgnoresAMissingDiskItDoesNotChange(t *testing.T) {
+	s, r := installedServer(t, section("", "ext4"), true)
+	unplug(t, s, "vdb")
+	dir := filepath.Join(s.Paths.StateDir, "storage", "disks", "system")
+	r.Rules = append([]tooltest.Rule{{
+		Prefix: "systemd-repart --dry-run=no --json=short --definitions=" + dir,
+		Out:    `[{"file":"` + filepath.Join(dir, "50-var.conf") + `","uuid":"` + varUUID + `"},{"file":"` + filepath.Join(dir, "60-data.conf") + `","uuid":"` + newUUID + `"}]`,
+	}}, r.Rules...)
+
+	if _, err := apply(s, identityWith(withSystemVolume(t, section("", "ext4"), storage.EncryptionNone)), secret); err != nil {
+		t.Fatal(err)
+	}
+	if !contains(r.Calls, "systemctl start srv-data.mount") {
+		t.Errorf("the new volume was not mounted: %v", r.Calls)
+	}
+	recorded, err := storage.ReadSection(filepath.Join(s.Paths.StateDir, "storage", "storage.json"))
+	if err != nil || recorded.Volumes["data"].MountPoint != "/srv/data" {
+		t.Errorf("recorded section = %+v, %v", recorded, err)
+	}
+}
+
+// A change that also changes the definitions of a missing disk, such as a repart passthrough key
+// of a volume on it, needs that disk: the node would record definitions the disk never took.
+func TestApplyConfigRefusesNewDefinitionsForAMissingDisk(t *testing.T) {
+	s, r := installedServer(t, section("", "ext4"), true)
+	unplug(t, s, "vdb")
+	next := editSection(t, withSystemVolume(t, section("", "ext4"), storage.EncryptionNone), func(s *storage.Section) {
+		s.Disks["extra"].Repart["10-extra.conf"] += "Weight=2000\n"
+	})
+
+	_, err := apply(s, identityWith(next), secret)
+	if codeOf(err) != connect.CodeFailedPrecondition || !strings.Contains(err.Error(), "disk extra") {
+		t.Fatalf("err = %v, want the missing disk's refusal", err)
+	}
+	if contains(r.Calls, "systemctl start srv-data.mount") {
+		t.Errorf("the new volume was mounted: %v", r.Calls)
+	}
+	recorded, err := storage.ReadSection(filepath.Join(s.Paths.StateDir, "storage", "storage.json"))
+	if err != nil || strings.Contains(recorded.Disks["extra"].Repart["10-extra.conf"], "Weight") {
+		t.Errorf("recorded section = %+v, %v", recorded, err)
+	}
+}
+
 func TestApplyConfigWithoutStorageChanges(t *testing.T) {
 	s, r := installedServer(t, section("", ""), false)
 	if _, err := apply(s, identityWith(section("", "")), ""); err != nil {
