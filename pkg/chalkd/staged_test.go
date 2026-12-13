@@ -438,6 +438,36 @@ func TestStagedStorageChangeFailingPartWay(t *testing.T) {
 	}
 }
 
+// TestFailedEffectsWriteTheStagedSlot writes the staged image's slot, or replaces the pending
+// config, once the running image runs the config, even when an effect fails after it: the error
+// says the delivery is applied, and the image that boots next boots it too.
+func TestFailedEffectsWriteTheStagedSlot(t *testing.T) {
+	fail := tooltest.Rule{Prefix: "systemctl try-restart demo.service", Err: errors.New("exit status 1")}
+	t.Run("staged image", func(t *testing.T) {
+		s, r := stagedServer(t, fixtureSchemas(t))
+		r.Rules = append([]tooltest.Rule{fail}, r.Rules...)
+		if _, err := sendConfig(s, nextConfig); err == nil || !strings.Contains(err.Error(), "the delivery is applied") {
+			t.Fatalf("err = %v, want the failed restart", err)
+		}
+		for name, image := range map[string][]byte{"running": runningImage, "staged": stagedImage} {
+			if v := slotVersion(t, s, image); v != hashOf(t, nextConfig) {
+				t.Errorf("%s version = %q, want the delivered config's", name, v)
+			}
+		}
+	})
+	t.Run("pending config", func(t *testing.T) {
+		s, r := configServer(t)
+		sendPending(t, s, baseConfig)
+		r.Rules = append([]tooltest.Rule{fail}, r.Rules...)
+		if _, err := sendConfig(s, nextConfig); err == nil || !strings.Contains(err.Error(), "the delivery is applied") {
+			t.Fatalf("err = %v, want the failed restart", err)
+		}
+		if v := pendingVersion(t, s); v != hashOf(t, nextConfig) {
+			t.Errorf("pending version = %q, want the delivered config's", v)
+		}
+	})
+}
+
 // TestDryRunPlansTheStagedSlot has a dry run check the config with both images and name the slot
 // the staged image's checker passed, with the storage its config adds, and change nothing; the
 // staged image's refusal refuses it.
@@ -977,4 +1007,32 @@ func TestKnownGoodImageKeepsItsConfig(t *testing.T) {
 			t.Errorf("the record of the rollback = %q, %v; want it kept", data, err)
 		}
 	})
+}
+
+// TestStagedSlotFollowsARunningSlotWrittenWithAFailedCleanup writes the staged image's slot when
+// the write of the running slot replaced it and then failed to clean up: the running image holds
+// the config, so the image that boots next takes it too, and the error names the cleanup.
+func TestStagedSlotFollowsARunningSlotWrittenWithAFailedCleanup(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root removes what it cannot write")
+	}
+	s, _ := stagedServer(t, fixtureSchemas(t))
+	running := slot.Dir(s.Loader.Slots, runningImage)
+	stuck := filepath.Join(filepath.Dir(running), "."+filepath.Base(running)+"-stale", "sub")
+	if err := os.MkdirAll(stuck, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(stuck, "f"), "")
+	if err := os.Chmod(stuck, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(stuck, 0o755) })
+	if _, err := sendConfig(s, nextConfig); err == nil || !strings.Contains(err.Error(), "store the config: ") {
+		t.Fatalf("err = %v, want the failed cleanup", err)
+	}
+	for name, image := range map[string][]byte{"running": runningImage, "staged": stagedImage} {
+		if v := slotVersion(t, s, image); v != hashOf(t, nextConfig) {
+			t.Errorf("%s version = %q, want the delivered config's", name, v)
+		}
+	}
 }

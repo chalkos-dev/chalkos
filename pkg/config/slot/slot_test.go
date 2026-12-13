@@ -426,8 +426,12 @@ func TestWriteKeepingPreviousThatFails(t *testing.T) {
 		}
 	}
 	d := config.FromObject(map[string]any{"apiVersion": "demo.example.org/v1alpha1", "kind": "Demo", "metadata": map[string]any{"name": "../escape"}})
-	if err := WriteKeepingPrevious(dir, Stored{Documents: []config.Document{d}, Version: "v3"}); err == nil {
+	err := WriteKeepingPrevious(dir, Stored{Documents: []config.Document{d}, Version: "v3"})
+	if err == nil {
 		t.Fatal("wrote a refused set")
+	}
+	if _, ok := errors.AsType[*ReplacedError](err); ok {
+		t.Errorf("err = %v, a replacement", err)
 	}
 	current, _ := Version(dir)
 	previous, _ := Version(Previous(dir))
@@ -453,13 +457,50 @@ func TestWriteKeepingPreviousThatFailsLate(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(blocked, "x"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := WriteKeepingPrevious(dir, stored(t, "v3")); err == nil {
+	err := WriteKeepingPrevious(dir, stored(t, "v3"))
+	if err == nil {
 		t.Fatal("wrote the set with its link blocked")
+	}
+	if _, ok := errors.AsType[*ReplacedError](err); ok {
+		t.Errorf("err = %v, a replacement", err)
 	}
 	current, _ := Version(dir)
 	previous, _ := Version(Previous(dir))
 	if current != "v2" || previous != "v1" {
 		t.Errorf("after a failed write the slot holds %q and its previous config %q, want v2 and v1", current, previous)
+	}
+}
+
+// TestWriteKeepingPreviousThatFailsAfterTheReplacement fails a write whose cleanup fails once
+// the slot's link moved, here as a stale set that cannot be removed, with a ReplacedError: the
+// slot holds the new set, and the previous config is the set before.
+func TestWriteKeepingPreviousThatFailsAfterTheReplacement(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root removes what it cannot write")
+	}
+	dir := filepath.Join(t.TempDir(), "config")
+	if err := WriteKeepingPrevious(dir, stored(t, "v1")); err != nil {
+		t.Fatal(err)
+	}
+	stuck := filepath.Join(filepath.Dir(dir), ".config-stale", "sub")
+	if err := os.MkdirAll(stuck, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(stuck, "f"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(stuck, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(stuck, 0o755) })
+	err := WriteKeepingPrevious(dir, stored(t, "v2"))
+	if _, ok := errors.AsType[*ReplacedError](err); !ok || !errors.Is(err, fs.ErrPermission) {
+		t.Fatalf("err = %v, want a replacement whose cleanup failed", err)
+	}
+	current, _ := Version(dir)
+	previous, _ := Version(Previous(dir))
+	if current != "v2" || previous != "v1" {
+		t.Errorf("the slot holds %q and its previous config %q, want v2 and v1", current, previous)
 	}
 }
 
