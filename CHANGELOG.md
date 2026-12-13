@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.36.1](https://github.com/chalkos-dev/chalkos/compare/v0.36.0...v0.36.1) (2026-12-13)
+
+
+### Bug Fixes
+
+* **chalkd:** keep a staged image when its recheck fails to run ([#541](https://github.com/chalkos-dev/chalkos/issues/541)) ([5934f02](https://github.com/chalkos-dev/chalkos/commit/5934f022599e97560a1175a2a0d615058e72305e))
+* **chalkd:** let a trial's rollback pass one-way change rules ([#544](https://github.com/chalkos-dev/chalkos/issues/544)) ([2931ed2](https://github.com/chalkos-dev/chalkos/commit/2931ed2c786a863bcad9cf4fc03fffdebc638e40))
+* **chalkd:** write the staged image's slot after failed effects and on rollback ([#543](https://github.com/chalkos-dev/chalkos/issues/543)) ([14068bb](https://github.com/chalkos-dev/chalkos/commit/14068bb19802bb9166b4078257becd04af119bc5))
+* **chalklab:** refuse lab names that leave the state directory ([#549](https://github.com/chalkos-dev/chalkos/issues/549)) ([ed23792](https://github.com/chalkos-dev/chalkos/commit/ed23792c7b9d2eacdf9f0a46e3cdf4994e605348))
+* **config:** refuse YAML aliases and duplicate keys ([#536](https://github.com/chalkos-dev/chalkos/issues/536)) ([2ef3954](https://github.com/chalkos-dev/chalkos/commit/2ef39541b20dd3f73986a82e77a9d31730165cbb))
+* **containerinit:** remount /sys and /sys/fs/cgroup as bind mounts ([#550](https://github.com/chalkos-dev/chalkos/issues/550)) ([ebd4d82](https://github.com/chalkos-dev/chalkos/commit/ebd4d824b305a0039d8701fe5c7d67b7ece9cda6))
+* **install:** detach an install in place once it changes the disk ([#542](https://github.com/chalkos-dev/chalkos/issues/542)) ([e8cc6bd](https://github.com/chalkos-dev/chalkos/commit/e8cc6bd3f9afa081e497394031b49bd8fedd7c31))
+* **sdk:** issue materials leaves anew once they are due ([#538](https://github.com/chalkos-dev/chalkos/issues/538)) ([53773f6](https://github.com/chalkos-dev/chalkos/commit/53773f6d4abe7f2fae4c56e2051e147b351168d6))
+* **sdk:** refuse a cluster's keys as a kubernetes:// Secret source ([#537](https://github.com/chalkos-dev/chalkos/issues/537)) ([af80bff](https://github.com/chalkos-dev/chalkos/commit/af80bff2b632dae19259623a80aa2c32d850bf60))
+* **storage:** keep moved volumes mounted when a storage change fails ([#554](https://github.com/chalkos-dev/chalkos/issues/554)) ([e014c44](https://github.com/chalkos-dev/chalkos/commit/e014c442f04d90927a25e833e5fa34ea5d7a0955))
+
 ## [0.36.0](https://github.com/chalkos-dev/chalkos/compare/v0.35.0...v0.36.0) (2026-12-12)
 
 
