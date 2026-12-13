@@ -3,6 +3,7 @@ package kube_test
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	corev1 "k8s.io/api/core/v1"
@@ -13,6 +14,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
+	v1 "github.com/chalkos-dev/chalkos/pkg/fleet/v1alpha1"
 	"github.com/chalkos-dev/chalkos/pkg/sdk/secretsource"
 	"github.com/chalkos-dev/chalkos/pkg/sdk/secretsource/kube"
 )
@@ -20,12 +22,20 @@ import (
 var _ secretsource.Resolver = (*kube.Resolver)(nil)
 
 // reader holds the Secret bgp in the namespace fleet and the Secret other in another namespace,
-// and counts the Gets it serves.
+// the Clusters site and lab of the namespace fleet with their secrets stores and bootstrap
+// clients, and counts the Gets it serves.
 func reader(t *testing.T, gets *int) client.Reader {
 	t.Helper()
 	scheme := runtime.NewScheme()
 	if err := corev1.AddToScheme(scheme); err != nil {
 		t.Fatal(err)
+	}
+	if err := v1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	secret := func(name string, typ corev1.SecretType) *corev1.Secret {
+		return &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "fleet"}, Type: typ,
+			Data: map[string][]byte{"secrets.json": []byte("{}"), "tls.key": []byte("key")}}
 	}
 	return fake.NewClientBuilder().WithScheme(scheme).WithObjects(
 		&corev1.Secret{
@@ -36,6 +46,18 @@ func reader(t *testing.T, gets *int) client.Reader {
 			ObjectMeta: metav1.ObjectMeta{Name: "other", Namespace: "elsewhere"},
 			Data:       map[string][]byte{"password": []byte("no")},
 		},
+		// The Cluster site keeps its store in a Secret it names, and a bootstrap client.
+		&v1.Cluster{ObjectMeta: metav1.ObjectMeta{Name: "site", Namespace: "fleet"}, Spec: v1.ClusterSpec{
+			Secrets:          &v1.SecretsSource{SecretRef: &v1.LocalRef{Name: "site-store"}},
+			BootstrapClients: []v1.BootstrapClient{{SecretRef: &v1.LocalRef{Name: "site-bootstrap"}}},
+		}},
+		secret("site-store", corev1.SecretTypeOpaque),
+		secret("site-bootstrap", corev1.SecretTypeTLS),
+		// The Cluster lab's store is the one the controller creates for it.
+		&v1.Cluster{ObjectMeta: metav1.ObjectMeta{Name: "lab", Namespace: "fleet"}},
+		secret("lab-secrets", kube.StoreType),
+		// A store of no Cluster that exists yet.
+		secret("copied", kube.StoreType),
 	).WithInterceptorFuncs(interceptor.Funcs{
 		Get: func(ctx context.Context, c client.WithWatch, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
 			*gets++
@@ -57,6 +79,33 @@ func TestValueReadsTheKey(t *testing.T) {
 	}
 	if gets != 1 {
 		t.Errorf("read the Secret %d times, want once", gets)
+	}
+}
+
+// TestValueRefusesClusterKeys refuses the Secrets that hold a cluster's keys, whoever reads them
+// through the Resolver: a secrets store, by its type or because a Cluster names it, and a
+// bootstrap client. It reads none of the Secrets a Cluster names.
+func TestValueRefusesClusterKeys(t *testing.T) {
+	for uri, want := range map[string]string{
+		"kubernetes://site-store/secrets.json":  "the Secret fleet/site-store is the secrets store of the Cluster site",
+		"kubernetes://site-bootstrap/tls.key":   "the Secret fleet/site-bootstrap is a bootstrap client of the Cluster site",
+		"kubernetes://lab-secrets/secrets.json": "the Secret fleet/lab-secrets is the secrets store of the Cluster lab",
+		"kubernetes://copied/secrets.json":      "the Secret fleet/copied is a cluster's secrets store, of the type fleet.chalkos.dev/secrets",
+	} {
+		t.Run(uri, func(t *testing.T) {
+			var gets int
+			r := kube.New(t.Context(), reader(t, &gets), "fleet")
+			got, err := r.Value(uri, "")
+			if !errors.Is(err, kube.ErrClusterKeys) {
+				t.Fatalf("Value = %q, %v; want ErrClusterKeys", got, err)
+			}
+			if !strings.HasPrefix(err.Error(), want+": ") {
+				t.Errorf("Value = %v, want the error to start %q", err, want)
+			}
+			if uri != "kubernetes://copied/secrets.json" && gets != 0 {
+				t.Errorf("read the Secret %d times, want never", gets)
+			}
+		})
 	}
 }
 
@@ -129,6 +178,9 @@ func TestValueEndsWithTheContext(t *testing.T) {
 	}
 	c := fake.NewClientBuilder().WithScheme(scheme).WithInterceptorFuncs(interceptor.Funcs{
 		Get: func(ctx context.Context, _ client.WithWatch, _ client.ObjectKey, _ client.Object, _ ...client.GetOption) error {
+			return ctx.Err()
+		},
+		List: func(ctx context.Context, _ client.WithWatch, _ client.ObjectList, _ ...client.ListOption) error {
 			return ctx.Err()
 		},
 	}).Build()
