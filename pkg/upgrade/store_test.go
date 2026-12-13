@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -105,12 +106,12 @@ func TestTheImageIsCheckedBeforeItBoots(t *testing.T) {
 	_, r := l.fakeStore()
 	l.node.StoreMount = mount
 	var toplevel string
-	l.node.CheckStore = func(s Store) error {
+	l.node.CheckStore = func(_ context.Context, s Store) error {
 		toplevel = s.Toplevel
 		if _, err := s.Resolve(s.Toplevel + "/../x/etc/chalkos/schemas"); err != nil {
 			return err
 		}
-		return errors.New("the config does not suit the image")
+		return &CheckError{Err: errors.New("the config does not suit the image")}
 	}
 	_, err := l.install(img)
 	if err == nil || !strings.Contains(err.Error(), "does not suit") {
@@ -142,7 +143,7 @@ func TestTheImageIsCheckedBeforeItBoots(t *testing.T) {
 	if err := os.RemoveAll(mount); err != nil {
 		t.Fatal(err)
 	}
-	l.node.CheckStore = func(Store) error { return nil }
+	l.node.CheckStore = func(context.Context, Store) error { return nil }
 	if _, err := l.install(img); err != nil {
 		t.Fatal(err)
 	}
@@ -159,7 +160,7 @@ func TestALeftOpenStoreIsClosedFirst(t *testing.T) {
 	l.node.StoreMount = filepath.Join(t.TempDir(), "store")
 	f.SetMapped(StoreMapping, l.disk+"5")
 	f.SetMounted(hostops.Mapper(StoreMapping), l.node.StoreMount)
-	l.node.CheckStore = func(Store) error { return nil }
+	l.node.CheckStore = func(context.Context, Store) error { return nil }
 	partitions := l.node.OpenPartition
 	l.node.OpenPartition = func(p gpt.Partition, write bool) (storeslot.PartitionFile, error) {
 		if write && f.Mapped(StoreMapping) {
@@ -193,7 +194,7 @@ func TestAStoreThatDoesNotMountIsClosed(t *testing.T) {
 	_, r := l.fakeStore()
 	failMounts(r)
 	l.node.StoreMount = filepath.Join(t.TempDir(), "store")
-	l.node.CheckStore = func(Store) error { t.Error("checked a store that did not mount"); return nil }
+	l.node.CheckStore = func(context.Context, Store) error { t.Error("checked a store that did not mount"); return nil }
 	if _, err := l.install(img); err == nil || !strings.Contains(err.Error(), "mount the written store") {
 		t.Fatalf("install = %v", err)
 	}
@@ -215,7 +216,7 @@ func TestAStagedStoreThatDoesNotMountIsNoRefusal(t *testing.T) {
 	_, r := l.fakeStore()
 	l.node.StoreMount = filepath.Join(t.TempDir(), "store")
 	checks := 0
-	l.node.CheckStore = func(Store) error { checks++; return nil }
+	l.node.CheckStore = func(context.Context, Store) error { checks++; return nil }
 	if _, err := l.install(img); err != nil {
 		t.Fatal(err)
 	}
@@ -228,6 +229,46 @@ func TestAStagedStoreThatDoesNotMountIsNoRefusal(t *testing.T) {
 	}
 	if e, name := l.boot(); name != old.Name {
 		t.Errorf("the disk boots %s from %s", name, e.File)
+	}
+}
+
+// TestARecheckThatDidNotRunKeepsTheImage: a recheck whose client goes away runs to its end, as the
+// check gets a context the client does not cancel; a check that fails to run, as when the image's
+// checker does not finish, refused nothing, so the image stays staged and boots next.
+func TestARecheckThatDidNotRunKeepsTheImage(t *testing.T) {
+	old, img := newImage(t, "a", 3), newImage(t, "b", 2)
+	l := newLab(t, old)
+	l.fakeStore()
+	l.node.StoreMount = filepath.Join(t.TempDir(), "store")
+	var failure error
+	l.node.CheckStore = func(context.Context, Store) error { return failure }
+	res, err := l.install(img)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	l.node.CheckStore = func(ctx context.Context, _ Store) error {
+		cancel()
+		if err := ctx.Err(); err != nil {
+			return fmt.Errorf("the image's checker did not finish: %w", err)
+		}
+		return nil
+	}
+	if again, err := l.node.Upgrade(ctx, img.header, img.Stream()); err != nil || !again.AlreadyStaged {
+		t.Fatalf("install again, canceled during the check = %+v, %v; want it staged and checked", again, err)
+	}
+	l.boots(img, 2)
+
+	failure = errors.New("the image's checker did not finish: context deadline exceeded")
+	l.node.CheckStore = func(context.Context, Store) error { return failure }
+	var retired *StagedRetiredError
+	if _, err := l.install(img); !errors.Is(err, failure) || errors.As(err, &retired) {
+		t.Fatalf("install = %v, want the check's failure without a StagedRetiredError", err)
+	}
+	l.boots(img, 2)
+	if l.file(res.Entry) == nil {
+		t.Errorf("%s is gone after a check that did not run", res.Entry)
 	}
 }
 
@@ -258,7 +299,7 @@ func TestAStagedImageIsCheckedAgain(t *testing.T) {
 	l.node.StoreMount = filepath.Join(t.TempDir(), "store")
 	checks := 0
 	var refusal error
-	l.node.CheckStore = func(s Store) error {
+	l.node.CheckStore = func(_ context.Context, s Store) error {
 		checks++
 		if s.Toplevel != "/nix/store/x" {
 			t.Errorf("toplevel = %q, want the staged UKI's init= directory", s.Toplevel)
@@ -275,7 +316,7 @@ func TestAStagedImageIsCheckedAgain(t *testing.T) {
 	}
 	l.boots(img, 2)
 
-	refusal = errors.New("the config does not suit the image")
+	refusal = &CheckError{Err: errors.New("the config does not suit the image")}
 	// A refusal whose retirement fails says the image still boots next.
 	l.node.Change = func(what string) error {
 		if strings.HasPrefix(what, "remove ") {
@@ -313,7 +354,7 @@ func TestReadImage(t *testing.T) {
 	l := newLab(t, old)
 	_, r := l.fakeStore()
 	l.node.StoreMount = filepath.Join(t.TempDir(), "store")
-	l.node.CheckStore = func(Store) error { return nil }
+	l.node.CheckStore = func(context.Context, Store) error { return nil }
 	if _, err := l.node.Install(context.Background(), img.header, img.Stream()); err != nil {
 		t.Fatal(err)
 	}
@@ -357,11 +398,11 @@ func TestOnlyARecheckRetiresTheStagedImage(t *testing.T) {
 	l.fakeStore()
 	l.node.StoreMount = filepath.Join(t.TempDir(), "store")
 	var refusal error
-	l.node.CheckStore = func(Store) error { return refusal }
+	l.node.CheckStore = func(context.Context, Store) error { return refusal }
 	if _, err := l.install(img); err != nil {
 		t.Fatal(err)
 	}
-	refusal = errors.New("the config does not suit the image")
+	refusal = &CheckError{Err: errors.New("the config does not suit the image")}
 	var retired *StagedRetiredError
 
 	other := img
@@ -388,7 +429,7 @@ func TestARecheckRetiresAStagedImage(t *testing.T) {
 	l.node.StoreMount = filepath.Join(t.TempDir(), "store")
 	var refusal error
 	checks := 0
-	l.node.CheckStore = func(Store) error { checks++; return refusal }
+	l.node.CheckStore = func(context.Context, Store) error { checks++; return refusal }
 	stage := func() (Result, error) { return l.node.Install(context.Background(), img.header, img.Stream()) }
 	if _, err := stage(); err != nil {
 		t.Fatal(err)
@@ -396,7 +437,7 @@ func TestARecheckRetiresAStagedImage(t *testing.T) {
 	if res, err := stage(); err != nil || !res.AlreadyStaged || res.Active || checks != 2 {
 		t.Fatalf("stage again = %+v, %v after %d checks; want it staged and checked again", res, err, checks)
 	}
-	refusal = errors.New("the config does not suit the image")
+	refusal = &CheckError{Err: errors.New("the config does not suit the image")}
 	var retired *StagedRetiredError
 	if _, err := stage(); !errors.Is(err, refusal) || !errors.As(err, &retired) {
 		t.Fatalf("stage = %v, want the check's refusal, which retired the staged image", err)

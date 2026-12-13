@@ -74,15 +74,14 @@ func toplevel(cmdline string) (string, error) {
 }
 
 // checkStore mounts the slot's store read-only through dm-verity with the image's root hash and
-// passes it to n.CheckStore with the system the UKI at uki boots, then unmounts it. A refusal of
-// n.CheckStore is a CheckError.
-func (n *Node) checkStore(ctx context.Context, h Header, slot storeslot.Slot, ukiPath string) error {
-	return n.mountStore(ctx, h.RootHash, slot, ukiPath, func(st Store) error {
-		if err := n.CheckStore(st); err != nil {
-			return &CheckError{Err: err}
-		}
-		return nil
+// passes it to n.CheckStore with the system the UKI at uki boots, then unmounts it. ran is set
+// once the store is mounted and n.CheckStore ran, so err is n.CheckStore's.
+func (n *Node) checkStore(ctx context.Context, h Header, slot storeslot.Slot, ukiPath string) (ran bool, err error) {
+	err = n.mountStore(ctx, h.RootHash, slot, ukiPath, func(st Store) error {
+		ran = true
+		return n.CheckStore(ctx, st)
 	})
+	return ran, err
 }
 
 // ReadImage mounts the inactive slot's store of rootHash through dm-verity and passes it to read

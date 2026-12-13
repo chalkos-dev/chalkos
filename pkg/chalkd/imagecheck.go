@@ -104,8 +104,10 @@ func (s *Server) runImageCheck(ctx context.Context, st imageStore, system, platf
 	if err != nil {
 		return nil, fmt.Errorf("run the image's checker: %w", err)
 	}
+	// A checker that could not check, as when it cannot build its system, refused nothing: only a
+	// Refusal refuses the config.
 	if e := res.GetError(); e != "" {
-		return nil, rpc.Errorf(connect.CodeFailedPrecondition, "the image cannot check config: %s", e)
+		return nil, fmt.Errorf("the image cannot check config: %s", e)
 	}
 	return res, nil
 }

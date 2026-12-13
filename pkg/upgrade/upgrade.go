@@ -66,9 +66,11 @@ type Node struct {
 	// variables; its error stops the upgrade there.
 	Change func(what string) error
 	// CheckStore, when set, checks the image before it becomes the next boot: Install mounts the
-	// written store read-only through dm-verity at StoreMount and passes it. When the check fails,
-	// the slot stays retired and the running image stays the next boot.
-	CheckStore func(Store) error
+	// written store read-only through dm-verity at StoreMount and passes it, with a context the
+	// client does not cancel. A refusal of the image is a CheckError; any other error failed to run
+	// the check. When the check fails, the slot stays retired and the running image stays the next
+	// boot, but an image the slot held already stays when its check failed to run.
+	CheckStore func(context.Context, Store) error
 	StoreMount string
 	// ESPSpace, when set, replaces reading the ESP's free space.
 	ESPSpace func(dir string) (esp.Space, error)
@@ -111,8 +113,8 @@ func (e *StagedRetiredError) Error() string { return e.Err.Error() }
 
 func (e *StagedRetiredError) Unwrap() error { return e.Err }
 
-// CheckError is a refusal of the image by CheckStore, as opposed to a failure to mount the store
-// it checks or to read the UKI that names the store's system. Err is the refusal.
+// CheckError is a refusal of the image by CheckStore, as opposed to a failure to run the check, to
+// mount the store it checks or to read the UKI that names the store's system. Err is the refusal.
 type CheckError struct{ Err error }
 
 func (e *CheckError) Error() string { return e.Err.Error() }
@@ -290,7 +292,7 @@ func (n *Node) Install(ctx context.Context, h Header, stream io.Reader) (Result,
 		}
 	}()
 	if err == nil && n.CheckStore != nil {
-		err = n.checkStore(ctx, h, inactive, tmp)
+		_, err = n.checkStore(ctx, h, inactive, tmp)
 	}
 	var entry string
 	if err == nil {
@@ -491,8 +493,10 @@ func misnamed(e esp.Entry, imageID string) error {
 // recheck checks the image the inactive slot holds, staged or active, as an upgrade checks one it
 // writes. When the check fails, the slot and the UKI are retired and the error is a
 // StagedRetiredError, holding a CheckError when CheckStore refused the image; when the retirement
-// fails too, the image stays and the error says so. While the running image's boot has not been
-// found healthy, an active image is not retired: the node falls back to it.
+// fails too, the image stays and the error says so. A check that failed to run, as when the
+// image's checker did not finish, refused nothing, so the image stays and the next upgrade checks
+// it again. While the running image's boot has not been found healthy, an active image is not
+// retired: the node falls back to it.
 func (n *Node) recheck(ctx context.Context, h Header, slot storeslot.Slot, staged esp.Entry, all []esp.Entry, booted esp.Entry, running []byte, active bool) error {
 	if n.CheckStore == nil {
 		return nil
@@ -501,9 +505,12 @@ func (n *Node) recheck(ctx context.Context, h Header, slot storeslot.Slot, stage
 	if err := n.releaseStore(ctx); err != nil {
 		return err
 	}
-	err := n.checkStore(ctx, h, slot, filepath.Join(n.ESP, esp.LinuxDir, staged.File))
+	ran, err := n.checkStore(ctx, h, slot, filepath.Join(n.ESP, esp.LinuxDir, staged.File))
 	if err == nil {
 		return nil
+	}
+	if _, refused := errors.AsType[*CheckError](err); ran && !refused {
+		return err
 	}
 	// Until the running image's boot is found healthy, the active image may be the one the node
 	// falls back to, so it stays.

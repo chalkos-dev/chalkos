@@ -3,6 +3,8 @@ package chalkd
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -12,9 +14,11 @@ import (
 
 	checkv1 "github.com/chalkos-dev/chalkos/pkg/api/check/v1"
 	nodev1 "github.com/chalkos-dev/chalkos/pkg/api/node/v1"
+	"github.com/chalkos-dev/chalkos/pkg/check"
 	"github.com/chalkos-dev/chalkos/pkg/imagecheck"
 	"github.com/chalkos-dev/chalkos/pkg/outputs"
 	"github.com/chalkos-dev/chalkos/pkg/storage"
+	"github.com/chalkos-dev/chalkos/pkg/upgrade"
 )
 
 // recording runs the checker as run does and keeps the input of each run.
@@ -194,5 +198,54 @@ func TestApplyConfigStagedWarns(t *testing.T) {
 		if err != nil || !slices.Equal(resp.GetWarnings(), []string{"effect demo: cannot evaluate"}) {
 			t.Errorf("dry run %v: warnings = %v, %v", dryRun, resp.GetWarnings(), err)
 		}
+	}
+}
+
+// unfinished is an image's checker that does not finish, as when its client went away.
+type unfinished struct{}
+
+func (unfinished) Run(ctx context.Context, _ imagecheck.Image, _ *checkv1.Input, _ imagecheck.Facts) (*checkv1.Result, error) {
+	return nil, fmt.Errorf("the image's checker did not finish: %w", context.Canceled)
+}
+
+// An upgrade's check of an image refuses config the image refuses, or that does not parse, with an
+// upgrade.CheckError, which retires an image staged already. A checker that could not check or did
+// not finish refused nothing, so the check failed to run, which keeps the image.
+func TestOnlyARefusalIsACheckError(t *testing.T) {
+	s, _ := configServer(t)
+	st := imageWith(t, s, fixtureSchemas(t), "")
+	stage := func(text string) error {
+		_, err := s.stageConfig(context.Background(), st, "/nix/store/x", "metal", newImage, text, "")
+		return checkError(err)
+	}
+	if _, ok := errors.AsType[*upgrade.CheckError](stage("kind: [")); !ok {
+		t.Errorf("config that does not parse: %v, want a CheckError", stage("kind: ["))
+	}
+	run := s.CheckImage
+	s.CheckImage = &recording{run: run, answer: func(res *checkv1.Result) {
+		res.Refusal = &checkv1.Refusal{Stage: string(check.StageRules), Message: "the rules refuse it"}
+	}}
+	if err := stage(baseConfig); err == nil {
+		t.Error("the image's refusal: no error")
+	} else if _, ok := errors.AsType[*upgrade.CheckError](err); !ok {
+		t.Errorf("the image's refusal: %v, want a CheckError", err)
+	}
+	// A checker that could not check, as when it cannot build its system, refused nothing.
+	s.CheckImage = &recording{run: run, answer: func(res *checkv1.Result) {
+		res.Reset()
+		res.Error = "build the image's system: no such file"
+	}}
+	if err := stage(baseConfig); err == nil || !strings.Contains(err.Error(), "the image cannot check config") {
+		t.Errorf("a checker that could not check: %v, want its error", err)
+	} else if _, ok := errors.AsType[*upgrade.CheckError](err); ok {
+		t.Errorf("a checker that could not check: %v, a CheckError", err)
+	}
+	s.CheckImage = unfinished{}
+	err := stage(baseConfig)
+	if _, ok := errors.AsType[*upgrade.CheckError](err); ok || !errors.Is(err, context.Canceled) {
+		t.Errorf("a checker that did not finish: %v, want its failure without a CheckError", err)
+	}
+	if _, found := staged(t, s); found {
+		t.Error("wrote the image's slot")
 	}
 }
