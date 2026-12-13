@@ -18,7 +18,9 @@ type mount struct {
 // namespace that drops those the runtime set.
 const hardened = unix.MS_NOSUID | unix.MS_NODEV | unix.MS_NOEXEC
 
-// mounts are container-init's mounts, in order.
+// mounts are container-init's mounts, in order. Every remount is a bind remount, which changes
+// the container's mount alone: a remount without MS_BIND changes the superblock, which the host's
+// cgroup2, and on the host's network namespace its sysfs, share.
 //   - A writable /sys tells networkd that udev runs, and it would wait for udev forever. A cgroup
 //     the runtime mounts read-only is the container's own: systemd needs it writable.
 //   - A privileged container's /proc/sys is the host's, and a global sysctl a unit writes, such as
@@ -32,8 +34,8 @@ const hardened = unix.MS_NOSUID | unix.MS_NODEV | unix.MS_NOEXEC
 //   - systemd needs / shared for the mounts of its units.
 var mounts = slices.Concat(
 	[]mount{
-		{"", "/sys", unix.MS_REMOUNT | unix.MS_RDONLY | hardened},
-		{"", "/sys/fs/cgroup", unix.MS_REMOUNT | hardened},
+		{"", "/sys", unix.MS_BIND | unix.MS_REMOUNT | unix.MS_RDONLY | hardened},
+		{"", "/sys/fs/cgroup", unix.MS_BIND | unix.MS_REMOUNT | hardened},
 	},
 	bind("/proc/sys", unix.MS_RDONLY),
 	bind("/proc/sys/net", 0),
