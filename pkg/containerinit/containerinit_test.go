@@ -111,6 +111,13 @@ func TestRun(t *testing.T) {
 	if !slices.Contains(f.mounted, mount{machineIDFile, "/etc/machine-id", unix.MS_BIND}) {
 		t.Errorf("mounted %v, no bind of %s onto /etc/machine-id", f.mounted, machineIDFile)
 	}
+	// A remount without MS_BIND changes the superblock, which the host's mounts share: the host's
+	// sysfs on its network namespace, and always its cgroup2.
+	for _, m := range f.mounted {
+		if m.flags&unix.MS_REMOUNT != 0 && m.flags&unix.MS_BIND == 0 {
+			t.Errorf("the remount of %s changes its superblock: no MS_BIND", m.target)
+		}
+	}
 	for _, target := range []string{"/sys", "/proc/sys", "/proc/sysrq-trigger", "/proc/irq", "/proc/bus", "/proc/fs", "/etc/machine-id"} {
 		if f.flags(target)&unix.MS_RDONLY == 0 {
 			t.Errorf("%s is writable", target)
