@@ -1533,3 +1533,65 @@ func TestChangesWaitForAnEndedTrialsRollback(t *testing.T) {
 		t.Error("the record is gone")
 	}
 }
+
+// withDemoNameRule gives the running image's Demo kind the rule on spec.name, with the message.
+func withDemoNameRule(t *testing.T, s *Server, rule, message string) {
+	t.Helper()
+	name := filepath.Join(contract.SchemasDir, "demo.example.org_v1alpha1_Demo.json")
+	raw := readFile(t, contractFile(s, name))
+	with := strings.Replace(raw, `"name": { "type": "string", "description"`, `"name": { "type": "string", "x-chalkos-rules": [{"rule": "`+rule+`", "message": "`+message+`"}], "description"`, 1)
+	if with == raw {
+		t.Fatal("the Demo schema took no rule")
+	}
+	writeContract(t, s, name, with)
+}
+
+// TestTrialRollbackPassesOneWayRules rolls a trial back, at its deadline or on request, though
+// the image's rules refuse the change back: the config from before the trial passed them when it
+// was delivered, so the rules that compare with the config on trial do not run. A rule that does
+// not compare still refuses the rollback, and a rollback outside a trial meets every rule.
+func TestTrialRollbackPassesOneWayRules(t *testing.T) {
+	const oneWay, message = `oldSelf != 'second' || self == 'second'`, "the name stays second once set"
+	for name, end := range map[string]func(*Server, trialRecord) error{
+		"at the deadline": func(s *Server, r trialRecord) error { expire(s, r); return nil },
+		"on request": func(s *Server, r trialRecord) error {
+			_, err := sendRollback(s, r.Previous)
+			return err
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := trialServer(t)
+			withDemoNameRule(t, s, oneWay, message)
+			rec := openTrialOf(t, s, nextConfig)
+			if err := end(s, rec); err != nil {
+				t.Fatal(err)
+			}
+			if trialOpenOn(t, s) {
+				r, _, _ := readTrial(s.Paths.StateDir)
+				t.Fatalf("the trial is open: %s", r.Error)
+			}
+			checkRolledBack(t, s, rec)
+		})
+	}
+	t.Run("a rule that does not compare", func(t *testing.T) {
+		s := trialServer(t)
+		rec := openTrialOf(t, s, nextConfig)
+		withDemoNameRule(t, s, `self != 'first'`, "the name is not first")
+		if _, err := sendRollback(s, rec.Previous); err == nil || !strings.Contains(err.Error(), "the name is not first") {
+			t.Errorf("rollback = %v, want the rule's refusal", err)
+		}
+		if !trialOpenOn(t, s) {
+			t.Error("the refusal ended the trial")
+		}
+	})
+	t.Run("outside a trial", func(t *testing.T) {
+		s, _ := configServer(t)
+		withDemoNameRule(t, s, oneWay, message)
+		if _, err := sendConfig(s, nextConfig); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := sendRollback(s, hashOf(t, baseConfig)); err == nil || !strings.Contains(err.Error(), message) {
+			t.Errorf("rollback = %v, want the rule's refusal", err)
+		}
+	})
+}

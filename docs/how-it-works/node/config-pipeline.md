@@ -117,6 +117,10 @@ Several cases give null, so a rule treats null as unknown:
 
 An install also has no running config: rules of fields that read `oldSelf` do not run, and the
 rules of kinds see no `oldDocuments`. The `Rack` rule therefore accepts any location at install.
+The rollback of a trial runs its rules the same way: it returns to the config from before the
+trial, which met the rules that compare when it was delivered, as
+[A trial rolls a config back unless it is confirmed](config.md#a-trial-rolls-a-config-back-unless-it-is-confirmed)
+describes.
 
 ## Built-in rules and facts
 
