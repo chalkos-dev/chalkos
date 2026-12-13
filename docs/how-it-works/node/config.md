@@ -501,15 +501,21 @@ trial's own, and then removes the record and stops the timer. The request names 
 confirms, so a client cannot confirm a later trial that another client started. A confirmation
 sent again after its answer was lost succeeds when the node runs that version and no trial is open.
 
-At the deadline, chalkd rolls the config back through the same steps as
-`config rollback`, then removes the record. A rollback that fails, as when the image's
-rules refuse it or an output does not render, leaves the record with the reason and whether the
-attempt changed the node. chalkd tries the rollback again each minute. ConfirmConfig still ends
-the trial and stops the retries, unless the failed attempt changed the node. Past the deadline,
-`chalkctl config confirm` tries for two minutes. After an attempt that changed the node, `config rollback` finishes the
-rollback at once. Status reports the trial with the reason of the last failure, in the lines that
-[Read the config line](../../operate/status-and-logs.md#read-the-config-line)
-lists.
+At the deadline, chalkd rolls the config back through the same steps as `config rollback`, then
+removes the record. The rollback of a trial, at the deadline or on request, returns to the config
+from before the trial, which the record names. That config met the image's rules when it was
+delivered, so the rollback runs the rules as an install does: rules of fields that read `oldSelf` do
+not run, and the rules of kinds see no `oldDocuments`. A one-way rule, such as a field marked
+`fixed = "node"` whose fact appeared during the trial, therefore cannot hold the config on trial in
+place.
+The schemas, the other rules, the validators and the renderers still check the config. A rollback
+that fails, as when one of those refuses it or an output does not render, leaves the record with the
+reason and whether the attempt changed the node. chalkd tries the rollback again each minute.
+ConfirmConfig still ends the trial and stops the retries, unless the failed attempt changed the
+node. Past the deadline, `chalkctl config confirm` tries for two minutes. After an attempt that
+changed the node, `config rollback` finishes the rollback at once. Status reports the trial with the
+reason of the last failure, in the lines that
+[Read the config line](../../operate/status-and-logs.md#read-the-config-line) lists.
 
 While the record exists, chalkctl checks first, before it changes anything, and chalkd refuses
 every delivery, upgrade and image rollback, the certificates and materials that `chalkctl node renew`

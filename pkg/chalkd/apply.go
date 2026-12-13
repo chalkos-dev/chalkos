@@ -33,6 +33,10 @@ type applyRequest struct {
 	msg      *nodev1.ApplyConfigRequest
 	// try is how long the config is on trial; zero applies it for good.
 	try time.Duration
+	// trialRollback is set for the rollback of a trial to the config from before it, which met the
+	// image's rules that compare with the config they replace when it was delivered. Those rules do
+	// not run, as the boot's rollback of a trial runs none.
+	trialRollback bool
 }
 
 func (s *Server) ApplyConfig(ctx context.Context, req *nodev1.ApplyConfigRequest) (*nodev1.ApplyConfigResponse, error) {
@@ -269,7 +273,11 @@ func (s *Server) planDelivery(ctx context.Context, r applyRequest) (*delivery, e
 		// records, and read the node's facts. A missing or mistyped fallback secret is refused
 		// before the node trusts the delivered cluster CAs.
 		f := s.factsFor(ctx, next, old, m.FallbackSecret)
-		if err := img.Rules(rules.Input{Documents: next, Old: old, Node: name, Facts: f}); err != nil {
+		in := rules.Input{Documents: next, Old: old, Node: name, Facts: f}
+		if r.trialRollback {
+			in.Old = config.Redacted{}
+		}
+		if err := img.Rules(in); err != nil {
 			return nil, s.elsewhere(err, d.identity.section, nil)
 		}
 		// The image's validators check what its rules do not; a delivery without config changes no

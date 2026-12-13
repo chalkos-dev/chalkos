@@ -47,7 +47,9 @@ hostname = chalkosLib.mkOption {
 In a field's rule, `self` is the field's value in the delivered document and `oldSelf` its value
 in the document of the same name that the node runs. `self == oldSelf` holds when the hostname
 stays the same. A rule that reads `oldSelf` runs only where the node's running config holds the
-field, so a new `Site` takes any hostname.
+field, so a new `Site` takes any hostname. The rollback of a
+[trial](../operate/change-config.md#try-a-config-change) runs no rule that reads `oldSelf`: it
+returns to the config the node ran before the trial, which met the rule when it was delivered.
 
 Say the `Site` `shop` changes its hostname from `shop.example.org` to `store.example.org`.
 `chalkctl config apply` fetches the node's config, prints what changed, runs the rule against the
