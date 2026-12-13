@@ -134,8 +134,8 @@ type Node struct {
 	// Cluster is the node's cluster in the secrets.
 	Cluster string
 	Cert    *chalkd.NodeCertificate
-	// Materials are the materials the node was delivered last, which its status reports by
-	// digest; Mu guards them.
+	// Materials are the materials the node was delivered last, which its status reports as
+	// chalkd does; Mu guards them.
 	Materials *nodev1.Materials
 	// Pending are the units the node reports as granted materials they do not run with. A
 	// delivery of materials restarts them, which leaves those of Stuck pending, as units that fail
@@ -295,9 +295,13 @@ func (n *Node) Status(ctx context.Context, _ *nodev1.StatusRequest) (*nodev1.Sta
 	nodeIssuer, _ := x509.ParseCertificate(chain[1])
 	st.Certificates = append(st.Certificates, &nodev1.CertificateStatus{Name: "node", Issuer: pki.Fingerprint(nodeIssuer.Raw)})
 	if ms := n.Materials; ms != nil {
-		st.Materials = &nodev1.MaterialsStatus{Cluster: ms.Cluster, StoreVersion: ms.StoreVersion}
+		index, err := materials.IndexOf(ms)
+		if err != nil {
+			n.Mu.Unlock()
+			return nil, err
+		}
+		st.Materials = index.Status()
 		for _, m := range ms.Materials {
-			st.Materials.Materials = append(st.Materials.Materials, &nodev1.MaterialDigest{Name: m.Name, Digest: materials.Digest(m)})
 			// chalkd reports the certificate of each CA material as "material <name>".
 			if cert, err := pki.FirstCertificate(m.Current); m.Type == string(materials.X509CA) && err == nil {
 				st.Certificates = append(st.Certificates, &nodev1.CertificateStatus{Name: "material " + m.Name, Fingerprint: pki.Fingerprint(cert.Raw)})

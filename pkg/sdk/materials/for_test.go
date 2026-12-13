@@ -7,6 +7,7 @@ import (
 
 	nodev1 "github.com/chalkos-dev/chalkos/pkg/api/node/v1"
 	"github.com/chalkos-dev/chalkos/pkg/clustersecrets/secretstest"
+	"github.com/chalkos-dev/chalkos/pkg/materials"
 	"github.com/chalkos-dev/chalkos/pkg/orchestration"
 	sdkmaterials "github.com/chalkos-dev/chalkos/pkg/sdk/materials"
 	"github.com/chalkos-dev/chalkos/pkg/sdk/simnode"
@@ -51,13 +52,63 @@ func TestForCutsByTheDescriptorsRoles(t *testing.T) {
 // that declares no materials does; it lacks a cut that gives it some.
 func TestCurrentWithoutMaterials(t *testing.T) {
 	empty := &nodev1.Materials{Cluster: "lab"}
-	if !sdkmaterials.Current(nil, empty) {
+	if !sdkmaterials.Current(nil, empty, nil, time.Now()) {
 		t.Error("a node without materials does not hold an empty cut")
 	}
-	if sdkmaterials.Current(nil, &nodev1.Materials{Cluster: "lab", Materials: []*nodev1.Material{{Name: "ca", Type: "x509-ca"}}}) {
+	if sdkmaterials.Current(nil, &nodev1.Materials{Cluster: "lab", Materials: []*nodev1.Material{{Name: "ca", Type: "x509-ca"}}}, nil, time.Now()) {
 		t.Error("a node without materials holds a cut that gives it some")
 	}
-	if sdkmaterials.Current(&nodev1.MaterialsStatus{Cluster: "other"}, empty) {
+	if sdkmaterials.Current(&nodev1.MaterialsStatus{Cluster: "other"}, empty, nil, time.Now()) {
 		t.Error("a node that holds another cluster's materials holds an empty cut")
+	}
+}
+
+// A node holds its leaf until it is due: renewBefore before it expires, or, without renewBefore,
+// once two thirds of its lifetime passed. An expired leaf is due too. A leaf whose CA caps its
+// expiry is not due while a leaf issued now would expire no later. Held counts a leaf by its
+// presence alone.
+func TestCurrentRenewsDueLeaves(t *testing.T) {
+	const day = 24 * time.Hour
+	issued := time.Now()
+	s := secretstest.Cluster(t, "lab", issued)
+	w1 := sdkmaterials.Node{Name: "w1"}
+	for _, c := range []struct {
+		name                  string
+		lifetime, renewBefore string
+		after                 time.Duration
+		current               bool
+	}{
+		{"fresh", "1y", "", 30 * day, true},
+		{"due after two thirds", "1y", "", 250 * day, false},
+		{"expired", "1y", "", 400 * day, false},
+		{"before renewBefore", "1y", "200d", 150 * day, true},
+		{"within renewBefore", "1y", "200d", 170 * day, false},
+		{"capped by its CA", "30y", "", 8 * 365 * day, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			d := secretstest.Declarations()
+			leaf := d.Leaves["client"]
+			leaf.Lifetime, leaf.RenewBefore = c.lifetime, c.renewBefore
+			d.Leaves["client"] = leaf
+			held, err := sdkmaterials.Cut(s, d, w1, issued)
+			if err != nil {
+				t.Fatal(err)
+			}
+			index, err := materials.IndexOf(held)
+			if err != nil {
+				t.Fatal(err)
+			}
+			now := issued.Add(c.after)
+			cut, err := sdkmaterials.Cut(s, d, w1, now)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := sdkmaterials.Current(index.Status(), cut, d, now); got != c.current {
+				t.Errorf("Current %s after issue = %v, want %v", c.after, got, c.current)
+			}
+			if !sdkmaterials.Held(index.Status(), cut) {
+				t.Errorf("Held %s after issue = false", c.after)
+			}
+		})
 	}
 }

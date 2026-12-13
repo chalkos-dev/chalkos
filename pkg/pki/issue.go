@@ -104,9 +104,11 @@ func newCA(commonName string, organizations []string, maxPathLen int, lifetime t
 	return selfSign(template)
 }
 
-// RenewAt is when a certificate is renewed: once two thirds of its lifetime have passed.
+// RenewAt is when a certificate is renewed: once two thirds of its lifetime have passed. It
+// divides first, so a lifetime of centuries does not overflow.
 func RenewAt(cert *x509.Certificate) time.Time {
-	return cert.NotBefore.Add(cert.NotAfter.Sub(cert.NotBefore) * 2 / 3)
+	d := cert.NotAfter.Sub(cert.NotBefore)
+	return cert.NotBefore.Add(d/3*2 + d%3*2/3)
 }
 
 // IssuedAt is when a certificate was issued: every chalkos issuer backdates NotBefore by exactly

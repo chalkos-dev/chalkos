@@ -365,10 +365,11 @@ func (f *Front) Prepare(ctx context.Context, conn *client.Conn, name string) (*P
 
 // materials are the materials a delivery carries to the node name, which reports the contract c
 // and the status st: its cut, when Options.Materials asks for it, the node does not hold what the
-// cut gives, or it reports granted units pending, which the delivery restarts; nil otherwise. The
-// cut follows the declarations of the image the cluster files give the node, which the front
-// end reads itself: a node never chooses what it receives. Staged config carries none, and without
-// secrets nothing is cut.
+// cut gives, or it reports granted units pending, which the delivery restarts, or holds a due leaf,
+// which it issues anew; nil otherwise. A delivery of config alone to a node that holds what the cut
+// gives carries none. The cut follows the declarations of the image the cluster files give the
+// node, which the front end reads itself: a node never chooses what it receives. Staged config
+// carries none, and without secrets nothing is cut.
 func (f *Front) materials(name string, c sdk.Contract, st *nodev1.StatusResponse, docs []config.Document) (*nodev1.Materials, error) {
 	o := f.Options
 	if o.Staged || f.Secrets == nil {
@@ -388,7 +389,8 @@ func (f *Front) materials(name string, c sdk.Contract, st *nodev1.StatusResponse
 		}
 	}
 	s := *f.Secrets
-	cut, err := sdkmaterials.For(f.Cluster.Flavors(), comp, s, d, name, docs, time.Now())
+	now := time.Now()
+	cut, err := sdkmaterials.For(f.Cluster.Flavors(), comp, s, d, name, docs, now)
 	switch {
 	case err != nil:
 		return nil, flavor.Named(name, err)
@@ -400,18 +402,20 @@ func (f *Front) materials(name string, c sdk.Contract, st *nodev1.StatusResponse
 	if held := st.GetMaterials(); held != nil && held.GetCluster() == cut.GetCluster() && held.GetStoreVersion() > cut.GetStoreVersion() {
 		return nil, fmt.Errorf("%s holds materials of store version %d, newer than the secrets file's %d; use the current secrets file", name, held.GetStoreVersion(), cut.GetStoreVersion())
 	}
-	current := sdkmaterials.Current(st.GetMaterials(), cut)
+	held := sdkmaterials.Held(st.GetMaterials(), cut)
+	current := sdkmaterials.Current(st.GetMaterials(), cut, d, now)
 	pending := len(st.GetMaterials().GetPendingUnits()) > 0
 	switch {
 	case o.Materials:
 	case current && !pending:
 		return nil, nil
-	case current && (o.Try > 0 || o.IgnoreReadiness):
-		// The node holds its materials and only its pending units wait for them: a trial
-		// delivers config alone, and a later delivery restarts them.
+	case held && (o.Try > 0 || o.IgnoreReadiness):
+		// The node holds its materials, and only its pending units wait for them or a leaf is
+		// due: a trial delivers config alone, and a later delivery restarts them or renews it.
 		return nil, nil
-	case current:
-		// A delivery of materials restarts the granted units still on the files before.
+	case held:
+		// A delivery of materials restarts the granted units still on the files before and
+		// issues a due leaf anew.
 		return cut, nil
 	}
 	// A trial's rollback would keep the materials, so a trial delivers config alone. A run that

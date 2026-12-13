@@ -127,7 +127,7 @@ let
       renewBefore = mkOption {
         type = types.nullOr lifetime;
         default = null;
-        description = "How long before it expires the leaf is issued anew.";
+        description = "How long before it expires the leaf is issued anew; unset, after two thirds of its lifetime.";
       };
     };
   };

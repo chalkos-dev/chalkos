@@ -11,6 +11,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/clustersecrets"
 	"github.com/chalkos-dev/chalkos/pkg/clustersecrets/secretstest"
 	"github.com/chalkos-dev/chalkos/pkg/materials"
+	"github.com/chalkos-dev/chalkos/pkg/pki"
 	"github.com/chalkos-dev/chalkos/pkg/sdk/flavor"
 	"github.com/chalkos-dev/chalkos/pkg/sdk/rotation"
 	"github.com/chalkos-dev/chalkos/pkg/sdk/rotation/rotationtest"
@@ -313,4 +314,46 @@ func TestStepWarnsOfACAItCannotCrossSign(t *testing.T) {
 	if len(p.Warnings) != 0 || store.Secrets().CrossSignedOf("ca") == "" {
 		t.Fatalf("the next rotation: warnings %q, cross-signed %t", p.Warnings, store.Secrets().CrossSignedOf("ca") != "")
 	}
+}
+
+// A leaf a node holds that is due for renewal does not keep a rotation of another material from
+// counting the node as holding its phase's materials: a rotation looks for the materials it
+// rotates, and leaves are renewed by deliveries.
+func TestStepPassesADueLeaf(t *testing.T) {
+	decl := tokenDeclarations()
+	decl.Materials["peerCA"] = materials.Material{Type: materials.X509CA, Subject: &materials.Subject{CommonName: "peers"}, Algorithm: "ecdsa-p256", Lifetime: "10y"}
+	decl.Leaves = map[string]materials.LeafSpec{"peer": {From: "peerCA", Subject: materials.Subject{CommonName: "node.name"}, Usages: []string{"client"}, Lifetime: "1y", RenewBefore: "300d"}}
+	decl.Shares = append(decl.Shares, materials.Share{To: "true", Leaves: []string{"peer"}})
+	s, err := clustersecrets.Generate("db-a", "", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Sync(decl, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	c := rotationtest.New(t, s, []rotationtest.Spec{{Name: "v1"}, {Name: "v2"}})
+	nodes := c.RotationNodes("v1", "v2")
+	for i := range nodes {
+		nodes[i].Declarations = decl
+	}
+	// A leaf with 100 days left, within its renewBefore of 300 days.
+	due, err := pki.IssueLeaf(s.Materials["peerCA"].Current.CertKey(), pki.Leaf{CommonName: "peer", Client: true, Validity: 100 * 24 * time.Hour}, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	store, d := rotationtest.NewStore(t, s), &rotation.Driver{Client: "rotation-test"}
+	req := rotation.Request{Target: clustersecrets.Target{Cluster: "db-a", Name: "clusterToken"}, Declarations: decl, Begin: true}
+	stepUntil(t, d, store, nodes, req, func(p rotation.Progress) bool {
+		// Each node holds a due leaf before the next Step, whatever the last delivery gave it.
+		for _, n := range c.Nodes {
+			n.Mu.Lock()
+			for _, m := range n.Materials.GetMaterials() {
+				if m.Name == "peer" {
+					m.Leaf = []byte(due.Certificate + due.Key)
+				}
+			}
+			n.Mu.Unlock()
+		}
+		return p.Finished != nil
+	})
 }

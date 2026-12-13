@@ -211,7 +211,8 @@ func (x descriptorRotations) runRefresh(ctx context.Context, r *Run, v runVars, 
 }
 
 // holds checks that the node holds its materials as the secrets give it now and that the units
-// granted the rotation's materials run with them.
+// granted the rotation's materials run with them. A leaf counts by its presence: a due leaf is the
+// deliveries' to renew, not the rotation's.
 func holds(r *Run, name string, st *nodev1.StatusResponse) error {
 	n, err := r.node(name)
 	if err != nil {
@@ -221,7 +222,7 @@ func holds(r *Run, name string, st *nodev1.StatusResponse) error {
 	if err != nil {
 		return err
 	}
-	if !sdkmaterials.Current(st.GetMaterials(), cut) {
+	if !sdkmaterials.Held(st.GetMaterials(), cut) {
 		return errors.New("holds other materials than the secrets give it")
 	}
 	units, err := r.unitsGranted(name, r.Rotation().Materials)

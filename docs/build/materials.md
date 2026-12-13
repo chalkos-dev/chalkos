@@ -226,8 +226,17 @@ chalkctl cuts each node's materials from the secrets file by the declarations of
 cluster files give the node, issues its leaves anew, and delivers them with the node's config.
 `chalkctl install` gives a node none: its first `chalkctl config apply` gives it its first set, and
 each later delivery sends them again when the node holds none, holds another value of a material,
-as after a rotation, or lacks a leaf its role receives. `--materials` sends them in any case, such
-as after a leaf expired:
+as after a rotation, or lacks a leaf its role receives. It also sends them when one of the node's
+leaves is due: `renewBefore` before the leaf expires, or after two thirds of its lifetime when the
+leaf sets no `renewBefore`. A leaf whose CA expires before the leaf's lifetime ends is issued
+anew only once a new leaf would expire later, so a delivery does not reissue it each time. A
+rotation of the CA renews such a leaf, as
+[Rotate a flavor's material](../operate/rotations.md#rotate-a-flavors-material) describes.
+A delivery that renews one due leaf still sends the node's whole set of materials and issues every
+leaf anew, also one its CA caps. chalkd therefore restarts every unit granted a leaf, as
+[A granted unit reads its materials as credentials](#a-granted-unit-reads-its-materials-as-credentials)
+describes; a unit granted only materials whose values stay the same keeps running. `--materials`
+sends them in any case:
 
 ```sh
 chalkctl config apply db-1 --materials --secrets=db.json

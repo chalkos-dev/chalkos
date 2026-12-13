@@ -39,7 +39,9 @@ values, each with the lifetime, holders and renewal point its declaration gives.
 | chalkctl's admin certificate | chalkctl, from the secrets file, for one command | 1 hour | never; each command issues its own | memory |
 
 A flavor's declaration also lists its leaves, the certificates chalkctl issues for each node from
-the flavor's CAs, with their lifetimes.
+the flavor's CAs, with their lifetimes. A delivery issues a node's leaf anew once it is due:
+`renewBefore` before it expires, or after two thirds of its lifetime when the leaf sets no
+`renewBefore`.
 
 A failed renewal of a node certificate keeps the current certificate and retries after a minute,
 doubling the wait up to an hour. chalkctl warns about a client file during its last 30 days and
