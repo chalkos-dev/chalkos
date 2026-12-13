@@ -430,7 +430,10 @@ Import turns each config file that `files` names into a MachineConfig named afte
 the file's path, such as `db-cluster-bgp` for `cluster/bgp.yaml`, and names it in `configs` after
 the MachineConfigs the level names itself. A MachineConfig of the cluster files keeps its name. The
 values of each MachineConfig's Secret documents move into the Secret `<machineconfig>-values`, and
-the documents name them as `kubernetes://` sources. A namespace that already holds an object of a
+the documents name them as `kubernetes://` sources. Such a source cannot name a Secret that holds
+a cluster's keys: a secrets store, which is of the type `fleet.chalkos.dev/secrets` or named by a
+Cluster's `spec.secrets`, or a Secret that a Cluster's `spec.bootstrapClients` names. The
+controller and `chalkctl cluster export` refuse it. A namespace that already holds an object of a
 name import would create is refused, a MachineConfig that another imported cluster shares among
 them.
 
@@ -515,4 +518,6 @@ $ kubectl --context admin@lab -n chalkos patch cluster db --type merge -p '{"spe
 
 Export refuses a cluster whose run has not ended, and names the annotation
 `fleet.chalkos.dev/abandon-run` that gives the run up. It also refuses a cluster with an Operation
-that runs or waits to run, and, for now, a cluster with Machines that a Provision made.
+that runs or waits to run, and, for now, a cluster with Machines that a Provision made. It
+reads every `kubernetes://` source before it pauses the Cluster, so a source it cannot read, or
+one that names a Secret holding a cluster's keys, leaves the controller running the cluster.

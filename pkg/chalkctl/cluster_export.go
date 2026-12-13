@@ -106,6 +106,12 @@ func (a *app) clusterExport(ctx context.Context, f clusterExportFlags) error {
 	if err := exportable(ctx, kc, loc, &c); err != nil {
 		return err
 	}
+	// The files are written from the objects once the controller let go of the Cluster. Reading
+	// them, with every kubernetes:// source, now refuses a source the export cannot read while the
+	// controller still runs the Cluster.
+	if err := filesReadable(ctx, kc, loc, name); err != nil {
+		return err
+	}
 	if err := setPaused(ctx, kc, &c, true); err != nil {
 		return err
 	}
@@ -116,6 +122,17 @@ func (a *app) clusterExport(ctx context.Context, f clusterExportFlags) error {
 		return fmt.Errorf("%w. The Cluster %s stays paused and released; to give it back to the controller, remove its annotation %s and unpause it", err, name, v1.AnnotationRelease)
 	}
 	return nil
+}
+
+// filesReadable refuses the Cluster name of loc when export would not make files of its objects
+// as they are, as when a kubernetes:// source names a Secret the export cannot read.
+func filesReadable(ctx context.Context, kc ctrlclient.Client, loc kube.Location, name string) error {
+	objs, err := kube.List(ctx, kc, loc.Namespace, name)
+	if err != nil {
+		return err
+	}
+	_, err = objs.Files(name+".json", "file://values.json", secretsourcekube.New(ctx, kc, loc.Namespace))
+	return err
 }
 
 // exportReleased writes the files of the released Cluster name of loc, and says what it wrote.

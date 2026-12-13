@@ -1,14 +1,18 @@
 package chalkctl
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	"github.com/chalkos-dev/chalkos/pkg/clustersecrets"
 	"github.com/chalkos-dev/chalkos/pkg/config"
@@ -17,6 +21,7 @@ import (
 	v1 "github.com/chalkos-dev/chalkos/pkg/fleet/v1alpha1"
 	"github.com/chalkos-dev/chalkos/pkg/sdk/engine"
 	"github.com/chalkos-dev/chalkos/pkg/sdk/secretsource"
+	secretsourcekube "github.com/chalkos-dev/chalkos/pkg/sdk/secretsource/kube"
 	"github.com/chalkos-dev/chalkos/pkg/testwait"
 )
 
@@ -241,6 +246,61 @@ func TestClusterExportRefusesBeforePausing(t *testing.T) {
 			if err := fk.Get(t.Context(), client.ObjectKey{Namespace: "chalkos", Name: "lab"}, &cl); err != nil || cl.Spec.Paused {
 				t.Fatalf("Cluster %+v, %v: want it unpaused", cl.Spec, err)
 			}
+		})
+	}
+}
+
+// A kubernetes:// source export cannot read, as a cluster's secrets store or one it may not list
+// the Clusters for, is refused before the Cluster is paused, so the controller keeps it.
+func TestClusterExportReadsTheSourcesBeforePausing(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		setup func(t *testing.T, fk *fakeKube)
+		err   string
+	}{
+		{"a source of a secrets store", func(t *testing.T, fk *fakeKube) {
+			var values corev1.Secret
+			if err := fk.Get(t.Context(), client.ObjectKey{Namespace: "chalkos", Name: "lab-bgp-values"}, &values); err != nil {
+				t.Fatal(err)
+			}
+			if err := fk.Delete(t.Context(), &values); err != nil {
+				t.Fatal(err)
+			}
+			values.ResourceVersion, values.Type = "", secretsourcekube.StoreType
+			if err := fk.Create(t.Context(), &values); err != nil {
+				t.Fatal(err)
+			}
+		}, "the Secret chalkos/lab-bgp-values is a cluster's secrets store"},
+		{"a denied list of the Clusters", func(t *testing.T, fk *fakeKube) {
+			fk.Client = interceptor.NewClient(fk.Client.(client.WithWatch), interceptor.Funcs{
+				List: func(ctx context.Context, c client.WithWatch, list client.ObjectList, opts ...client.ListOption) error {
+					if _, ok := list.(*v1.ClusterList); ok {
+						return apierrors.NewForbidden(v1.GroupVersion.WithResource("clusters").GroupResource(), "", nil)
+					}
+					return c.List(ctx, list, opts...)
+				},
+			})
+		}, "list the Clusters of chalkos"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			testwait.Bubble(t, func(t *testing.T) {
+				ta, fk := exportApp(t)
+				stop := fk.start(t.Context())
+				if err := ta.run(t.Context(), importArgs(ta)); err != nil {
+					t.Fatalf("%v\n%s%s", err, ta.stdout, ta.stderr)
+				}
+				stop()
+				c.setup(t, fk)
+				err := ta.run(t.Context(), exportArgs(filepath.Join(t.TempDir(), "out"), "--plaintext"))
+				if err == nil || !strings.Contains(err.Error(), c.err) || strings.Contains(err.Error(), "stays paused") {
+					t.Fatalf("err %v, want one naming %q before the pause", err, c.err)
+				}
+				var cl v1.Cluster
+				if err := fk.Get(t.Context(), client.ObjectKey{Namespace: "chalkos", Name: "lab"}, &cl); err != nil ||
+					cl.Spec.Paused || cl.Annotations[v1.AnnotationRelease] != "" {
+					t.Fatalf("Cluster %+v, %v: want it neither paused nor released", cl.ObjectMeta, err)
+				}
+			})
 		})
 	}
 }
