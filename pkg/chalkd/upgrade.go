@@ -124,7 +124,8 @@ func (s *Server) upgrade(ctx context.Context, stream requests[*nodev1.UpgradeReq
 		// in the recheck retires the image with it; config apply --staged would have refused it and
 		// kept the image. A recheck that failed to mount or read the store retired the image too,
 		// but refused no config, so the answer names no config apply --staged. Other failures, also
-		// of a resend, came before the recheck or wrote the image anew, and name no staged image.
+		// of a resend, came before the recheck, wrote the image anew or failed to run the check,
+		// which keeps the image, and name no staged image.
 		if retired, ok := errors.AsType[*upgrade.StagedRetiredError](err); ok {
 			if _, ok := errors.AsType[*upgrade.CheckError](retired.Err); !ok {
 				return nil, fmt.Errorf("upgrade: %w; the staged image was retired with it", err)

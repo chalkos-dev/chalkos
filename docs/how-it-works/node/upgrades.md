@@ -187,7 +187,10 @@ running image's os-release and the disk:
   config the upgrade carries, as step 4 below does. chalkd keeps the config for the image in
   place of the config it had, and answers that the image is staged already, without writing the
   image again. When the check refuses, it retires the slot and removes the entry and
-  the image's config slot, so the running image boots next.
+  the image's config slot, so the running image boots next. A check that fails to run, such as a
+  checker that does not finish, refused nothing: the image stays staged or active with the config
+  it had, and the error says why the check did not run. The check runs to its end when the client
+  goes away.
 - The running boot was found healthy, when the upgrade would remove the image the node falls back
   to.
 - The store and hash tree fit the inactive slot.

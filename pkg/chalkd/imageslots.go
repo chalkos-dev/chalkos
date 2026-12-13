@@ -6,6 +6,8 @@ import (
 	"io"
 	"path/filepath"
 
+	"connectrpc.com/connect/v2"
+
 	"github.com/chalkos-dev/chalkos/pkg/arch"
 	"github.com/chalkos-dev/chalkos/pkg/chalkd/rpc"
 	"github.com/chalkos-dev/chalkos/pkg/storeslot"
@@ -67,10 +69,11 @@ func (d bootDisk) Install(ctx context.Context, h upgrade.Header, text, secret st
 		return upgrade.Result{}, imageConfig{}, err
 	}
 	var staged imageConfig
-	n.CheckStore = func(st upgrade.Store) error {
+	// The check gets a context the client does not cancel, as the disk steps around it.
+	n.CheckStore = func(ctx context.Context, st upgrade.Store) error {
 		c, err := s.stageConfig(ctx, st, st.Toplevel, h.Platform, h.RootHash, text, secret)
 		if err != nil {
-			return err
+			return checkError(err)
 		}
 		staged = c
 		return nil
@@ -81,6 +84,18 @@ func (d bootDisk) Install(ctx context.Context, h upgrade.Header, text, secret st
 	}
 	res, err := install(ctx, h, image)
 	return res, staged, err
+}
+
+// checkError is err, the error of an image's check of config, as upgrade.Node.CheckStore returns
+// it: a refusal, whose code fails the precondition or names an invalid argument, is an
+// upgrade.CheckError, and anything else, such as a checker that did not finish, failed to run the
+// check and refused nothing.
+func checkError(err error) error {
+	switch domainCodes.Of(err) {
+	case connect.CodeFailedPrecondition, connect.CodeInvalidArgument:
+		return &upgrade.CheckError{Err: err}
+	}
+	return err
 }
 
 // installNode is the node Install changes: it activates the image it wrote only while the call's
@@ -132,7 +147,7 @@ func (d bootDisk) Place(ctx context.Context, h upgrade.Header, check func(st ima
 	if err != nil {
 		return upgrade.Result{}, err
 	}
-	n.CheckStore = func(st upgrade.Store) error { return check(st, st.Toplevel) }
+	n.CheckStore = func(_ context.Context, st upgrade.Store) error { return checkError(check(st, st.Toplevel)) }
 	return n.Install(ctx, h, image)
 }
 

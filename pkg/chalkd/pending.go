@@ -158,7 +158,7 @@ func (s *Server) upgradeConfig(text string) (imageConfig, error) {
 	switch {
 	case text != "":
 		if c.docs, err = config.Parse(strings.NewReader(text)); err != nil {
-			return imageConfig{}, fmt.Errorf("parse the config: %w", err)
+			return imageConfig{}, rpc.Errorf(connect.CodeInvalidArgument, "parse the config: %w", err)
 		}
 		return c, nil
 	case held:

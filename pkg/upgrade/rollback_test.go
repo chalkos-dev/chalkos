@@ -248,7 +248,7 @@ func TestRollbackBeforeTheBootIsHealthy(t *testing.T) {
 	}
 	// An upgrade to the image finds it staged, the node's known-good image, which boots with the
 	// config it last ran: its store is neither checked nor given config again, and it stays.
-	l.node.CheckStore = func(Store) error {
+	l.node.CheckStore = func(context.Context, Store) error {
 		t.Error("checked the known-good image again")
 		return nil
 	}
