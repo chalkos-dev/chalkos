@@ -10,6 +10,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	nodev1 "github.com/chalkos-dev/chalkos/pkg/api/node/v1"
+	"github.com/chalkos-dev/chalkos/pkg/materials"
 	"github.com/chalkos-dev/chalkos/pkg/pki"
 )
 
@@ -38,13 +39,32 @@ func issuerIn(cert *x509.Certificate, cas []*x509.Certificate) *x509.Certificate
 // leafProblem warns once less than a third of a certificate's lifetime remains, when it is due
 // for renewal.
 func leafProblem(cert *x509.Certificate, now time.Time) string {
+	return materialLeafProblem(cert, nil, materials.LeafSpec{}, now)
+}
+
+// materialLeafProblem warns once a leaf of the spec is due, when a delivery issues it anew:
+// renewBefore before it expires, or in the last third of its lifetime without renewBefore. A due
+// leaf whose issuer expires no later names it: a leaf issued from it lasts no longer.
+func materialLeafProblem(cert, issuer *x509.Certificate, spec materials.LeafSpec, now time.Time) string {
+	var problem string
 	switch {
 	case !now.Before(cert.NotAfter):
 		return "expired"
-	case !now.Before(pki.RenewAt(cert)):
-		return "less than a third of its lifetime remains"
+	case now.Before(spec.RenewAt(cert.NotBefore, cert.NotAfter)):
+		return ""
+	case spec.RenewBefore != "":
+		problem = "less than " + spec.RenewBefore + " of its lifetime remains"
+	default:
+		problem = "less than a third of its lifetime remains"
 	}
-	return ""
+	if issuer != nil && !issuer.NotAfter.After(cert.NotAfter) {
+		name := issuer.Subject.CommonName
+		if name == "" {
+			name = pki.Fingerprint(issuer.Raw)[:16]
+		}
+		problem += "; its CA " + name + " expires no later"
+	}
+	return problem
 }
 
 // caProblem warns when a CA has less than warning left.

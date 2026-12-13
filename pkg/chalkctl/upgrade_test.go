@@ -2391,10 +2391,11 @@ func (n *upgradeFake) ApplyConfig(ctx context.Context, req *nodev1.ApplyConfigRe
 		}
 		n.config = req.Config
 		if ms := req.Materials; ms != nil {
-			n.materials = &nodev1.MaterialsStatus{Cluster: ms.Cluster, StoreVersion: ms.StoreVersion}
-			for _, m := range ms.Materials {
-				n.materials.Materials = append(n.materials.Materials, &nodev1.MaterialDigest{Name: m.Name, Digest: materials.Digest(m)})
+			index, err := materials.IndexOf(ms)
+			if err != nil {
+				return nil, err
 			}
+			n.materials = index.Status()
 		}
 		resp := &nodev1.ApplyConfigResponse{}
 		switch {

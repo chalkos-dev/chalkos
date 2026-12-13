@@ -15,6 +15,7 @@ import (
 
 	"connectrpc.com/connect/v2"
 	"connectrpc.com/connect/v2/connecthttp"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	nodev1 "github.com/chalkos-dev/chalkos/pkg/api/node/v1"
 	"github.com/chalkos-dev/chalkos/pkg/api/node/v1/nodev1connect"
@@ -22,6 +23,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/clustersecrets"
 	"github.com/chalkos-dev/chalkos/pkg/clustersecrets/secretstest"
 	imagecontract "github.com/chalkos-dev/chalkos/pkg/contract"
+	"github.com/chalkos-dev/chalkos/pkg/materials"
 	"github.com/chalkos-dev/chalkos/pkg/pki"
 	"github.com/chalkos-dev/chalkos/pkg/schema/schematest"
 	"github.com/chalkos-dev/chalkos/pkg/sdk"
@@ -38,6 +40,8 @@ type installedNode struct {
 	name    string
 	schemas map[string][]byte
 	secrets []byte
+	// materials are those the node reports it holds.
+	materials *nodev1.MaterialsStatus
 }
 
 func (n *installedNode) Info(context.Context, *nodev1.InfoRequest) (*nodev1.InfoResponse, error) {
@@ -49,7 +53,7 @@ func (n *installedNode) Contract(context.Context, *nodev1.ContractRequest) (*nod
 }
 
 func (n *installedNode) Status(context.Context, *nodev1.StatusRequest) (*nodev1.StatusResponse, error) {
-	return &nodev1.StatusResponse{Boot: &nodev1.BootStatus{Running: &nodev1.BootImage{RootHash: []byte{0xab}}}}, nil
+	return &nodev1.StatusResponse{Boot: &nodev1.BootStatus{Running: &nodev1.BootImage{RootHash: []byte{0xab}}}, Materials: n.materials}, nil
 }
 
 func (n *installedNode) GetConfig(context.Context, *nodev1.GetConfigRequest) (*nodev1.GetConfigResponse, error) {
@@ -59,8 +63,8 @@ func (n *installedNode) GetConfig(context.Context, *nodev1.GetConfigRequest) (*n
 // secretsLab is the cluster lab of n1 and n2, whose image declares the materials of
 // secretstest.Declarations with the CA ca's lifetime changed, and whose nodes enroll a recovery
 // key on a new encrypted volume; the secrets of lab; and a connection to each node, served over
-// TLS with a node certificate issued an hour ago.
-func secretsLab(t *testing.T) (*deliver.Cluster, *clustersecrets.Secrets, map[string]*client.Conn) {
+// TLS with a node certificate issued an hour ago, and each node.
+func secretsLab(t *testing.T) (*deliver.Cluster, *clustersecrets.Secrets, map[string]*client.Conn, map[string]*installedNode) {
 	t.Helper()
 	path := delivertest.Lab(t, "n1", "n2")
 	dir := filepath.Dir(path)
@@ -102,7 +106,7 @@ func secretsLab(t *testing.T) (*deliver.Cluster, *clustersecrets.Secrets, map[st
 	if err != nil {
 		t.Fatal(err)
 	}
-	conns := map[string]*client.Conn{}
+	conns, nodes := map[string]*client.Conn{}, map[string]*installedNode{}
 	for _, name := range []string{"n1", "n2"} {
 		cert, err := pki.IssueNode(nodeIssuer, pki.NodeNames{CommonName: name, DNSNames: []string{name}}, time.Now().Add(-time.Hour))
 		if err != nil {
@@ -113,7 +117,8 @@ func secretsLab(t *testing.T) (*deliver.Cluster, *clustersecrets.Secrets, map[st
 			t.Fatal(err)
 		}
 		server := connect.NewServer()
-		nodev1connect.RegisterNodeServiceHandler(server, &installedNode{name: name, schemas: schemas, secrets: declared})
+		nodes[name] = &installedNode{name: name, schemas: schemas, secrets: declared}
+		nodev1connect.RegisterNodeServiceHandler(server, nodes[name])
 		mux := http.NewServeMux()
 		connecthttp.Mount(mux, server)
 		addr := sdktest.ServeTLS(t, mux, &tls.Config{Certificates: []tls.Certificate{pair}})
@@ -124,7 +129,7 @@ func secretsLab(t *testing.T) (*deliver.Cluster, *clustersecrets.Secrets, map[st
 		t.Cleanup(func() { conn.Close() })
 		conns[name] = conn
 	}
-	return c, &s, conns
+	return c, &s, conns, nodes
 }
 
 // warnedOnce is a WarnOnce that keeps each warning once, as chalkctl prints the materials
@@ -152,7 +157,7 @@ func (w *warnedOnce) warn(warning string) {
 // encrypted volume enrolls, and the warning of the changed generation parameters goes through
 // WarnOnce from each node, which keeps it once.
 func TestPrepareWithSecrets(t *testing.T) {
-	c, s, conns := secretsLab(t)
+	c, s, conns, _ := secretsLab(t)
 	once := &warnedOnce{}
 	var mu sync.Mutex
 	var warned []string
@@ -213,7 +218,7 @@ func TestPrepareWithSecrets(t *testing.T) {
 // cutoff, and with IgnoreRevoked delivers to it all the same. A Front without Output callbacks
 // says nothing.
 func TestPrepareRefusesARevokedNode(t *testing.T) {
-	c, s, conns := secretsLab(t)
+	c, s, conns, _ := secretsLab(t)
 	if _, err := s.Revoke("n1", "test", time.Now()); err != nil {
 		t.Fatal(err)
 	}
@@ -230,5 +235,75 @@ func TestPrepareRefusesARevokedNode(t *testing.T) {
 	f.Options.IgnoreRevoked = true
 	if _, err := f.Prepare(t.Context(), conns["n1"], "n1"); err != nil {
 		t.Errorf("Prepare with IgnoreRevoked = %v", err)
+	}
+}
+
+// A node that holds its materials gets none again until its leaf is due: once two thirds of the
+// leaf's lifetime passed, Prepare delivers the node its materials, with a leaf issued anew, and
+// Refresh has a node that runs the config get them. A delivery of config alone goes all the same.
+func TestPrepareRenewsADueLeaf(t *testing.T) {
+	c, s, conns, nodes := secretsLab(t)
+	f := &deliver.Front{Cluster: c, Secrets: s, Fallback: func(_ context.Context, node, _ string) (string, error) {
+		return clustersecrets.RecoveryKey(s.RecoverySecret, node)
+	}}
+	p, err := f.Prepare(t.Context(), conns["n1"], "n1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	index, err := materials.IndexOf(p.Request.Materials)
+	if err != nil {
+		t.Fatal(err)
+	}
+	held := index.Status()
+	var leaf *nodev1.MaterialDigest
+	for _, m := range held.GetMaterials() {
+		if m.GetType() == string(materials.Leaf) {
+			leaf = m
+		}
+	}
+	if leaf == nil {
+		t.Fatalf("n1's cut %v holds no leaf", held)
+	}
+	nodes["n1"].materials = held
+	if p, err = f.Prepare(t.Context(), conns["n1"], "n1"); err != nil {
+		t.Fatal(err)
+	}
+	if p.Request.Materials != nil {
+		t.Error("Prepare delivers materials to a node that holds a fresh leaf")
+	}
+	if refresh, err := f.Refresh(t.Context(), conns["n1"], "n1"); err != nil || refresh {
+		t.Errorf("Refresh of a node that holds a fresh leaf = %v, %v", refresh, err)
+	}
+
+	// The leaf the node holds was issued 250 days ago, for a year.
+	issued := time.Now().Add(-250 * 24 * time.Hour)
+	leaf.NotBefore, leaf.NotAfter = timestamppb.New(issued), timestamppb.New(issued.AddDate(1, 0, 0))
+	if p, err = f.Prepare(t.Context(), conns["n1"], "n1"); err != nil {
+		t.Fatal(err)
+	}
+	if p.Request.Materials == nil {
+		t.Fatal("Prepare delivers no materials to a node that holds a due leaf")
+	}
+	renewed, err := materials.IndexOf(p.Request.Materials)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if e := renewed.Materials[leaf.GetName()]; e.NotAfter == nil || !e.NotAfter.After(leaf.GetNotAfter().AsTime()) {
+		t.Errorf("the delivered leaf expires %v, not after the held one's %v", e.NotAfter, leaf.GetNotAfter().AsTime())
+	}
+	if refresh, err := f.Refresh(t.Context(), conns["n1"], "n1"); err != nil || !refresh {
+		t.Errorf("Refresh of a node that holds a due leaf = %v, %v", refresh, err)
+	}
+	// A delivery of config alone still goes: a due leaf waits for a delivery that sends materials.
+	for name, o := range map[string]deliver.Options{
+		"a trial":            {Try: time.Minute},
+		"an ordered trial":   {Try: time.Minute, Ordered: true},
+		"--ignore-readiness": {IgnoreReadiness: true},
+	} {
+		g := *f
+		g.Options = o
+		if p, err := g.Prepare(t.Context(), conns["n1"], "n1"); err != nil || p.Request.Materials != nil {
+			t.Errorf("%s to a node that holds a due leaf: %v", name, err)
+		}
 	}
 }

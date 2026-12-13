@@ -17,11 +17,16 @@ import (
 )
 
 // materialCertificates are the certificates of the x509-ca materials and leaves the node holds,
-// as "material <name>" and "leaf <name>", in the order of their names; none without materials.
+// as "material <name>" and "leaf <name>", in the order of their names; none without materials. A
+// leaf is due as the running image declares it.
 func (s *Server) materialCertificates(now time.Time) []*nodev1.CertificateStatus {
 	snap, err := materials.Open(materialsDir(s.Paths.StateDir))
 	if err != nil {
 		return nil
+	}
+	var leaves map[string]materials.LeafSpec
+	if d, err := materials.Decode(s.Loader.Contract.Secrets); err == nil {
+		leaves = d.Leaves
 	}
 	var cas []*x509.Certificate
 	type held struct {
@@ -51,7 +56,8 @@ func (s *Server) materialCertificates(now time.Time) []*nodev1.CertificateStatus
 	var list []*nodev1.CertificateStatus
 	for _, h := range all {
 		if h.leaf {
-			list = append(list, certificateStatus("leaf "+h.name, h.cert, issuerIn(h.cert, cas), leafProblem(h.cert, now)))
+			issuer := issuerIn(h.cert, cas)
+			list = append(list, certificateStatus("leaf "+h.name, h.cert, issuer, materialLeafProblem(h.cert, issuer, leaves[h.name], now)))
 			continue
 		}
 		problem := caProblem(h.cert, now, pki.CAWarning)

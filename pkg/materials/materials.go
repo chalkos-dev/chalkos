@@ -6,6 +6,7 @@ package materials
 
 import (
 	"crypto/sha256"
+	"crypto/x509"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -18,6 +19,7 @@ import (
 	"time"
 
 	"github.com/chalkos-dev/chalkos/pkg/jsonfile"
+	"github.com/chalkos-dev/chalkos/pkg/pki"
 )
 
 // APIVersion is the version of secrets.json this package reads.
@@ -102,6 +104,16 @@ type LeafSpec struct {
 	Usages      []string `json:"usages"`
 	Lifetime    string   `json:"lifetime"`
 	RenewBefore string   `json:"renewBefore,omitempty"`
+}
+
+// RenewAt is when a leaf of the spec valid from notBefore to notAfter is due to be issued anew:
+// RenewBefore before notAfter, or, without RenewBefore, once two thirds of its lifetime passed, as
+// pki.RenewAt has it.
+func (l LeafSpec) RenewAt(notBefore, notAfter time.Time) time.Time {
+	if before, err := ParseLifetime(l.RenewBefore); err == nil {
+		return notAfter.Add(-before)
+	}
+	return pki.RenewAt(&x509.Certificate{NotBefore: notBefore, NotAfter: notAfter})
 }
 
 // Share is what the nodes To selects receive: Key, materials with their keys and what is

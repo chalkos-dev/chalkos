@@ -629,7 +629,7 @@ The options within each, by their path below `chalkos.secrets.leaves`:
 | `<name>.from`{ #chalkossecretsleavesfrom } | string matching `[a-z][a-zA-Z0-9]*` | required | The x509-ca material that issues the leaf. |
 | `<name>.ipAddresses`{ #chalkossecretsleavesipaddresses } | CEL expression, as chalkosLib.cel "…" writes one or null | `null` | CEL: a list of the leaf's IP addresses. |
 | `<name>.lifetime`{ #chalkossecretsleaveslifetime } | string matching `[0-9]+[ydhm]` | required | Lifetime of the leaf. |
-| `<name>.renewBefore`{ #chalkossecretsleavesrenewbefore } | string matching `[0-9]+[ydhm]` or null | `null` | How long before it expires the leaf is issued anew. |
+| `<name>.renewBefore`{ #chalkossecretsleavesrenewbefore } | string matching `[0-9]+[ydhm]` or null | `null` | How long before it expires the leaf is issued anew; unset, after two thirds of its lifetime. |
 | `<name>.subject.commonName`{ #chalkossecretsleavessubjectcommonname } | CEL expression, as chalkosLib.cel "…" writes one | `{ }` | CEL: the leaf's common name. |
 | `<name>.subject.organizations`{ #chalkossecretsleavessubjectorganizations } | list of non-empty string | `[ ]` | Organizations of the leaf's subject. |
 | `<name>.usages`{ #chalkossecretsleavesusages } | non-empty (list of (one of "server", "client")) | required | What the leaf authenticates. |

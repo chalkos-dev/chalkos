@@ -59,11 +59,11 @@ func (o oneNode) Partial() bool                               { return false }
 func (o oneNode) NodeNames() []string                         { return []string{o.node} }
 func (o oneNode) Documents(string) ([]config.Document, error) { return o.docs, nil }
 
-// Current reports whether the node's materials, as its status gives them, are those the cut would
-// give: the same cluster, the same digest of every material but leaves, and every leaf present.
-// Leaves are issued afresh with each cut, so their digests never match. A node that holds no
-// materials holds a cut that gives it none.
-func Current(st *nodev1.MaterialsStatus, cut *nodev1.Materials) bool {
+// Held reports whether the node's materials, as its status gives them, are those the cut gives:
+// the same cluster, the same digest of every material but leaves, and every leaf present. Leaves
+// are issued afresh with each cut, so their digests never match. A node that holds no materials
+// holds a cut that gives it none.
+func Held(st *nodev1.MaterialsStatus, cut *nodev1.Materials) bool {
 	if cut == nil {
 		return true
 	}
@@ -87,4 +87,37 @@ func Current(st *nodev1.MaterialsStatus, cut *nodev1.Materials) bool {
 		}
 	}
 	return true
+}
+
+// Current reports whether the node holds the cut, as Held has it, and none of its leaves is due at
+// now, so a delivery need not send them again. The declarations d give each leaf's renewBefore.
+func Current(st *nodev1.MaterialsStatus, cut *nodev1.Materials, d *materials.Declarations, now time.Time) bool {
+	if !Held(st, cut) {
+		return false
+	}
+	held := map[string]*nodev1.MaterialDigest{}
+	for _, m := range st.GetMaterials() {
+		held[m.GetName()] = m
+	}
+	for _, m := range cut.GetMaterials() {
+		if m.GetType() == string(materials.Leaf) && leafDue(held[m.GetName()], m, d, now) {
+			return false
+		}
+	}
+	return true
+}
+
+// leafDue reports whether the leaf the node holds is due at now, as its LeafSpec.RenewAt has it. A
+// leaf is not due while the leaf the cut issued expires no later, as under a CA that caps its expiry.
+func leafDue(held *nodev1.MaterialDigest, issued *nodev1.Material, d *materials.Declarations, now time.Time) bool {
+	var spec materials.LeafSpec
+	if d != nil {
+		spec = d.Leaves[held.GetName()]
+	}
+	notAfter := held.GetNotAfter().AsTime()
+	if now.Before(spec.RenewAt(held.GetNotBefore().AsTime(), notAfter)) {
+		return false
+	}
+	e, err := materials.Describe(issued)
+	return err != nil || e.NotAfter == nil || e.NotAfter.After(notAfter)
 }

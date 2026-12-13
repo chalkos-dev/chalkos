@@ -5,6 +5,7 @@ import (
 	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/x509"
+	"encoding/json"
 	"encoding/pem"
 	"path/filepath"
 	"slices"
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	nodev1 "github.com/chalkos-dev/chalkos/pkg/api/node/v1"
+	"github.com/chalkos-dev/chalkos/pkg/clustersecrets/secretstest"
 	"github.com/chalkos-dev/chalkos/pkg/contract"
 	"github.com/chalkos-dev/chalkos/pkg/materials"
 	"github.com/chalkos-dev/chalkos/pkg/pki"
@@ -64,6 +66,33 @@ func TestStatusReportsMaterials(t *testing.T) {
 	}
 	if cas == 0 || leaves == 0 {
 		t.Fatalf("the lab's materials hold %d CAs and %d leaves", cas, leaves)
+	}
+}
+
+// TestStatusNotesALeafDueByRenewBefore notes a leaf as due once less than its renewBefore remains,
+// as the running image declares it, before the last third of its lifetime passed.
+func TestStatusNotesALeafDueByRenewBefore(t *testing.T) {
+	c := newCreds(t)
+	s, _ := newTestServer(t, normal, vda)
+	s.Certificate = loadedCertificate(t, c, c.node)
+	// The client leaf is issued now for a year.
+	if err := materials.Write(materialsDir(s.Paths.StateDir), labMaterials(t, false, "n1")); err != nil {
+		t.Fatal(err)
+	}
+	if st := certificateNamed(status(t, s).Certificates, "leaf client"); st == nil || st.Problem != "" {
+		t.Fatalf("a fresh leaf without renewBefore: %v", st)
+	}
+	d := secretstest.Declarations()
+	leaf := d.Leaves["client"]
+	leaf.Lifetime, leaf.RenewBefore = "2y", "400d"
+	d.Leaves["client"] = leaf
+	declared, err := json.Marshal(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeContract(t, s, contract.SecretsFile, string(declared))
+	if st := certificateNamed(status(t, s).Certificates, "leaf client"); st == nil || st.Problem != "less than 400d of its lifetime remains" {
+		t.Errorf("a leaf within its renewBefore: %v", st)
 	}
 }
 

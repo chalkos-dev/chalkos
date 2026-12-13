@@ -203,9 +203,17 @@ reports in its status and delivers its materials with the config when the node:
 
 - holds none;
 - holds another value of a material, as after a rotation;
-- lacks a leaf certificate that its image declares for its role.
+- lacks a leaf certificate that its image declares for its role;
+- holds a leaf certificate that is due: `renewBefore` before it expires, or after two thirds of
+  its lifetime when the leaf sets no `renewBefore`. A due leaf whose CA expires no later than it
+  does causes no delivery, since a new leaf would expire no later; a rotation of that CA renews it,
+  as [How materials reach a node](../build/materials.md#how-materials-reach-a-node) explains.
 
 chalkctl issues leaf certificates anew for each delivery. A leaf that differs from the node's copy does not cause a delivery on its own.
+
+A delivery that renews one due leaf sends the node's whole set of materials and issues each of its
+leaves anew, so chalkd restarts every unit granted a leaf. A unit granted only materials whose
+values stay the same keeps running.
 
 `--materials` delivers the node's materials, with new leaf certificates, even when the node holds
 the current ones and its config is unchanged:
@@ -214,8 +222,8 @@ the current ones and its config is unchanged:
 chalkctl config apply node4 --materials --secrets=site.age
 ```
 
-Use it when a leaf certificate expired, or when a node lost VAR and with it a certificate that a
-service on the node renewed. chalkctl refuses `--materials` with `--staged`, `--try` and `--dry-run`. A dry run
+Use it when a node lost VAR and with it a certificate that a service on the node renewed.
+chalkctl refuses `--materials` with `--staged`, `--try` and `--dry-run`. A dry run
 checks the materials a delivery would carry, but sends the node none.
 
 A trial delivers config alone, because its rollback restores the config and nothing else. A
@@ -225,6 +233,9 @@ anything:
 ```text
 chalkctl: node4 does not hold its current materials; deliver them first with chalkctl config apply node4 --materials
 ```
+
+A leaf that is merely due does not stop a trial. The trial delivers config alone, and the next
+delivery without `--try` issues the leaf anew. `--ignore-readiness` works the same way.
 
 A config that changes versions the flavor orders its nodes by reaches them on trial, and chalkctl
 refuses `--materials` with it. Deliver

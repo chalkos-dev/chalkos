@@ -204,10 +204,15 @@ func TestVerifyNode(t *testing.T) {
 	}
 }
 
+// RenewAt is two thirds into a certificate's lifetime, also for lifetimes whose double does not
+// fit a time.Duration.
 func TestRenewAt(t *testing.T) {
-	cert := &x509.Certificate{NotBefore: now, NotAfter: now.Add(300 * 24 * time.Hour)}
-	if got, want := RenewAt(cert), now.Add(200*24*time.Hour); !got.Equal(want) {
-		t.Errorf("RenewAt = %v, want %v", got, want)
+	const day = 24 * time.Hour
+	for _, days := range []time.Duration{300, 100 * 365, 200 * 365} {
+		cert := &x509.Certificate{NotBefore: now, NotAfter: now.Add(days * day)}
+		if got, want := RenewAt(cert), now.Add(days*day/3*2); !got.Equal(want) {
+			t.Errorf("RenewAt of %d days = %v, want %v", days, got, want)
+		}
 	}
 }
 
