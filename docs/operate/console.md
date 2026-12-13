@@ -295,7 +295,7 @@ Enter or a letter: choose   Esc: close
 | Reboot | The node goes down at once and boots the image and config it runs. | maintenance and normal mode, the installer |
 | Shut down | The node powers off and stays off until someone powers it on. | maintenance and normal mode, the installer |
 | Roll back the image | The node reboots into the image it ran before, with the config it last ran. [`chalkctl upgrade --rollback`](upgrade.md#go-back-to-the-previous-image) does the same and runs the gates of the image's flavor first. | normal mode |
-| Roll back the config | The node delivers its previous config again, and the units its effects name restart, as [`chalkctl config rollback`](change-config.md#roll-back-a-config-change) does. During a trial, it restores the config from before the trial. | normal mode |
+| Roll back the config | The node delivers its previous config again, and the units its effects name restart, as [`chalkctl config rollback`](change-config.md#roll-back-a-config-change) does, but for the running image alone: the staged image's config slot and the pending config stay as they are. During a trial, it restores the config from before the trial. | normal mode |
 | Clear the fence | The node forgets the newest fencing token it accepted, so calls without a token, or with an older one, are admitted again. Use it when no executor holds the token any more, or when the node cannot read its fence file and refuses every change. | normal mode |
 
 An action that does not apply is grey, with the reason beside it:

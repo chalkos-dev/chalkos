@@ -356,7 +356,8 @@ Its actions reboot and shut down the node, roll back its image and its config, a
 fence. Through chalkctl, the first three need the operator role and the config rollback the admin
 role. Physical access gives a reset and a power-off through the machine's buttons already. The
 rollbacks also return the node to the image or the config it ran before, which the node still
-holds. Clearing the fence lets calls without a fencing token change the node again; only the
+holds. The config rollback returns the running image alone: the staged image's config slot and
+the pending config, which only an admin's delivery writes, stay as they are. Clearing the fence lets calls without a fencing token change the node again; only the
 console may clear it, and the console's calls are never fenced. The console
 calls no method that installs a node, delivers or reads config, upgrades or issues certificates.
 

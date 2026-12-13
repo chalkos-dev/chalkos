@@ -81,7 +81,12 @@ func (s *Server) storePending(next slot.Stored) (*nodev1.PendingConfig, error) {
 		return nil, fmt.Errorf("store the pending config: %w", err)
 	}
 	log.Printf("config %s is held pending for the next upgrade, unchecked", next.Version)
-	return s.pendingConfig()
+	p, err := s.pendingConfig()
+	if err != nil {
+		// The slot holds next all the same.
+		return nil, &slot.ReplacedError{Err: err}
+	}
+	return p, nil
 }
 
 // discardPending drops the node's pending config and answers with the one it dropped; a node

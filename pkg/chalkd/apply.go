@@ -2,6 +2,7 @@ package chalkd
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"slices"
@@ -151,14 +152,8 @@ func (s *Server) apply(ctx context.Context, r applyRequest) (*nodev1.ApplyConfig
 		return nil, err
 	}
 	d.resumeEffects = true
-	resp, _, err := d.commit(ctx)
-	if err != nil {
-		return nil, err
-	}
-	if err := second.write(ctx, s, d.stored.Version, d.msg.FallbackSecret, resp); err != nil {
-		return nil, err
-	}
-	return resp, nil
+	resp, _, err := d.commitWith(ctx, second)
+	return resp, err
 }
 
 // delivery is an ApplyConfig request that passed the checks made before the node changes; the
@@ -188,6 +183,8 @@ type delivery struct {
 	// resumeEffects allows a plain ApplyConfig to reuse a failed attempt's checkpoints.
 	// Trial and rollback deliveries always run their effects.
 	resumeEffects bool
+	// written is set once the running slot holds the delivered config, written or held.
+	written bool
 	// until, when set, is the latest the delivery may run once it wrote the slot: a trial's deadline.
 	until time.Time
 	// machine is what the config adds to the machine's storage; empty with keep.
@@ -350,6 +347,30 @@ func (d *delivery) commit(ctx context.Context) (_ *nodev1.ApplyConfigResponse, s
 	return resp, true, err
 }
 
+// commitWith commits d and then writes second, which planSecond planned for d. The second write
+// follows once the running slot holds d's config, whatever the effects did: a delivery whose
+// effect failed is applied, so the image that boots next or the pending config takes it too, and
+// the error joins both failures, or the second write's warnings, which no response carries then.
+func (d *delivery) commitWith(ctx context.Context, second secondWrite) (_ *nodev1.ApplyConfigResponse, started bool, err error) {
+	resp, started, err := d.commit(ctx)
+	if !d.written {
+		return resp, started, err
+	}
+	if err != nil {
+		lost := &nodev1.ApplyConfigResponse{}
+		if werr := second.write(ctx, d.s, d.stored.Version, d.msg.FallbackSecret, lost); werr != nil {
+			err = fmt.Errorf("%w; %w", err, werr)
+		} else if len(lost.Warnings) > 0 {
+			err = fmt.Errorf("%w; %s", err, strings.Join(lost.Warnings, "; "))
+		}
+		return nil, started, err
+	}
+	if err := second.write(ctx, d.s, d.stored.Version, d.msg.FallbackSecret, resp); err != nil {
+		return nil, started, err
+	}
+	return resp, started, nil
+}
+
 // apply makes the changes of a commit after the cluster CAs and records them as the config's
 // activation.
 func (d *delivery) apply(ctx context.Context) (_ *nodev1.ApplyConfigResponse, err error) {
@@ -404,9 +425,13 @@ func (d *delivery) apply(ctx context.Context) (_ *nodev1.ApplyConfigResponse, er
 		activation.step("store config")
 		d.stored.Identity = d.identity.data
 		if err := slot.WriteKeepingPrevious(d.dir, d.stored); err != nil {
+			// A write that failed once it replaced the slot leaves the slot holding the config, which
+			// the second write then follows.
+			_, d.written = errors.AsType[*slot.ReplacedError](err)
 			return nil, fmt.Errorf("store the config: %w", err)
 		}
 	}
+	d.written = !d.keep
 	// A delivery of materials, or one that granted the units new files, restarts the granted
 	// units that do not run with their files.
 	grantedChanged := d.materials != nil || len(granted) > 0

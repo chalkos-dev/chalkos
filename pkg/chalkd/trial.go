@@ -757,7 +757,7 @@ func (s *Server) expireTrial(version string, deadline time.Time, armed uint64) {
 	default:
 		log.Printf("config %s was not confirmed by its trial's deadline; rolling back to config %s", r.Version, r.Previous)
 		ctx, cancel := s.trial.rollbackContext()
-		_, changed, rerr := s.rollbackConfig(ctx, r.Previous)
+		_, changed, rerr := s.rollbackConfig(ctx, r.Previous, false)
 		cancel()
 		if rerr != nil {
 			s.keepTrial(r, rerr, changed)

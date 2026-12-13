@@ -164,7 +164,8 @@ func Remove(dir string) error {
 // Write replaces the slot dir, such as /state/config/<root hash>, as a whole: delivered/ and
 // documents/ hold the documents without and with defaults, each as <group>/<Kind>/<name>.json.
 // Secrets go to secrets/<name>.json and the identity to identity.json, both readable by root
-// alone, and the version to version. A slot Write writes keeps no previous config.
+// alone, and the version to version. A slot Write writes keeps no previous config. A failure once
+// the slot's link moved is a ReplacedError: the slot holds s.
 func Write(dir string, s Stored) error {
 	if err := checkLink(dir); err != nil {
 		return err
@@ -179,7 +180,8 @@ func Write(dir string, s Stored) error {
 // config, one level deep; a repeated delivery keeps it as it is, and a slot that holds no set is
 // written as Write writes it. The previous link is renamed and synced after the new set is on disk
 // and before the slot's link, and a directory goes only once no link names it, so a power cut
-// leaves the previous config either the set before or the set the slot still holds.
+// leaves the previous config either the set before or the set the slot still holds. A failure
+// once the slot's link moved is a ReplacedError, as Write's is.
 func WriteKeepingPrevious(dir string, s Stored) error {
 	prev := Previous(dir)
 	if err := checkLink(dir); err != nil {
@@ -433,6 +435,14 @@ func replace(dir string, fill func(tmp string) error, keep ...string) error {
 	return replaceAfter(dir, fill, nil, keep...)
 }
 
+// ReplacedError is the failure of a write after the slot's link moved: the slot holds the new set,
+// and Err is what failed after, such as the sync of the slots' directory or the removal of sets
+// earlier writes left.
+type ReplacedError struct{ Err error }
+
+func (e *ReplacedError) Error() string { return e.Err.Error() }
+func (e *ReplacedError) Unwrap() error { return e.Err }
+
 // replaceAfter replaces dir as replace does and calls filled, unless nil, once the new set is on
 // disk and before dir's link moves; when filled fails, dir stays as it was.
 func replaceAfter(dir string, fill func(tmp string) error, filled func() error, keep ...string) error {
@@ -472,9 +482,12 @@ func replaceAfter(dir string, fill func(tmp string) error, filled func() error, 
 		return err
 	}
 	if err := atomicfile.SyncDir(parent); err != nil {
-		return err
+		return &ReplacedError{err}
 	}
-	return removeStale(dir, append(keep, tmp)...)
+	if err := removeStale(dir, append(keep, tmp)...); err != nil {
+		return &ReplacedError{err}
+	}
+	return nil
 }
 
 // removeStale removes the directories next to dir that earlier or interrupted writes left, all

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"slices"
@@ -307,6 +308,9 @@ func (w secondWrite) write(ctx context.Context, s *Server, version, secret strin
 				err = fmt.Errorf("store the config: %w", err)
 			}
 		}
+		if _, ok := errors.AsType[*slot.ReplacedError](err); ok {
+			return fmt.Errorf("the node runs config %s%s, and the config slot of the image %x staged in the inactive slot holds config %s, but its write failed after: %w; deliver the config again to write it", version, didOf(resp), w.image[:6], w.slot.next.Version, err)
+		}
 		if err != nil {
 			return fmt.Errorf("the node runs config %s%s, but writing the config slot of the image %x staged in the inactive slot failed, so it keeps config %s: %w; deliver the config again to write it", version, didOf(resp), w.image[:6], cmp.Or(w.held, "none"), err)
 		}
@@ -315,6 +319,9 @@ func (w secondWrite) write(ctx context.Context, s *Server, version, secret strin
 		resp.Staged = &nodev1.StagedSlot{Version: w.slot.next.Version, Replaces: w.held}
 	case w.pending != "":
 		p, err := s.storePending(w.next)
+		if _, ok := errors.AsType[*slot.ReplacedError](err); ok {
+			return fmt.Errorf("the node runs config %s%s, and the pending config %s is replaced with it, but storing it failed after: %w; deliver the config again to store it", version, didOf(resp), w.pending, err)
+		}
 		if err != nil {
 			return fmt.Errorf("the node runs config %s%s, but replacing the pending config %s with it failed, so it stays: %w; deliver the config again to replace it", version, didOf(resp), w.pending, err)
 		}
