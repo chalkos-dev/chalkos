@@ -256,6 +256,23 @@ func TestStateDir(t *testing.T) {
 	if _, err := StateDir("lab"); err == nil {
 		t.Error("took a relative XDG_STATE_HOME")
 	}
+	t.Setenv("XDG_STATE_HOME", "/state")
+	root := t.TempDir()
+	t.Setenv("XDG_STATE_HOME", root)
+	if err := os.MkdirAll(filepath.Join(root, "chalklab"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(t.TempDir(), filepath.Join(root, "chalklab", "linked")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := StateDir("linked"); err == nil || !strings.Contains(err.Error(), "symbolic link") {
+		t.Errorf("StateDir of a symlink = %v", err)
+	}
+	for _, name := range []string{"", ".", "..", "../../..", "a/b", "/etc", "Lab", "-lab", "lab-"} {
+		if dir, err := StateDir(name); err == nil || !strings.Contains(err.Error(), "is not a lab's name") {
+			t.Errorf("StateDir(%q) = %q, %v", name, dir, err)
+		}
+	}
 	l := &Lab{Dir: "/" + strings.Repeat("d", 100), Nodes: []Node{{Name: "cp1"}}}
 	if err := l.CheckSockets(); err == nil || !strings.Contains(err.Error(), "XDG_STATE_HOME") {
 		t.Errorf("CheckSockets of a long directory = %v", err)

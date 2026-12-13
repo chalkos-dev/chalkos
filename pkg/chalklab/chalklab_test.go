@@ -578,6 +578,126 @@ func TestDestroyTwice(t *testing.T) {
 	}
 }
 
+// TestDestroyRefusesWhatIsNoLab removes neither the state root nor a directory above it for a
+// --name that is not a lab's name, nor a directory of the state root without lab.json.
+func TestDestroyRefusesWhatIsNoLab(t *testing.T) {
+	dir := writeLab(t)
+	stray := filepath.Join(filepath.Dir(dir), "stray")
+	if err := os.MkdirAll(stray, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{".", "..", "../../..", "stray"} {
+		a, _ := testApp()
+		if err := a.run(context.Background(), []string{"destroy", "--name", name}); err == nil {
+			t.Errorf("destroy --name %s succeeded", name)
+		}
+	}
+	for _, d := range []string{dir, stray} {
+		if _, err := os.Stat(d); err != nil {
+			t.Errorf("destroy removed %s: %v", d, err)
+		}
+	}
+}
+
+// lockKeys makes the keys directory of the lab in dir one that destroy fails to empty, until the
+// returned function unlocks it wherever it is then.
+func lockKeys(t *testing.T, dir string) (unlock func()) {
+	t.Helper()
+	locked := filepath.Join(dir, "keys")
+	if err := os.MkdirAll(locked, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(locked, "db.key"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(locked, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	unlock = func() {
+		keys, _ := filepath.Glob(filepath.Join(filepath.Dir(dir), "*", "keys"))
+		for _, k := range keys {
+			os.Chmod(k, 0o700)
+		}
+	}
+	t.Cleanup(unlock)
+	return unlock
+}
+
+// TestDestroyAgain completes a destroy whose removal failed: the lab is gone from its name at
+// once, and the next destroy removes what is left of it.
+func TestDestroyAgain(t *testing.T) {
+	dir := writeLab(t)
+	unlock := lockKeys(t, dir)
+	a, out := testApp()
+	if err := a.run(context.Background(), []string{"destroy"}); err == nil {
+		t.Fatal("destroy removed a directory it may not write")
+	}
+	if _, err := os.Lstat(dir); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the failed destroy left the lab at %s: %v", dir, err)
+	}
+	unlock()
+	out.Reset()
+	if err := a.run(context.Background(), []string{"destroy"}); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "nothing to destroy") {
+		t.Errorf("destroy printed %q", out)
+	}
+	if entries, _ := os.ReadDir(filepath.Dir(dir)); len(entries) > 0 {
+		t.Errorf("destroy left %v in the state root", entries)
+	}
+}
+
+// TestDestroyKeepsALabOfTheSameName keeps the lab created under the name of a lab whose removal
+// failed, when it removes what is left of the old one.
+func TestDestroyKeepsALabOfTheSameName(t *testing.T) {
+	dir := writeLab(t)
+	unlock := lockKeys(t, dir)
+	a, _ := testApp()
+	if err := a.run(context.Background(), []string{"destroy"}); err == nil {
+		t.Fatal("destroy removed a directory it may not write")
+	}
+	unlock()
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := (&lab.Lab{Dir: dir, Name: "lab"}).Write(); err != nil {
+		t.Fatal(err)
+	}
+	if err := lab.RemoveDestroyed(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := lab.ReadLab(dir); err != nil {
+		t.Errorf("the new lab: %v", err)
+	}
+	if entries, _ := os.ReadDir(filepath.Dir(dir)); len(entries) != 1 {
+		t.Errorf("the state root holds %v, want the new lab alone", entries)
+	}
+}
+
+// TestDestroyRefusesASymlink leaves the directory a lab's name links to, though it holds a lab.
+func TestDestroyRefusesASymlink(t *testing.T) {
+	dir := writeLab(t)
+	outside := t.TempDir()
+	if err := (&lab.Lab{Dir: outside, Name: "linked"}).Write(); err != nil {
+		t.Fatal(err)
+	}
+	disk := filepath.Join(outside, "disk.qcow2")
+	if err := os.WriteFile(disk, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(filepath.Dir(dir), "linked")); err != nil {
+		t.Fatal(err)
+	}
+	a, _ := testApp()
+	if err := a.run(context.Background(), []string{"destroy", "--name", "linked"}); err == nil || !strings.Contains(err.Error(), "symbolic link") {
+		t.Errorf("destroy of a symlink = %v", err)
+	}
+	if _, err := os.Stat(disk); err != nil {
+		t.Errorf("destroy removed the linked lab's disk: %v", err)
+	}
+}
+
 // TestStatusOfAStoppedLab shows the VMs that do not run and how to start them again, and the
 // ports each node's forwards reach.
 func TestStatusOfAStoppedLab(t *testing.T) {
