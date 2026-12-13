@@ -350,15 +350,18 @@ func (d *delivery) commit(ctx context.Context) (_ *nodev1.ApplyConfigResponse, s
 // commitWith commits d and then writes second, which planSecond planned for d. The second write
 // follows once the running slot holds d's config, whatever the effects did: a delivery whose
 // effect failed is applied, so the image that boots next or the pending config takes it too, and
-// the error joins both failures.
+// the error joins both failures, or the second write's warnings, which no response carries then.
 func (d *delivery) commitWith(ctx context.Context, second secondWrite) (_ *nodev1.ApplyConfigResponse, started bool, err error) {
 	resp, started, err := d.commit(ctx)
 	if !d.written {
 		return resp, started, err
 	}
 	if err != nil {
-		if werr := second.write(ctx, d.s, d.stored.Version, d.msg.FallbackSecret, &nodev1.ApplyConfigResponse{}); werr != nil {
+		lost := &nodev1.ApplyConfigResponse{}
+		if werr := second.write(ctx, d.s, d.stored.Version, d.msg.FallbackSecret, lost); werr != nil {
 			err = fmt.Errorf("%w; %w", err, werr)
+		} else if len(lost.Warnings) > 0 {
+			err = fmt.Errorf("%w; %s", err, strings.Join(lost.Warnings, "; "))
 		}
 		return nil, started, err
 	}

@@ -360,10 +360,11 @@ At every boot, `chalkos-config.service` loads the slot of the image the kernel c
   own. The upgrade removes the pending slot either way, once it staged the image. The pending
   slot's name is no root hash, so an upgrade's removal of other images' slots leaves it.
 - `config apply` keeps the config it replaces as the slot's previous config,
-  `/state/config/.<root-hash>.previous`, one level deep. `config rollback` delivers that
-  config again through the same checks, storage changes and effects as any delivery, and the config
-  it replaces becomes the previous one. Status reports the previous config's version for the running
-  image alone.
+  `/state/config/.<root-hash>.previous`, one level deep. `config rollback` delivers that config
+  again through the same checks, storage changes and effects as any delivery, and the config it
+  replaces becomes the previous one. Outside a trial, the rollback also writes the staged image's
+  slot or replaces the pending slot, as `config apply` does; the console's rollback leaves both.
+  Status reports the previous config's version for the running image alone.
 - An install, an upgrade and `config apply --staged` write a slot without a previous config. An
   upgraded node therefore has no previous config until its first delivery.
 - An upgrade removes the slot of every image no UKI on the ESP boots any more, together with its
@@ -407,6 +408,11 @@ again writes the staged slot. Step 4 records a new volume in `storage.json` befo
 slot, so a failure in between leaves a volume that every boot mounts, never a slot that names a
 volume the node lacks. A dry run runs steps 1 and 2 and plans both slots. On a node without a staged
 image, step 4 replaces the pending slot instead, when the node holds one, without a check.
+
+`config rollback` outside a trial runs the same steps with the previous config, with one
+difference: a refusal by the staged image in step 2 does not stop the rollback of the running
+image. The staged slot then keeps the config it holds, and the rollback's response warns with the
+staged image's refusal. `chalkctl config apply --staged` delivers other config to that image.
 
 A trial writes neither the staged slot nor the pending slot in step 4. It keeps the staged slot
 the staged image passed in `/state/chalkd/trial-staged`, next to the trial's record, and the

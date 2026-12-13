@@ -58,7 +58,9 @@ func (s *Server) RollbackConfig(ctx context.Context, req *nodev1.RollbackConfigR
 		return s.endTrialRolledBack(resp, "every change is refused until a rollback removes it"), nil
 	}
 	if !open {
-		resp, _, err := s.rollbackConfig(ctx, version)
+		// The console's rollback, which needs no admin, returns the running image alone: the
+		// staged image's slot and the pending config are written by admins' deliveries.
+		resp, _, err := s.rollbackConfig(ctx, version, !onConsole(ctx))
 		if err != nil {
 			return nil, err
 		}
@@ -72,7 +74,7 @@ func (s *Server) RollbackConfig(ctx context.Context, req *nodev1.RollbackConfigR
 		log.Printf("the node runs config %s from before the trial of config %s; delivering it again to finish the rollback", r.Previous, r.Version)
 		resp, err = s.redeliver(ctx)
 	} else {
-		resp, _, err = s.rollbackConfig(ctx, version)
+		resp, _, err = s.rollbackConfig(ctx, version, false)
 	}
 	if err != nil {
 		return nil, err
@@ -87,7 +89,7 @@ func (s *Server) rollbackOrRedeliver(ctx context.Context, version string) (*node
 		log.Printf("the node runs config %s already; delivering it again", version)
 		return s.redeliver(ctx)
 	}
-	resp, _, err := s.rollbackConfig(ctx, version)
+	resp, _, err := s.rollbackConfig(ctx, version, false)
 	return resp, err
 }
 
@@ -112,10 +114,11 @@ func rollbackResponse(resp *nodev1.ApplyConfigResponse) *nodev1.RollbackConfigRe
 // rollbackConfig delivers the previous config of the running image's slot, which must be of
 // version, through the whole pipeline of a delivery, translated again against the running image;
 // the config it replaces becomes the slot's previous one. Only the documents return: the cluster
-// CAs, the node certificate and the flavor's payloads are the node's, not the slot's. changed
-// reports whether a failed rollback had begun to change the node. The caller holds s.mu and
-// s.upgrading.
-func (s *Server) rollbackConfig(ctx context.Context, version string) (resp *nodev1.ApplyConfigResponse, changed bool, err error) {
+// CAs, the node certificate and the flavor's payloads are the node's, not the slot's. With second,
+// the config goes to the staged image's slot or the pending config too, as a delivery's does; a
+// trial's rollback passes none, as the trial held that write back. changed reports whether a
+// failed rollback had begun to change the node. The caller holds s.mu and s.upgrading.
+func (s *Server) rollbackConfig(ctx context.Context, version string, second bool) (resp *nodev1.ApplyConfigResponse, changed bool, err error) {
 	dir, err := s.Loader.Slot()
 	if err != nil {
 		return nil, false, fmt.Errorf("find the running image's config slot: %w", err)
@@ -130,7 +133,7 @@ func (s *Server) rollbackConfig(ctx context.Context, version string) (resp *node
 		return nil, false, rpc.Errorf(connect.CodeFailedPrecondition, "the node's previous config is %s, not %s", prev.Version, version)
 	}
 	log.Printf("rolling back to the previous config %s", version)
-	return s.deliverStored(ctx, prev, "the previous config")
+	return s.deliverStored(ctx, prev, "the previous config", second)
 }
 
 // redeliver delivers the config the running image's slot runs again, as the end of a trial whose
@@ -145,15 +148,18 @@ func (s *Server) redeliver(ctx context.Context) (*nodev1.ApplyConfigResponse, er
 	if !found {
 		return nil, rpc.Errorf(connect.CodeFailedPrecondition, "STATE holds no config of the running image")
 	}
-	resp, _, err := s.deliverStored(ctx, running, "the running config")
+	resp, _, err := s.deliverStored(ctx, running, "the running config", false)
 	return resp, err
 }
 
 // deliverStored delivers a config set a slot keeps to the running image's slot through the
 // pipeline of a delivery, as rollbackConfig says; what names the set in a refusal. The slot is not
-// written again when it runs the set already. changed reports whether a delivery that failed did
-// so after it began to change the node, which another delivery then finishes.
-func (s *Server) deliverStored(ctx context.Context, stored slot.Stored, what string) (resp *nodev1.ApplyConfigResponse, changed bool, err error) {
+// written again when it runs the set already. With second, the staged image's slot or the pending
+// config takes the set too; a staged image that refuses it keeps its slot, and the response warns
+// of it, since the running image's rollback does not wait for the image that boots next. changed
+// reports whether a delivery that failed did so after it began to change the node, which another
+// delivery then finishes.
+func (s *Server) deliverStored(ctx context.Context, stored slot.Stored, what string, second bool) (resp *nodev1.ApplyConfigResponse, changed bool, err error) {
 	name, err := s.name()
 	if err != nil {
 		return nil, false, err
@@ -172,7 +178,14 @@ func (s *Server) deliverStored(ctx context.Context, stored slot.Stored, what str
 	}
 	defer d.staged.Discard()
 	d.held = d.replaced == next.Version
-	r, started, err := d.commit(ctx)
+	var w secondWrite
+	if second {
+		if w, err = s.planSecond(ctx, d); err != nil {
+			log.Printf("the rollback leaves the staged image's config slot or the pending config as it is: %v", err)
+			w = secondWrite{warnings: []string{fmt.Sprintf("the staged image's config slot or the pending config keeps the config it holds, not config %s: %v; chalkctl config apply --staged delivers config to it", next.Version, err)}}
+		}
+	}
+	r, started, err := d.commitWith(ctx, w)
 	if err != nil {
 		return nil, started, err
 	}

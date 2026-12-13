@@ -468,6 +468,123 @@ func TestFailedEffectsWriteTheStagedSlot(t *testing.T) {
 	})
 }
 
+// TestRollbackConfigCoversTheStagedImage has a rollback outside a trial write the staged image's
+// slot, or replace the pending config, with the config it rolls back to, as a delivery does. A
+// staged image that refuses that config leaves its slot as it was, and the rollback of the running
+// image goes through with a warning that says so.
+func TestRollbackConfigCoversTheStagedImage(t *testing.T) {
+	t.Run("staged image", func(t *testing.T) {
+		s, _ := stagedServer(t, fixtureSchemas(t))
+		if _, err := sendConfig(s, nextConfig); err != nil {
+			t.Fatal(err)
+		}
+		resp, err := sendRollback(s, hashOf(t, baseConfig))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for name, image := range map[string][]byte{"running": runningImage, "staged": stagedImage} {
+			if v := slotVersion(t, s, image); v != hashOf(t, baseConfig) {
+				t.Errorf("%s version = %q, want the config rolled back to", name, v)
+			}
+		}
+		if len(resp.Warnings) != 0 {
+			t.Errorf("warnings = %v", resp.Warnings)
+		}
+	})
+	t.Run("pending config", func(t *testing.T) {
+		s, _ := configServer(t)
+		if _, err := sendConfig(s, nextConfig); err != nil {
+			t.Fatal(err)
+		}
+		sendPending(t, s, nextConfig)
+		if _, err := sendRollback(s, hashOf(t, baseConfig)); err != nil {
+			t.Fatal(err)
+		}
+		if v := pendingVersion(t, s); v != hashOf(t, baseConfig) {
+			t.Errorf("pending version = %q, want the config rolled back to", v)
+		}
+	})
+	t.Run("refused by the staged image", func(t *testing.T) {
+		s, _ := stagedServer(t, fixtureSchemas(t))
+		if _, err := sendConfig(s, nextConfig); err != nil {
+			t.Fatal(err)
+		}
+		fakeImageSlots(t, s).read = func(context.Context, []byte, func(imageStore, string) error) error {
+			return rpc.Errorf(connect.CodeInvalidArgument, "the config does not suit the image")
+		}
+		resp, err := sendRollback(s, hashOf(t, baseConfig))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if v := slotVersion(t, s, runningImage); v != hashOf(t, baseConfig) {
+			t.Errorf("running version = %q, want the config rolled back to", v)
+		}
+		if v := slotVersion(t, s, stagedImage); v != hashOf(t, nextConfig) {
+			t.Errorf("staged version = %q, want it kept", v)
+		}
+		want := "the image 333333333333 staged in the inactive slot: the config does not suit the image"
+		if len(resp.Warnings) != 1 || !strings.Contains(resp.Warnings[0], want) || !strings.Contains(resp.Warnings[0], "not config "+hashOf(t, baseConfig)) {
+			t.Errorf("warnings = %v, want the staged image's refusal", resp.Warnings)
+		}
+	})
+}
+
+// TestRollbackConfigNamesARefusalWhenAnEffectFails names the staged image's refusal in the error
+// of a rollback whose effect failed, which loses the response that would warn of it.
+func TestRollbackConfigNamesARefusalWhenAnEffectFails(t *testing.T) {
+	s, r := stagedServer(t, fixtureSchemas(t))
+	if _, err := sendConfig(s, nextConfig); err != nil {
+		t.Fatal(err)
+	}
+	fakeImageSlots(t, s).read = func(context.Context, []byte, func(imageStore, string) error) error {
+		return rpc.Errorf(connect.CodeInvalidArgument, "the config does not suit the image")
+	}
+	r.Rules = append([]tooltest.Rule{{Prefix: "systemctl try-restart demo.service", Err: errors.New("exit status 1")}}, r.Rules...)
+	_, err := sendRollback(s, hashOf(t, baseConfig))
+	if err == nil || !strings.Contains(err.Error(), "the delivery is applied") || !strings.Contains(err.Error(), "the image 333333333333 staged in the inactive slot: the config does not suit the image") {
+		t.Errorf("err = %v, want the failed restart and the staged image's refusal", err)
+	}
+	if v := slotVersion(t, s, stagedImage); v != hashOf(t, nextConfig) {
+		t.Errorf("staged version = %q, want it kept", v)
+	}
+}
+
+// TestConsoleRollbackKeepsTheStagedSlot rolls the running image back alone when the console asks:
+// the console holds no admin credentials, so the staged image's slot and the pending config, which
+// deliveries by an admin write, stay as they are.
+func TestConsoleRollbackKeepsTheStagedSlot(t *testing.T) {
+	t.Run("staged image", func(t *testing.T) {
+		s, _ := stagedServer(t, fixtureSchemas(t))
+		s.ConsoleActions = true
+		if _, err := sendConfig(s, nextConfig); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := serveConsole(t, s).RollbackConfig(context.Background(), &nodev1.RollbackConfigRequest{Version: hashOf(t, baseConfig)}); err != nil {
+			t.Fatal(err)
+		}
+		if v := slotVersion(t, s, runningImage); v != hashOf(t, baseConfig) {
+			t.Errorf("running version = %q, want the config rolled back to", v)
+		}
+		if v := slotVersion(t, s, stagedImage); v != hashOf(t, nextConfig) {
+			t.Errorf("staged version = %q, want it kept", v)
+		}
+	})
+	t.Run("pending config", func(t *testing.T) {
+		s, _ := configServer(t)
+		s.ConsoleActions = true
+		if _, err := sendConfig(s, nextConfig); err != nil {
+			t.Fatal(err)
+		}
+		sendPending(t, s, nextConfig)
+		if _, err := serveConsole(t, s).RollbackConfig(context.Background(), &nodev1.RollbackConfigRequest{Version: hashOf(t, baseConfig)}); err != nil {
+			t.Fatal(err)
+		}
+		if v := pendingVersion(t, s); v != hashOf(t, nextConfig) {
+			t.Errorf("pending version = %q, want it kept", v)
+		}
+	})
+}
+
 // TestDryRunPlansTheStagedSlot has a dry run check the config with both images and name the slot
 // the staged image's checker passed, with the storage its config adds, and change nothing; the
 // staged image's refusal refuses it.
