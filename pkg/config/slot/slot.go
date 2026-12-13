@@ -438,10 +438,7 @@ func replace(dir string, fill func(tmp string) error, keep ...string) error {
 // ReplacedError is the failure of a write after the slot's link moved: the slot holds the new set,
 // and Err is what failed after, such as the sync of the slots' directory or the removal of sets
 // earlier writes left.
-type ReplacedError struct{ Err error }
-
-func (e *ReplacedError) Error() string { return e.Err.Error() }
-func (e *ReplacedError) Unwrap() error { return e.Err }
+type ReplacedError = atomicfile.ReplacedError
 
 // replaceAfter replaces dir as replace does and calls filled, unless nil, once the new set is on
 // disk and before dir's link moves; when filled fails, dir stays as it was.
@@ -482,10 +479,10 @@ func replaceAfter(dir string, fill func(tmp string) error, filled func() error, 
 		return err
 	}
 	if err := atomicfile.SyncDir(parent); err != nil {
-		return &ReplacedError{err}
+		return &ReplacedError{Err: err}
 	}
 	if err := removeStale(dir, append(keep, tmp)...); err != nil {
-		return &ReplacedError{err}
+		return &ReplacedError{Err: err}
 	}
 	return nil
 }

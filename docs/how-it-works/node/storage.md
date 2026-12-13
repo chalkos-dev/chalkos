@@ -227,6 +227,9 @@ changes keep every byte of existing data, and the node applies them while it run
 - a new, changed or removed mount point;
 - a changed `exec`, which mounts the volume again with its new options.
 
+A volume with a new mount point stays mounted at its old one until systemd-repart has run on
+every disk the change touches. A change that fails before then leaves the volume where it was.
+
 Destructive changes need a volume to be wiped:
 
 - a `Volume` removed from the node's config;

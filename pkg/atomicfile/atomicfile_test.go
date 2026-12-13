@@ -61,6 +61,28 @@ func TestWriteFileLeavesNoTemporaryFileOnError(t *testing.T) {
 	assertOnly(t, dir, "file")
 }
 
+// A write whose directory cannot be synced once the file is replaced fails with a ReplacedError:
+// the file holds the new content.
+func TestWriteFileThatFailsAfterTheReplacement(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root opens what it cannot read")
+	}
+	dir := t.TempDir()
+	path := filepath.Join(dir, "file")
+	// Without read permission the directory takes the file but cannot be opened to be synced.
+	if err := os.Chmod(dir, 0o300); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(dir, 0o755) })
+	err := WriteFile(path, []byte("data"), 0o644)
+	if _, ok := errors.AsType[*ReplacedError](err); !ok || !errors.Is(err, fs.ErrPermission) {
+		t.Fatalf("err = %v, want a replacement whose sync failed", err)
+	}
+	if got, err := os.ReadFile(path); err != nil || string(got) != "data" {
+		t.Errorf("file holds %q, %v, want the new content", got, err)
+	}
+}
+
 func TestStageLeavesTheFileUntouched(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "file")

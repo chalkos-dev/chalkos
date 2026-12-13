@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/chalkos-dev/chalkos/pkg/atomicfile"
 	"github.com/chalkos-dev/chalkos/pkg/storage"
 	"github.com/chalkos-dev/chalkos/pkg/storage/gpt"
 	"github.com/chalkos-dev/chalkos/pkg/storage/hostops"
@@ -136,8 +137,9 @@ func (s *Storage) Enroll(ctx context.Context, devices []EncryptedVolume, secret 
 }
 
 // Change makes the additive changes a delivered section makes to the recorded one:
-//  1. It stops the units of volumes that move to another mount point.
-//  2. repart creates and grows partitions, and new encrypted volumes get the fallback keyslot.
+//  1. repart creates and grows partitions, and new encrypted volumes get the fallback keyslot.
+//  2. It stops the units of volumes that move to another mount point. repart does not need them
+//     stopped, so a refusal of the disks leaves them mounted where they were.
 //  3. It records the section, reloads systemd and starts the units of new and moved volumes.
 //  4. It mounts volumes that change between exec and noexec again.
 //
@@ -160,11 +162,6 @@ func (s *Storage) Change(ctx context.Context, recorded, section storage.Section,
 			moved = append(moved, c.Volume)
 		}
 	}
-	for _, name := range moved {
-		if err := s.stopUnits(ctx, old.Of(name)); err != nil {
-			return err
-		}
-	}
 
 	pins, err := s.ApplyAll(ctx, section)
 	if err != nil {
@@ -179,8 +176,30 @@ func (s *Storage) Change(ctx context.Context, recorded, section storage.Section,
 			return err
 		}
 	}
+	var stopped []string
+	for _, name := range moved {
+		stopped = append(stopped, old.Of(name)...)
+	}
+	if err := s.stopUnits(ctx, stopped); err != nil {
+		return err
+	}
+	// A record that failed after storage.json was replaced holds the section all the same: chalkd
+	// reads it from now on, so the change goes on, and Change returns the failure at its end.
+	var recordErr error
 	if err := s.RecordSection(section); err != nil {
-		return internalError{fmt.Errorf("record the storage section: %w", err)}
+		if _, replaced := errors.AsType[*atomicfile.ReplacedError](err); replaced {
+			recordErr = internalError{fmt.Errorf("the storage section is recorded, but syncing it failed: %w", err)}
+		} else {
+			err = fmt.Errorf("record the storage section: %w", err)
+			// systemd still has the units of the recorded section, which mount the volumes where
+			// they were.
+			if len(stopped) > 0 {
+				if _, startErr := tool.Run(ctx, s.Run, "systemctl", append([]string{"start"}, stopped...)...); startErr != nil {
+					err = errors.Join(err, fmt.Errorf("start the units of moved volumes again: %w", startErr))
+				}
+			}
+			return internalError{err}
+		}
 	}
 	if _, err := tool.Run(ctx, s.Run, "systemctl", "daemon-reload"); err != nil {
 		return internalError{err}
@@ -217,7 +236,7 @@ func (s *Storage) Change(ctx context.Context, recorded, section storage.Section,
 			return fmt.Errorf("mount volumes again with their new options: %w", err)
 		}
 	}
-	return nil
+	return recordErr
 }
 
 func (s *Storage) stopUnits(ctx context.Context, units []string) error {
