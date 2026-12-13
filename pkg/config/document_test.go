@@ -94,3 +94,43 @@ func TestAHexPortTranslates(t *testing.T) {
 		t.Errorf("port = %#v, want 123", port)
 	}
 }
+
+func TestParseRefusesAliases(t *testing.T) {
+	for name, tc := range map[string]struct{ yaml, want string }{
+		// A self-referencing alias recursed until the stack overflowed, killing the process.
+		"cycle": {"a: &a [*a]\n", "document 1, line 1: aliases (*a) are not supported"},
+		// Ten aliases per level, six levels deep, expanded to a million nodes.
+		"blow-up": {
+			"apiVersion: x.example.org/v1\nkind: X\nmetadata: {name: a}\nspec:\n" +
+				"  a: &a [x,x,x,x,x,x,x,x,x,x]\n  b: &b [*a,*a,*a,*a,*a,*a,*a,*a,*a,*a]\n" +
+				"  c: &c [*b,*b,*b,*b,*b,*b,*b,*b,*b,*b]\n  d: &d [*c,*c,*c,*c,*c,*c,*c,*c,*c,*c]\n" +
+				"  e: &e [*d,*d,*d,*d,*d,*d,*d,*d,*d,*d]\n  f: &f [*e,*e,*e,*e,*e,*e,*e,*e,*e,*e]\n",
+			"document 1, line 6: aliases (*a) are not supported",
+		},
+		"value": {"apiVersion: x.example.org/v1\nkind: X\nmetadata: {name: &n a}\nspec: {name: *n}\n", "document 1, line 4: aliases (*n) are not supported"},
+		"key":   {"apiVersion: x.example.org/v1\nkind: X\nmetadata: {name: a}\nspec:\n  &k port: 1\n  *k : 2\n", "document 1, line 6: aliases (*k) are not supported"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := Parse(strings.NewReader(tc.yaml))
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("err = %v, want %q", err, tc.want)
+			}
+		})
+	}
+}
+
+func TestParseRefusesDuplicateKeys(t *testing.T) {
+	for name, tc := range map[string]struct{ yaml, want string }{
+		"block":  {"apiVersion: x.example.org/v1\nkind: X\nmetadata: {name: a}\nspec:\n  port: 1\n  port: 2\n", "document 1, line 6: key port appears twice"},
+		"flow":   {"apiVersion: x.example.org/v1\nkind: X\nmetadata: {name: a}\nspec: {port: 1, port: 2}\n", "document 1, line 4: key port appears twice"},
+		"quoted": {"apiVersion: x.example.org/v1\nkind: X\nmetadata: {name: a}\nspec:\n  port: 1\n  \"port\": 2\n", "document 1, line 6: key port appears twice"},
+		"second": {"apiVersion: x.example.org/v1\nkind: X\nmetadata: {name: a}\n---\napiVersion: x.example.org/v1\nkind: X\nkind: Y\n", "document 2, line 7: key kind appears twice"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := Parse(strings.NewReader(tc.yaml))
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("err = %v, want %q", err, tc.want)
+			}
+		})
+	}
+}
