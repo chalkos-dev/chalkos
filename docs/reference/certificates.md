@@ -55,7 +55,9 @@ carries a note when something needs doing:
 
 | Note | Shown for |
 | --- | --- |
-| `less than a third of its lifetime remains` | A node certificate, or a leaf of a flavor, whose renewal is due |
+| `less than a third of its lifetime remains` | A node certificate, or a leaf of a flavor without `renewBefore`, whose renewal is due |
+| `less than <renewBefore> of its lifetime remains` | A leaf of a flavor whose `renewBefore` is set, once it is due |
+| `...; its CA <name> expires no later` | A due leaf of a flavor whose CA caps its expiry; a rotation of the CA renews it |
 | `the node certificate expires on <date>; this image cannot renew it on its own; run chalkctl node renew <node>` | A node certificate on a node whose image cannot renew it, whose renewal is due; `expired on` once it expired |
 | `renewal failing: <reason>; expires <date>` | A renewal that failed |
 | `<CA> expires <date>` | A CA in its last year |

@@ -290,6 +290,15 @@ needs doing:
 
 - `less than a third of its lifetime remains`: the node certificate is due for renewal on a node
   whose image renews it on its own.
+- `less than <renewBefore> of its lifetime remains`: a leaf of a flavor is due. A leaf whose
+  declaration sets no `renewBefore` shows the note above instead. In both cases the next
+  `chalkctl config apply` issues the leaf anew, provided the new leaf would expire later than the
+  one the node holds.
+- `...; its CA <name> expires no later`: the CA that issued the leaf caps its expiry, so a leaf
+  issued from it would expire no later and a delivery does not issue one, as
+  [How materials reach a node](../build/materials.md#how-materials-reach-a-node) explains.
+  [Rotate a flavor's material](rotations.md#rotate-a-flavors-material) replaces the CA; once the
+  node holds the new one, the next delivery issues the leaf from it.
 - `the node certificate expires on <date>; this image cannot renew it on its own; run chalkctl node renew node1`:
   the node certificate is due for renewal on a node whose image has no issuer of its own, such as
   an image without a flavor. Run the command it names. Once the certificate has expired, the line

@@ -1,7 +1,6 @@
 package materials
 
 import (
-	"crypto/x509"
 	"maps"
 	"slices"
 	"time"
@@ -11,7 +10,6 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/config"
 	"github.com/chalkos-dev/chalkos/pkg/materials"
 	"github.com/chalkos-dev/chalkos/pkg/orchestration"
-	"github.com/chalkos-dev/chalkos/pkg/pki"
 	sdkflavor "github.com/chalkos-dev/chalkos/pkg/sdk/flavor"
 )
 
@@ -109,18 +107,15 @@ func Current(st *nodev1.MaterialsStatus, cut *nodev1.Materials, d *materials.Dec
 	return true
 }
 
-// leafDue reports whether the leaf the node holds is due at now: renewBefore before it expires,
-// or, without renewBefore, once two thirds of its lifetime passed, as pki.RenewAt has it. A leaf
-// is not due while the leaf the cut issued expires no later, as under a CA that caps its expiry.
+// leafDue reports whether the leaf the node holds is due at now, as its LeafSpec.RenewAt has it. A
+// leaf is not due while the leaf the cut issued expires no later, as under a CA that caps its expiry.
 func leafDue(held *nodev1.MaterialDigest, issued *nodev1.Material, d *materials.Declarations, now time.Time) bool {
-	notAfter := held.GetNotAfter().AsTime()
-	renewAt := pki.RenewAt(&x509.Certificate{NotBefore: held.GetNotBefore().AsTime(), NotAfter: notAfter})
+	var spec materials.LeafSpec
 	if d != nil {
-		if before, err := materials.ParseLifetime(d.Leaves[held.GetName()].RenewBefore); err == nil {
-			renewAt = notAfter.Add(-before)
-		}
+		spec = d.Leaves[held.GetName()]
 	}
-	if now.Before(renewAt) {
+	notAfter := held.GetNotAfter().AsTime()
+	if now.Before(spec.RenewAt(held.GetNotBefore().AsTime(), notAfter)) {
 		return false
 	}
 	e, err := materials.Describe(issued)

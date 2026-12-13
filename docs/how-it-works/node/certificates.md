@@ -164,7 +164,12 @@ gives the steps.
 
 Besides its node certificate and the cluster CAs, a node reports in `Status` each x509-ca material it
 holds as `material <name>` and each leaf as `leaf <name>`, with the material that issued it. A CA
-warns in its last year, a leaf once less than a third of its lifetime remains.
+warns in its last year. A leaf warns once it is due: `renewBefore` before it expires, or once less
+than a third of its lifetime remains when the image's declaration sets no `renewBefore`. A
+delivery then issues it anew, provided the new leaf would expire later. When the issuing CA expires
+no later than the leaf, no new leaf would, and the warning names the CA, as
+[How materials reach a node](../../build/materials.md#how-materials-reach-a-node) explains. A
+rotation of the CA renews the leaf.
 
 A flavor's services keep certificates of their own, such as those a cluster's own CA issues
 them. The image declares their files, and chalkd reads them whenever `Status` asks:
