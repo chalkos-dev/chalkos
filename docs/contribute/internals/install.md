@@ -23,7 +23,11 @@ On a node that runs its image already, the install happens in place (`Installer.
 chalkctl sends no image. chalkd recreates STATE if its encryption differs from the node's
 `SystemDisk`, opens it, and creates VAR and the volumes. It enrols the second keyslot of every
 encrypted volume unless the fallback is `none`. It then writes the config and certificates, gives
-the ESP a random partition UUID and writes the `installed` marker.
+the ESP a random partition UUID and writes the `installed` marker. A client that goes away while
+chalkd pulls and places an image stops the install before it changes STATE, VAR, the volumes or
+the ESP's partition UUID. The inactive image slot and the ESP may already hold the new image,
+staged, as an upgrade that stopped leaves it. Once the install begins to change STATE, it runs to
+its end even when the client goes away, so no tool is killed while it writes.
 
 ## An install from the installer
 
