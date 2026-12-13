@@ -77,6 +77,9 @@ func (a *app) create(ctx context.Context, f createFlags) (err error) {
 	if err := checkKVM(); err != nil {
 		return err
 	}
+	if err := lab.RemoveDestroyed(); err != nil {
+		fmt.Fprintf(a.stderr, "chalklab: remove what earlier destroys left: %v\n", err)
+	}
 	guestForwards, err := parseGuestForwards(f.guestForwards)
 	if err != nil {
 		return err

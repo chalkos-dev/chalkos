@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"text/tabwriter"
 	"time"
 
@@ -24,7 +25,8 @@ type noLabError string
 
 func (e noLabError) Error() string { return string(e) + "; chalklab create starts one" }
 
-// labDir finds the lab of that name, or with none the only lab there is.
+// labDir finds the lab of that name, or with none the only lab there is. A directory of the state
+// root without lab.json is no lab, and labDir leaves it to the operator.
 func labDir(name string) (string, *lab.Lab, error) {
 	if name == "" {
 		root, err := lab.StateRoot()
@@ -37,7 +39,7 @@ func labDir(name string) (string, *lab.Lab, error) {
 		}
 		var names []string
 		for _, e := range entries {
-			if e.IsDir() {
+			if e.IsDir() && !strings.HasPrefix(e.Name(), ".") {
 				names = append(names, e.Name())
 			}
 		}
@@ -57,19 +59,9 @@ func labDir(name string) (string, *lab.Lab, error) {
 	l, err := lab.ReadLab(dir)
 	if errors.Is(err, os.ErrNotExist) {
 		if _, statErr := os.Stat(dir); statErr == nil {
-			// A create that failed before it recorded the lab; destroy removes what it left.
-			return dir, nil, nil
+			return "", nil, fmt.Errorf("%s is not a lab: it holds no lab.json", dir)
 		}
 		return "", nil, noLabError("there is no lab " + name + " in " + dir)
-	}
-	return dir, l, err
-}
-
-// readLab is labDir for a command that needs the lab's record.
-func readLab(name string) (string, *lab.Lab, error) {
-	dir, l, err := labDir(name)
-	if err == nil && l == nil {
-		err = fmt.Errorf("%s holds no lab; chalklab destroy removes it", dir)
 	}
 	return dir, l, err
 }
@@ -88,7 +80,7 @@ func (a *app) statusCommand() *cobra.Command {
 }
 
 func (a *app) status(name string) error {
-	dir, l, err := readLab(name)
+	dir, l, err := labDir(name)
 	if err != nil {
 		return err
 	}
@@ -163,7 +155,7 @@ func (a *app) consoleCommand() *cobra.Command {
 }
 
 func (a *app) console(ctx context.Context, name string, follow bool, pos []string) error {
-	_, l, err := readLab(name)
+	_, l, err := labDir(name)
 	if err != nil {
 		return err
 	}
@@ -208,7 +200,7 @@ func (a *app) signCommand() *cobra.Command {
 }
 
 func (a *app) sign(ctx context.Context, name, out string, pos []string) error {
-	dir, l, err := readLab(name)
+	dir, l, err := labDir(name)
 	if err != nil {
 		return err
 	}
@@ -258,6 +250,9 @@ func (a *app) destroyCommand() *cobra.Command {
 }
 
 func (a *app) destroy(ctx context.Context, name string) error {
+	if err := lab.RemoveDestroyed(); err != nil {
+		fmt.Fprintf(a.stderr, "chalklab: remove what earlier destroys left: %v\n", err)
+	}
 	dir, _, err := labDir(name)
 	if e, ok := errors.AsType[noLabError](err); ok {
 		fmt.Fprintf(a.stdout, "%s; nothing to destroy\n", string(e))
@@ -271,10 +266,6 @@ func (a *app) destroy(ctx context.Context, name string) error {
 	if err := lab.StopLab(ctx, dir); err != nil {
 		return fmt.Errorf("stop the lab, so its state is kept: %w", err)
 	}
-	if err := os.RemoveAll(dir); err != nil {
-		return err
-	}
-	fmt.Fprintf(a.stdout, "removed the lab in %s\n", dir)
 	deleted, err := deleteContexts(dir)
 	if err != nil {
 		return fmt.Errorf("delete the lab's contexts: %w", err)
@@ -282,6 +273,10 @@ func (a *app) destroy(ctx context.Context, name string) error {
 	for _, name := range deleted {
 		fmt.Fprintf(a.stdout, "deleted the context %s\n", name)
 	}
+	if err := lab.Remove(dir); err != nil {
+		return err
+	}
+	fmt.Fprintf(a.stdout, "removed the lab in %s\n", dir)
 	return nil
 }
 
@@ -301,7 +296,7 @@ func (a *app) startCommand() *cobra.Command {
 }
 
 func (a *app) start(ctx context.Context, name string) error {
-	dir, l, err := readLab(name)
+	dir, l, err := labDir(name)
 	if err != nil {
 		return err
 	}

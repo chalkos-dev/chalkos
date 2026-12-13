@@ -1,11 +1,16 @@
 package lab
 
 import (
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
+	"strings"
+
+	"golang.org/x/sys/unix"
 
 	"github.com/chalkos-dev/chalkos/pkg/atomicfile"
 )
@@ -81,13 +86,24 @@ func StateRoot() (string, error) {
 	return filepath.Join(base, "chalklab"), nil
 }
 
-// StateDir is the state directory of the lab of that name.
+// namePattern is the pattern of a lab file's metadata.name, which keeps a lab's name to one
+// element of a path.
+var namePattern = regexp.MustCompile(`^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$`)
+
+// StateDir is the state directory of the lab of that name, which is no symbolic link.
 func StateDir(name string) (string, error) {
+	if !namePattern.MatchString(name) {
+		return "", fmt.Errorf("%q is not a lab's name: lower-case letters, digits, '-' and '.', starting and ending with a letter or digit", name)
+	}
 	root, err := StateRoot()
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(root, name), nil
+	dir := filepath.Join(root, name)
+	if fi, err := os.Lstat(dir); err == nil && fi.Mode()&os.ModeSymlink != 0 {
+		return "", fmt.Errorf("%s is a symbolic link, not a lab's state directory", dir)
+	}
+	return dir, nil
 }
 
 // ReadLab reads the lab of a state directory.
@@ -101,6 +117,66 @@ func ReadLab(dir string) (*Lab, error) {
 		return nil, fmt.Errorf("parse %s: %w", filepath.Join(dir, labFile), err)
 	}
 	return l, nil
+}
+
+// destroyedPrefix starts the name a lab's state directory is renamed to in the state root when
+// it is removed.
+const destroyedPrefix = ".destroyed-"
+
+// Remove removes a lab's state directory. It renames it out of the lab's name first, so a removal
+// that fails leaves nothing under the name, and RemoveDestroyed, not a lab created under the name
+// since, gets the rest.
+func Remove(dir string) error {
+	tomb := filepath.Join(filepath.Dir(dir), destroyedPrefix+filepath.Base(dir)+"-"+rand.Text())
+	if err := renameNoReplace(dir, tomb); err != nil {
+		return err
+	}
+	if err := os.RemoveAll(tomb); err != nil {
+		return fmt.Errorf("the lab is gone from its name, and the next create or destroy removes the rest: %w", err)
+	}
+	return nil
+}
+
+// renameNoReplace renames oldpath to newpath, which must not exist. On a file system without
+// RENAME_NOREPLACE it checks newpath and renames plainly.
+func renameNoReplace(oldpath, newpath string) error {
+	err := unix.Renameat2(unix.AT_FDCWD, oldpath, unix.AT_FDCWD, newpath, unix.RENAME_NOREPLACE)
+	if noReplaceUnsupported(err) {
+		if _, err := os.Lstat(newpath); !errors.Is(err, os.ErrNotExist) {
+			return &os.LinkError{Op: "rename", Old: oldpath, New: newpath, Err: os.ErrExist}
+		}
+		return os.Rename(oldpath, newpath)
+	}
+	if err != nil {
+		return &os.LinkError{Op: "rename", Old: oldpath, New: newpath, Err: err}
+	}
+	return nil
+}
+
+// noReplaceUnsupported reports whether renameat2 failed because the file system or kernel has no
+// RENAME_NOREPLACE.
+func noReplaceUnsupported(err error) bool {
+	return errors.Is(err, unix.EINVAL) || errors.Is(err, unix.ENOSYS)
+}
+
+// RemoveDestroyed removes what removals of labs that failed left in the state root.
+func RemoveDestroyed() error {
+	root, err := StateRoot()
+	if err != nil {
+		return err
+	}
+	entries, err := os.ReadDir(root)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	for _, e := range entries {
+		if strings.HasPrefix(e.Name(), destroyedPrefix) {
+			if err := os.RemoveAll(filepath.Join(root, e.Name())); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // Write records the lab in its state directory.
