@@ -185,6 +185,11 @@ func WriteDefinitions(dir string, s Section) error {
 	return nil
 }
 
+// Equal tells whether the disks have the same reference, seed and repart definitions.
+func (d Disk) Equal(other Disk) bool {
+	return d.Ref == other.Ref && d.Seed == other.Seed && maps.Equal(d.Repart, other.Repart)
+}
+
 // PartitionTypes returns the lower-case GPT type UUIDs the disk's definitions set with Type=.
 func (d Disk) PartitionTypes() map[string]bool {
 	types := map[string]bool{}

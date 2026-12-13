@@ -254,6 +254,10 @@ until the disk is back:
 the config is refused: Volume data: its disk data (model "WDC WD40EFRX", size 4T, serial "WD-1234") is not plugged in; plug it in
 ```
 
+Changes to volumes on the node's other disks still apply while that disk is missing, unless the
+config also changes the missing disk's definitions, such as a `repart` passthrough key of a volume
+on it. Such a config waits for the disk too.
+
 `chalkctl storage reset` wipes one volume and creates it again, empty, as the config defines it.
 The new volume is sealed to the TPM again and gets its fallback keyslot, and its data is lost.
 A reset recreates that volume alone: a config that also changes another volume is refused, and

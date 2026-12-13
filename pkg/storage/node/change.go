@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"maps"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -35,15 +34,21 @@ func IsInternal(err error) bool {
 }
 
 // ApplyAll applies the section as Apply does, but fails when any disk could not take its
-// volumes: an install and a change of the node's storage create every volume they record.
+// volumes: an install creates every volume it records.
 func (s *Storage) ApplyAll(ctx context.Context, section storage.Section) (storage.Pins, error) {
+	return s.applyOn(ctx, section, section.DiskNames())
+}
+
+// applyOn applies the section as Apply does, but fails when one of disks could not take its
+// volumes.
+func (s *Storage) applyOn(ctx context.Context, section storage.Section, disks []string) (storage.Pins, error) {
 	status := storage.Status{Disks: map[string]storage.DiskStatus{}}
 	pins, err := s.Apply(ctx, section, &status)
 	if err != nil {
 		return storage.Pins{}, err
 	}
 	var problems []string
-	for _, name := range slices.Sorted(maps.Keys(status.Disks)) {
+	for _, name := range slices.Sorted(slices.Values(disks)) {
 		if e := status.Disks[name].Error; e != "" {
 			problems = append(problems, fmt.Sprintf("disk %s: %s", name, e))
 		}
@@ -138,6 +143,7 @@ func (s *Storage) Enroll(ctx context.Context, devices []EncryptedVolume, secret 
 
 // Change makes the additive changes a delivered section makes to the recorded one:
 //  1. repart creates and grows partitions, and new encrypted volumes get the fallback keyslot.
+//     Only a disk that holds a changed volume or whose definitions change must take the section.
 //  2. It stops the units of volumes that move to another mount point. repart does not need them
 //     stopped, so a refusal of the disks leaves them mounted where they were.
 //  3. It records the section, reloads systemd and starts the units of new and moved volumes.
@@ -163,7 +169,21 @@ func (s *Storage) Change(ctx context.Context, recorded, section storage.Section,
 		}
 	}
 
-	pins, err := s.ApplyAll(ctx, section)
+	// A disk none of the changes touches may be missing or unusable, as it may be at boot: the
+	// rules refuse changes to volumes on such a disk alone. A disk whose definitions change, such
+	// as by a repart passthrough key, must take them before the section records them.
+	var disks []string
+	for name, d := range section.Disks {
+		if old, ok := recorded.Disks[name]; !ok || !old.Equal(d) {
+			disks = append(disks, name)
+		}
+	}
+	for _, c := range changes {
+		if !slices.Contains(disks, section.Volumes[c.Volume].Disk) {
+			disks = append(disks, section.Volumes[c.Volume].Disk)
+		}
+	}
+	pins, err := s.applyOn(ctx, section, disks)
 	if err != nil {
 		return err
 	}

@@ -349,6 +349,51 @@ func TestApplyConfigMountsAMovedVolumeWhenItsRecordCannotBeSynced(t *testing.T) 
 	}
 }
 
+// A disk the change does not touch may be missing: the node changes the volumes on its other
+// disks, as the image's rules let it.
+func TestApplyConfigIgnoresAMissingDiskItDoesNotChange(t *testing.T) {
+	s, r := installedServer(t, section("", "ext4"), true)
+	unplug(t, s, "vdb")
+	dir := filepath.Join(s.Paths.StateDir, "storage", "disks", "system")
+	r.Rules = append([]tooltest.Rule{{
+		Prefix: "systemd-repart --dry-run=no --json=short --definitions=" + dir,
+		Out:    `[{"file":"` + filepath.Join(dir, "50-var.conf") + `","uuid":"` + varUUID + `"},{"file":"` + filepath.Join(dir, "60-data.conf") + `","uuid":"` + newUUID + `"}]`,
+	}}, r.Rules...)
+
+	if _, err := apply(s, identityWith(withSystemVolume(t, section("", "ext4"), storage.EncryptionNone)), secret); err != nil {
+		t.Fatal(err)
+	}
+	if !contains(r.Calls, "systemctl start srv-data.mount") {
+		t.Errorf("the new volume was not mounted: %v", r.Calls)
+	}
+	recorded, err := storage.ReadSection(filepath.Join(s.Paths.StateDir, "storage", "storage.json"))
+	if err != nil || recorded.Volumes["data"].MountPoint != "/srv/data" {
+		t.Errorf("recorded section = %+v, %v", recorded, err)
+	}
+}
+
+// A change that also changes the definitions of a missing disk, such as a repart passthrough key
+// of a volume on it, needs that disk: the node would record definitions the disk never took.
+func TestApplyConfigRefusesNewDefinitionsForAMissingDisk(t *testing.T) {
+	s, r := installedServer(t, section("", "ext4"), true)
+	unplug(t, s, "vdb")
+	next := editSection(t, withSystemVolume(t, section("", "ext4"), storage.EncryptionNone), func(s *storage.Section) {
+		s.Disks["extra"].Repart["10-extra.conf"] += "Weight=2000\n"
+	})
+
+	_, err := apply(s, identityWith(next), secret)
+	if codeOf(err) != connect.CodeFailedPrecondition || !strings.Contains(err.Error(), "disk extra") {
+		t.Fatalf("err = %v, want the missing disk's refusal", err)
+	}
+	if contains(r.Calls, "systemctl start srv-data.mount") {
+		t.Errorf("the new volume was mounted: %v", r.Calls)
+	}
+	recorded, err := storage.ReadSection(filepath.Join(s.Paths.StateDir, "storage", "storage.json"))
+	if err != nil || strings.Contains(recorded.Disks["extra"].Repart["10-extra.conf"], "Weight") {
+		t.Errorf("recorded section = %+v, %v", recorded, err)
+	}
+}
+
 func TestApplyConfigWithoutStorageChanges(t *testing.T) {
 	s, r := installedServer(t, section("", ""), false)
 	if _, err := apply(s, identityWith(section("", "")), ""); err != nil {
