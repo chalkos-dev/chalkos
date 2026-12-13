@@ -58,7 +58,9 @@ const mergeTag = "!!merge"
 
 // Parse reads the documents of a YAML stream, skipping empty ones. Every scalar keeps its exact
 // value, so no date becomes a time.Time and no number loses precision. Mapping keys must be
-// strings, and merge keys (<<) are refused, the error naming the document and line.
+// strings and unique, and aliases and merge keys (<<) are refused, the error naming the document
+// and line: the stream may come from any peer over RPC, and an alias may refer to itself or expand
+// exponentially.
 func Parse(r io.Reader) ([]Document, error) {
 	loader, err := yaml.NewLoader(r)
 	if err != nil {
@@ -97,11 +99,8 @@ func Parse(r io.Reader) ([]Document, error) {
 }
 
 // nodeValue converts a parsed YAML node into the same shapes config documents use elsewhere:
-// map[string]any, []any, string, bool, json.Number, and nil, with aliases resolved.
+// map[string]any, []any, string, bool, json.Number, and nil.
 func nodeValue(doc int, n *yaml.Node) (any, error) {
-	for n.Kind == yaml.AliasNode {
-		n = n.Alias
-	}
 	switch n.Kind {
 	case yaml.ScalarNode:
 		return scalarValue(doc, n)
@@ -117,6 +116,8 @@ func nodeValue(doc int, n *yaml.Node) (any, error) {
 			out = append(out, v)
 		}
 		return out, nil
+	case yaml.AliasNode:
+		return nil, aliasError(doc, n)
 	default:
 		return nil, fmt.Errorf("document %d, line %d: cannot read this node", doc, n.Line)
 	}
@@ -166,20 +167,29 @@ func scalarValue(doc int, n *yaml.Node) (any, error) {
 	}
 }
 
-// mappingValue converts a mapping node, requiring every key to be a string so no number, date or
-// other reinterpreted scalar silently becomes a field name.
+// aliasError refuses an alias, which config never needs.
+func aliasError(doc int, n *yaml.Node) error {
+	return fmt.Errorf("document %d, line %d: aliases (*%s) are not supported", doc, n.Line, n.Value)
+}
+
+// mappingValue converts a mapping node, requiring every key to be a unique string so no number,
+// date or other reinterpreted scalar silently becomes a field name and no value silently replaces
+// another.
 func mappingValue(doc int, n *yaml.Node) (map[string]any, error) {
 	out := make(map[string]any, len(n.Content)/2)
 	for i := 0; i+1 < len(n.Content); i += 2 {
 		key := n.Content[i]
-		for key.Kind == yaml.AliasNode {
-			key = key.Alias
+		if key.Kind == yaml.AliasNode {
+			return nil, aliasError(doc, key)
 		}
 		if key.Kind == yaml.ScalarNode && key.ShortTag() == mergeTag {
 			return nil, fmt.Errorf("document %d, line %d: merge keys (<<) are not supported", doc, key.Line)
 		}
 		if key.Kind != yaml.ScalarNode || key.ShortTag() != "!!str" {
 			return nil, fmt.Errorf("document %d, line %d: key %s is not a string; quote it", doc, key.Line, keyText(key))
+		}
+		if _, dup := out[key.Value]; dup {
+			return nil, fmt.Errorf("document %d, line %d: key %s appears twice", doc, key.Line, key.Value)
 		}
 		val, err := nodeValue(doc, n.Content[i+1])
 		if err != nil {
