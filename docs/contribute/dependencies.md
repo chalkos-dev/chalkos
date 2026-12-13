@@ -30,7 +30,7 @@ Dashboard, an issue it keeps open.
 | Group | What it updates | Labels | Merge |
 | --- | --- | --- | --- |
 | `github-actions` | The actions' patch and minor releases and digests, which stay pinned by digest with the version as a comment, except those of `github-actions-release` | `dependencies` | automerge |
-| `github-actions-release` | The patch and minor releases and digests of the actions that run in the release jobs holding `id-token: write`: those of the `nix` composite action and Hestia's `version` input, `sigstore/cosign-installer`, `actions/attest`, `actions/attest-build-provenance`, `actions/checkout`, `actions/upload-artifact` and `actions/download-artifact` | `dependencies` | by hand |
+| `github-actions-release` | The patch and minor releases and digests of the actions that run in the release workflow's jobs holding `id-token: write` and in the jobs holding the release GitHub App's private key or a token made from it: those of the `nix` composite action and Hestia's `version` input, `sigstore/cosign-installer`, `actions/attest`, `actions/attest-build-provenance`, `actions/create-github-app-token`, `googleapis/release-please-action`, `actions/checkout`, `actions/upload-artifact` and `actions/download-artifact` | `dependencies` | by hand |
 | `go-x` | The modules `golang.org/x/*` | `dependencies` | by hand |
 | `go-deps` | Every other Go module's patch and minor releases and pseudo-versions | `dependencies` | by hand |
 | `go-toolchain` | The `go` directive and the `toolchain` line of `go.mod` | `dependencies`, `e2e` | by hand |

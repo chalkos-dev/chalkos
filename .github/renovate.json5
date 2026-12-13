@@ -92,10 +92,13 @@
       automerge: true,
     },
     {
-      // The actions of the release jobs that hold id-token: write, which can sign as the release
-      // workflow: those of the nix composite, cosign's installer, the attest actions and the
-      // first-party actions beside them. Their updates get a pull request of their own, which a
-      // maintainer merges after reading the diff.
+      // The actions of the release workflow's jobs that hold id-token: write, which can sign as
+      // the release workflow, and of the jobs that hold the release GitHub App's private key or a
+      // token made from it, which can write to chalkos and the repositories that follow it: those
+      // of the nix composite, cosign's installer, the attest actions, the App token action,
+      // release-please and the first-party actions beside them. An action added to such a job
+      // joins this list. Their updates get a pull request of their own, which a maintainer merges
+      // after reading the diff.
       matchManagers: ['github-actions', 'custom.regex'],
       matchDepNames: [
         'cachix/install-nix-action',
@@ -107,6 +110,8 @@
         'actions/download-artifact',
         'actions/attest',
         'actions/attest-build-provenance',
+        'actions/create-github-app-token',
+        'googleapis/release-please-action',
       ],
       matchUpdateTypes: ['minor', 'patch', 'digest', 'pin', 'pinDigest'],
       groupName: "the release jobs' actions",
