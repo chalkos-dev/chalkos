@@ -854,3 +854,58 @@ func TestInPlaceTakesThePlacedImagesConfig(t *testing.T) {
 		}
 	})
 }
+
+// TestInPlaceOutlivesItsRequestOnceItChangesTheDisk: a client that goes away while the image is
+// placed, as during its pull, or before the install changes STATE stops the install before it
+// runs a tool; one that goes away once STATE changes leaves the install to finish, so no tool is
+// killed while it writes.
+func TestInPlaceOutlivesItsRequestOnceItChangesTheDisk(t *testing.T) {
+	placed := bytes.Repeat([]byte{0xcd}, 32)
+	for _, tc := range []struct {
+		name string
+		// place cancels the request as the image is placed, and answers err.
+		place func(ctx context.Context) error
+	}{
+		{"while placing", func(ctx context.Context) error { return ctx.Err() }},
+		{"once placed", func(context.Context) error { return nil }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := &fakeRunner{}
+			i := newTestInstaller(t, r, vda, vdb)
+			r.add(inPlaceRules(i)...)
+			req := testRequest(t, testSection(storage.EncryptionTPM2, "recovery-key", "/dev/vda"))
+			ctx, cancel := context.WithCancel(context.Background())
+			checked := req.Config
+			req.Place = func(ctx context.Context) (Checked, error) {
+				cancel()
+				return Checked{Config: checked}, tc.place(ctx)
+			}
+			if err := i.InPlace(ctx, req, placed); !errors.Is(err, context.Canceled) {
+				t.Fatalf("install = %v, want the canceled request", err)
+			}
+			if len(r.Calls) != 0 {
+				t.Errorf("ran %v", r.Calls)
+			}
+		})
+	}
+	t.Run("once the disk changes", func(t *testing.T) {
+		r := &fakeRunner{}
+		i := newTestInstaller(t, r, vda, vdb)
+		r.add(inPlaceRules(i)...)
+		req := testRequest(t, testSection(storage.EncryptionTPM2, "recovery-key", "/dev/vda"))
+		ctx, cancel := context.WithCancel(context.Background())
+		r.Before = func(string) { cancel() }
+		checked := req.Config
+		req.Place = func(context.Context) (Checked, error) { return Checked{Config: checked}, nil }
+		req.ActivateImage = func(ctx context.Context) error { return ctx.Err() }
+		if err := i.InPlace(ctx, req, placed); err != nil {
+			t.Fatal(err)
+		}
+		if len(r.Ended) != 0 {
+			t.Errorf("ran %q with the request's ended context", r.Ended)
+		}
+		if !installed(t, i.StateDir) {
+			t.Error("the node is not marked installed")
+		}
+	})
+}

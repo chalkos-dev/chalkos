@@ -116,6 +116,13 @@ func (i *Installer) InPlace(ctx context.Context, req Request, rootHash []byte) e
 	if err != nil {
 		return err
 	}
+	// From here on the steps change STATE, VAR, the volumes and the ESP: a client that goes away
+	// must not kill a tool while it writes. One that went away before, as while the image was
+	// pulled and placed, stops the install here; the inactive slot may hold the placed image.
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	ctx = context.WithoutCancel(ctx)
 	if err := i.closeState(ctx); err != nil {
 		return err
 	}
