@@ -41,9 +41,9 @@ func write(t *testing.T, path, data string) string {
 	return path
 }
 
-func newKey(t *testing.T) *age.X25519Identity {
+func newKey(t *testing.T) *age.HybridIdentity {
 	t.Helper()
-	id, err := age.GenerateX25519Identity()
+	id, err := age.GenerateHybridIdentity()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -66,6 +66,7 @@ func sshKey(t *testing.T, path string) age.Recipient {
 	if err != nil {
 		t.Fatal(err)
 	}
+	//lint:ignore SA1019 SSH identities stay supported, as in the age CLI; see #580
 	r, err := agessh.NewEd25519Recipient(sshPub)
 	if err != nil {
 		t.Fatal(err)
@@ -73,17 +74,17 @@ func sshKey(t *testing.T, path string) age.Recipient {
 	return r
 }
 
-// recipients returns the recipients of the X25519 identities among ids, and counts the others.
-func recipients(ids []age.Identity) (x25519 []string, other int) {
+// recipients returns the recipients of the hybrid identities among ids, and counts the others.
+func recipients(ids []age.Identity) (hybrid []string, other int) {
 	for _, id := range ids {
-		if x, ok := id.(*age.X25519Identity); ok {
-			x25519 = append(x25519, x.Recipient().String())
+		if x, ok := id.(*age.HybridIdentity); ok {
+			hybrid = append(hybrid, x.Recipient().String())
 		} else {
 			other++
 		}
 	}
-	slices.Sort(x25519)
-	return x25519, other
+	slices.Sort(hybrid)
+	return hybrid, other
 }
 
 // decrypts reports whether ids decrypt a file encrypted to r.
@@ -100,23 +101,23 @@ func decrypts(t *testing.T, ids []age.Identity, r age.Recipient) bool {
 func TestIdentitiesFromEachSource(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
-		setup func(t *testing.T, home string, key *age.X25519Identity)
+		setup func(t *testing.T, home string, key *age.HybridIdentity)
 	}{
-		{"SOPS_AGE_KEY", func(t *testing.T, _ string, key *age.X25519Identity) {
+		{"SOPS_AGE_KEY", func(t *testing.T, _ string, key *age.HybridIdentity) {
 			t.Setenv(KeyEnv, "# comment\n"+key.String()+"\n")
 		}},
-		{"SOPS_AGE_KEY_CMD", func(t *testing.T, home string, key *age.X25519Identity) {
+		{"SOPS_AGE_KEY_CMD", func(t *testing.T, home string, key *age.HybridIdentity) {
 			// The command is split as a shell would split it: the quoted path holds a space.
 			file := write(t, filepath.Join(home, "with space", "key"), key.String()+"\n")
 			t.Setenv(KeyCmdEnv, `cat "`+file+`"`)
 		}},
-		{"SOPS_AGE_KEY_FILE", func(t *testing.T, home string, key *age.X25519Identity) {
+		{"SOPS_AGE_KEY_FILE", func(t *testing.T, home string, key *age.HybridIdentity) {
 			t.Setenv(KeyFileEnv, write(t, filepath.Join(home, "elsewhere.txt"), key.String()+"\n"))
 		}},
-		{"keys.txt in XDG_CONFIG_HOME", func(t *testing.T, home string, key *age.X25519Identity) {
+		{"keys.txt in XDG_CONFIG_HOME", func(t *testing.T, home string, key *age.HybridIdentity) {
 			write(t, filepath.Join(home, "xdg", "sops", "age", "keys.txt"), key.String()+"\n")
 		}},
-		{"keys.txt in the default config directory", func(t *testing.T, _ string, key *age.X25519Identity) {
+		{"keys.txt in the default config directory", func(t *testing.T, _ string, key *age.HybridIdentity) {
 			t.Setenv("XDG_CONFIG_HOME", "")
 			dir, err := os.UserConfigDir()
 			if err != nil {
@@ -165,7 +166,7 @@ func TestIdentitiesFromSSHKeys(t *testing.T) {
 func TestIdentitiesCombineSources(t *testing.T) {
 	home := lookupEnv(t)
 	var want []string
-	add := func() *age.X25519Identity {
+	add := func() *age.HybridIdentity {
 		k := newKey(t)
 		want = append(want, k.Recipient().String())
 		return k

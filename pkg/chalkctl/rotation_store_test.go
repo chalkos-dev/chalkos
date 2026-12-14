@@ -164,11 +164,11 @@ func TestRotationStoreSavesBesideAnotherWriter(t *testing.T) {
 // writer wrote; a save keeps the recipients that writer encrypted the file to.
 func TestFileStoreDecryptsOnlyNewWrites(t *testing.T) {
 	ta := newTestApp(t)
-	id, _ := age.GenerateX25519Identity()
-	other, _ := age.GenerateX25519Identity()
+	id, _ := age.GenerateHybridIdentity()
+	other, _ := age.GenerateHybridIdentity()
 	writeFile(t, filepath.Join(ta.dir, ".config", "sops", "age", "keys.txt"), id.String()+"\n")
 	path := filepath.Join(ta.dir, "secrets.age")
-	encrypt := func(s clustersecrets.Secrets, ids ...*age.X25519Identity) {
+	encrypt := func(s clustersecrets.Secrets, ids ...*age.HybridIdentity) {
 		t.Helper()
 		var recipients []age.Recipient
 		s.Recipients = nil

@@ -145,7 +145,7 @@ func TestClusterImportReadsSecretSources(t *testing.T) {
 		setup        func(t *testing.T, ta *testApp)
 	}{
 		{"age", "age://./bgp.json.age#/bgp/password", func(t *testing.T, ta *testApp) {
-			key, err := age.GenerateX25519Identity()
+			key, err := age.GenerateHybridIdentity()
 			if err != nil {
 				t.Fatal(err)
 			}
