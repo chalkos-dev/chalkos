@@ -1,8 +1,9 @@
 # chalkos's library, the flake's lib output: the helpers the images' modules get as chalkosLib,
 # here built from chalkos's nixpkgs for code outside an image, the functions of images.nix, which
-# build a cluster's images, e2eCheck of e2e.nix, which runs end-to-end tests in chalklab VMs, docs
-# of docs.nix, which builds the documentation sites of chalkos and its flavors, sbom, which builds
-# the SBOMs of images and Go programs, and chalkos's version.
+# build a cluster's images, e2eCheck of e2e.nix, which runs end-to-end tests in chalklab VMs,
+# goRaceCheck of go-race.nix, which runs Go tests with the race detector, docs of docs.nix, which
+# builds the documentation sites of chalkos and its flavors, sbom, which builds the SBOMs of images
+# and Go programs, and chalkos's version.
 {
   nixpkgs,
   overlay,
@@ -29,6 +30,7 @@ import ./chalkos.nix { inherit (nixpkgs) lib; }
   defaultNixpkgs = nixpkgs;
   inherit overlay;
 }
+// import ./go-race.nix
 // {
   docs = import ./docs.nix;
   inherit sbom;
