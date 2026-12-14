@@ -59,7 +59,7 @@ func bootstrapCANewCommand() *cobra.Command {
 	fs := cmd.Flags()
 	fs.StringVar(&name, "name", "", "the CA's subject common name, which chalkd prints in maintenance mode, such as \"acme bootstrap 2027\" (required)")
 	fs.StringVar(&out, "out", ".", "directory to write "+bootstrapCAFile+" and "+bootstrapCAKeyFile+" to")
-	fs.StringArrayVar(&recipients, "recipient", nil, "age recipient to encrypt the CA's key to: an age public key, an SSH public key, or an age plugin recipient; may be repeated (required)")
+	fs.StringArrayVar(&recipients, "recipient", nil, "age recipient to encrypt the CA's key to: a post-quantum age public key (age1pq1…) or an age plugin recipient; may be repeated (required)")
 	return cmd
 }
 
@@ -203,6 +203,7 @@ func ageIdentities(ctx context.Context, stderr io.Writer, files []string) ([]age
 		UI:         pluginUI(stderr),
 		Passphrase: passphrase,
 		Warn:       func(err error) { fmt.Fprintf(stderr, "chalkbuild: warning: skipping %v\n", err) },
+		Legacy:     func(w string) { fmt.Fprintf(stderr, "chalkbuild: warning: %s\n", w) },
 	}.Identities(ctx, files)
 }
 

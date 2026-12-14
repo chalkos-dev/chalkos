@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"filippo.io/age"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -145,7 +146,11 @@ func TestClusterExportEncrypts(t *testing.T) {
 		if err := ta.run(t.Context(), importArgs(ta)); err != nil {
 			t.Fatalf("%v\n%s%s", err, ta.stdout, ta.stderr)
 		}
-		recipient := "age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p"
+		id, err := age.GenerateHybridIdentity()
+		if err != nil {
+			t.Fatal(err)
+		}
+		recipient := id.Recipient().String()
 		out := filepath.Join(t.TempDir(), "lab-files")
 		if err := ta.run(t.Context(), exportArgs(out, "--recipient", recipient)); err != nil {
 			t.Fatalf("%v\n%s%s", err, ta.stdout, ta.stderr)

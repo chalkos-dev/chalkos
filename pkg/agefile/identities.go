@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"filippo.io/age"
+	"filippo.io/age/agessh"
 	"filippo.io/age/plugin"
 	"github.com/google/shlex"
 )
@@ -36,6 +37,9 @@ type Lookup struct {
 	Warn func(error)
 	// Opened, when set, is called with each identity file before it is parsed.
 	Opened func(file string)
+	// Legacy, when set, is told each time an identity that is not post-quantum, an X25519 or SSH
+	// key, decrypts a file.
+	Legacy func(warning string)
 }
 
 // File parses an identity file: age identities, one per line, or an SSH private key. Its errors
@@ -52,7 +56,48 @@ func (l Lookup) File(ctx context.Context, file string) ([]age.Identity, error) {
 	if err != nil {
 		return nil, fmt.Errorf("identity %s: %w", file, err)
 	}
-	return ids, nil
+	return l.markLegacy(file, ids), nil
+}
+
+// markLegacy wraps the identities among ids, which source gave, that are not post-quantum, so that
+// each decryption with one warns.
+//
+// X25519 and SSH identities decrypt for one more release after chalkos stopped encrypting to
+// them, so that operators can move their secrets to post-quantum keys. Remove them in the next
+// release.
+func (l Lookup) markLegacy(source string, ids []age.Identity) []age.Identity {
+	if l.Legacy == nil {
+		return ids
+	}
+	for n, id := range ids {
+		var kind string
+		switch id.(type) {
+		case *age.X25519Identity:
+			kind = "an X25519"
+		case *agessh.Ed25519Identity, *agessh.RSAIdentity, *agessh.EncryptedSSHIdentity:
+			kind = "an SSH"
+		default:
+			continue
+		}
+		warning := fmt.Sprintf("%s: decrypted with %s identity, which is not post-quantum and stops decrypting in the next chalkos release; move the secrets to a post-quantum key, as %s shows", source, kind, MigrationDoc)
+		ids[n] = legacyIdentity{Identity: id, used: func() { l.Legacy(warning) }}
+	}
+	return ids
+}
+
+// legacyIdentity is an identity that is not post-quantum. It decrypts as the identity it wraps,
+// and calls used each time it does.
+type legacyIdentity struct {
+	age.Identity
+	used func()
+}
+
+func (i legacyIdentity) Unwrap(stanzas []*age.Stanza) ([]byte, error) {
+	key, err := i.Identity.Unwrap(stanzas)
+	if err == nil {
+		i.used()
+	}
+	return key, err
 }
 
 // Identities returns the identities of all the files, which must load, or, when files is
@@ -105,11 +150,11 @@ func (l Lookup) Identities(ctx context.Context, files []string) ([]age.Identity,
 			return
 		}
 		parsed, err := ParseIdentities(out, ui, nil, nil)
-		add(source, parsed, err)
+		add(source, l.markLegacy(source, parsed), err)
 	}
 	if v := os.Getenv(KeyEnv); v != "" {
 		parsed, err := ParseIdentities(splitWords(v), l.UI, nil, nil)
-		add(KeyEnv, parsed, err)
+		add(KeyEnv, l.markLegacy(KeyEnv, parsed), err)
 	}
 	if v := os.Getenv(KeyCmdEnv); v != "" {
 		command(KeyCmdEnv, v, l.UI)

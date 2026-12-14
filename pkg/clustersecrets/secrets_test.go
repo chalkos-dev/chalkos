@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"filippo.io/age"
+	"filippo.io/age/agessh"
 	"filippo.io/age/armor"
 
 	"golang.org/x/crypto/ssh"
@@ -258,7 +259,8 @@ func TestReadSSH(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	recipient, err := agefile.ParseRecipient(strings.TrimSpace(string(ssh.MarshalAuthorizedKey(sshPub))), nil)
+	//lint:ignore SA1019 SSH identities still decrypt for one release, with a warning
+	recipient, err := agessh.NewEd25519Recipient(sshPub)
 	if err != nil {
 		t.Fatal(err)
 	}

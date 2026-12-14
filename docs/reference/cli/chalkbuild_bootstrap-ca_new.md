@@ -23,16 +23,16 @@ certificates in bootstrapCA until no machine waits on an old image.
 | --- | --- | --- | --- |
 | `--name`{ #flag-name } | string | — | The CA's subject common name, which chalkd prints in maintenance mode, such as "acme bootstrap 2027" (required). |
 | `--out`{ #flag-out } | string | `.` | Directory to write bootstrap-ca.pem and bootstrap-ca.key.age to. |
-| `--recipient`{ #flag-recipient } | list of string | — | Age recipient to encrypt the CA's key to: an age public key, an SSH public key, or an age plugin recipient; may be repeated (required). |
+| `--recipient`{ #flag-recipient } | list of string | — | Age recipient to encrypt the CA's key to: a post-quantum age public key (age1pq1…) or an age plugin recipient; may be repeated (required). |
 
 ## Examples
 
 ```sh
-chalkbuild bootstrap-ca new --name "acme bootstrap 2027" --out bootstrap --recipient age1qyqs...
+chalkbuild bootstrap-ca new --name "acme bootstrap 2027" --out bootstrap --recipient age1pq14kgtl9cuzczsjzk5s72...
 
-# Encrypt the key to two people, one with an SSH key.
+# Encrypt the key to two people: yourself and a colleague.
 chalkbuild bootstrap-ca new --name "acme bootstrap 2027" --out bootstrap \
-  --recipient age1qyqs... --recipient "$(cat ~/.ssh/id_ed25519.pub)"
+  --recipient "$(age-keygen -y ~/.config/sops/age/keys.txt)" --recipient age1pq14kgtl9cuzczsjzk5s72...
 ```
 
 ## See also

@@ -48,7 +48,7 @@ The command needs no secrets file or client file.
 | `--from`{ #flag-from } | string | required | The namespace the controller runs the cluster in: kubernetes://&lt;context>/&lt;namespace>, or kubernetes:///&lt;namespace> for the kubeconfig's current context. |
 | `--out`{ #flag-out } | string | required | New or empty directory to write the cluster files to. |
 | `--plaintext`{ #flag-plaintext } | boolean | `false` | Write the secrets file and the values file unencrypted, for files protected by other means. |
-| `--recipient`{ #flag-recipient } | list of string | — | Age recipient to encrypt the secrets file and the values file to: an age public key, an SSH public key, or an age plugin recipient; may be repeated. |
+| `--recipient`{ #flag-recipient } | list of string | — | Age recipient to encrypt the secrets file and the values file to: a post-quantum age public key (age1pq1…) or an age plugin recipient; may be repeated. |
 | `--timeout`{ #flag-timeout } | duration | `5m0s` | How long to wait for the cluster's run to end and for the controller to release it. |
 
 ## Inherited flags
@@ -61,7 +61,7 @@ The command needs no secrets file or client file.
 
 ```sh
 # Bring the cluster edge back as files encrypted to your age key.
-chalkctl cluster export -c edge --from kubernetes://admin@lab/chalkos --out edge-files --recipient age1q...
+chalkctl cluster export -c edge --from kubernetes://admin@lab/chalkos --out edge-files --recipient age1pq1...
 
 # Unencrypted, for files kept safe by other means.
 chalkctl cluster export -c edge --from kubernetes:///chalkos --out edge-files --plaintext

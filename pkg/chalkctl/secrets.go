@@ -169,6 +169,7 @@ func (a *app) ageIdentities(ctx context.Context, files []string) ([]age.Identity
 		Passphrase: a.passphrase,
 		Warn:       func(err error) { fmt.Fprintf(a.stderr, "chalkctl: warning: skipping %v\n", err) },
 		Opened:     func(file string) { a.warnReadable(file, "a private key") },
+		Legacy:     func(w string) { fmt.Fprintf(a.stderr, "chalkctl: warning: %s\n", w) },
 	}.Identities(ctx, files)
 }
 
@@ -302,7 +303,7 @@ func (a *app) genSecretsCommand() *cobra.Command {
 	fs.StringVarP(&f.cluster.File, "file", "f", "", "cluster file, or a folder whose *.yaml and *.yml files are read in name order, without its subfolders, whose Cluster of the name gives the flavor and the materials its images declare (default the context's file, else "+fleet.DefaultFile+" in the current directory, when it exists)")
 	fs.StringVarP(&f.cluster.Cluster, "cluster", "c", "", "cluster the secrets are of, which names the files (default the context's cluster unless --file is given, else the cluster files' only Cluster)")
 	fs.StringVar(&f.flavor, "flavor", "", "the cluster's flavor (default the Cluster's in the cluster files, else none)")
-	fs.StringArrayVar(&f.recipients, "recipient", nil, "age recipient to encrypt <cluster>.age to: an age public key, an SSH public key, or an age plugin recipient; may be repeated")
+	fs.StringArrayVar(&f.recipients, "recipient", nil, "age recipient to encrypt <cluster>.age to: a post-quantum age public key (age1pq1…) or an age plugin recipient; may be repeated")
 	fs.BoolVar(&f.plaintext, "plaintext", false, "write <cluster>.json unencrypted, for files protected by other means")
 	fs.StringVar(&f.out, "out", ".", "directory to write the files to, or - to write the secrets file alone to standard output")
 	fs.StringVar(&f.publicOut, "public-out", "", "new file to write the public half to (default <cluster>.pub.json in --out; required with --out -)")

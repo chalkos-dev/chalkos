@@ -66,7 +66,7 @@ func sshKey(t *testing.T, path string) age.Recipient {
 	if err != nil {
 		t.Fatal(err)
 	}
-	//lint:ignore SA1019 SSH identities stay supported, as in the age CLI; see #580
+	//lint:ignore SA1019 the test encrypts to the SSH key to check its legacy identity
 	r, err := agessh.NewEd25519Recipient(sshPub)
 	if err != nil {
 		t.Fatal(err)
@@ -291,5 +291,62 @@ func TestIdentitiesCommandCancelled(t *testing.T) {
 	_, err := Lookup{}.Identities(ctx, nil)
 	if err == nil || !errors.Is(err, context.Canceled) {
 		t.Errorf("err = %v, want the cancelled command", err)
+	}
+}
+
+// A legacy identity still decrypts, and warns each time it does; a post-quantum one is silent.
+func TestLegacyIdentitiesWarn(t *testing.T) {
+	home := lookupEnv(t)
+	//lint:ignore SA1019 the test needs a file encrypted to a legacy X25519 key
+	legacy, err := age.GenerateX25519Identity()
+	if err != nil {
+		t.Fatal(err)
+	}
+	pq := newKey(t)
+	file := write(t, filepath.Join(home, "keys.txt"), legacy.String()+"\n"+pq.String()+"\n")
+	ssh := sshKey(t, filepath.Join(home, ".ssh", "id_ed25519"))
+	var warnings []string
+	l := Lookup{Legacy: func(w string) { warnings = append(warnings, w) }}
+	named, err := l.Identities(t.Context(), []string{file})
+	if err != nil {
+		t.Fatal(err)
+	}
+	found, err := l.Identities(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, tc := range []struct {
+		name string
+		ids  []age.Identity
+		r    age.Recipient
+		want []string
+	}{
+		{"post-quantum", named, pq.Recipient(), nil},
+		{"X25519", named, legacy.Recipient(), []string{file, "X25519", "not post-quantum", MigrationDoc}},
+		{"SSH", found, ssh, []string{filepath.Join(home, ".ssh", "id_ed25519"), "SSH", "not post-quantum", MigrationDoc}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			warnings = nil
+			for range 2 {
+				if !decrypts(t, tc.ids, tc.r) {
+					t.Fatal("the identity does not decrypt")
+				}
+			}
+			if tc.want == nil {
+				if len(warnings) != 0 {
+					t.Errorf("warnings = %q, want none", warnings)
+				}
+				return
+			}
+			if len(warnings) != 2 {
+				t.Fatalf("warnings = %q, want one per decryption", warnings)
+			}
+			for _, want := range tc.want {
+				if !strings.Contains(warnings[0], want) {
+					t.Errorf("warning = %q, want it to name %q", warnings[0], want)
+				}
+			}
+		})
 	}
 }

@@ -235,7 +235,7 @@ they are. The image builder keeps its key offline, encrypted with age, and issue
 certificate to each cluster or team that installs the images. chalkctl presents the client the
 node asks for, from the Cluster's spec.bootstrapClients or --bootstrap-client.`
 
-const bootstrapCAExample = `  chalkbuild bootstrap-ca new --name "acme bootstrap 2027" --out bootstrap --recipient age1qyqs...
+const bootstrapCAExample = `  chalkbuild bootstrap-ca new --name "acme bootstrap 2027" --out bootstrap --recipient age1pq14kgtl9cuzczsjzk5s72...
   chalkbuild bootstrap-ca client --ca bootstrap/bootstrap-ca.pem --ca-key bootstrap/bootstrap-ca.key.age \
     --name prod-installer --out prod-installer.pem`
 
@@ -247,11 +247,11 @@ digits in maintenance mode. Neither file may exist: a CA is created once, and im
 certificate. To replace it, create a new one in another directory and build images with both
 certificates in bootstrapCA until no machine waits on an old image.`
 
-const bootstrapCANewExample = `  chalkbuild bootstrap-ca new --name "acme bootstrap 2027" --out bootstrap --recipient age1qyqs...
+const bootstrapCANewExample = `  chalkbuild bootstrap-ca new --name "acme bootstrap 2027" --out bootstrap --recipient age1pq14kgtl9cuzczsjzk5s72...
 
-  # Encrypt the key to two people, one with an SSH key.
+  # Encrypt the key to two people: yourself and a colleague.
   chalkbuild bootstrap-ca new --name "acme bootstrap 2027" --out bootstrap \
-    --recipient age1qyqs... --recipient "$(cat ~/.ssh/id_ed25519.pub)"`
+    --recipient "$(age-keygen -y ~/.config/sops/age/keys.txt)" --recipient age1pq14kgtl9cuzczsjzk5s72...`
 
 const bootstrapCAClientLong = `Issues a client certificate of a Bootstrap CA for the installer of a cluster or team, and writes
 it with its key to --out, a new file readable by its owner alone. chalkctl presents it to a node

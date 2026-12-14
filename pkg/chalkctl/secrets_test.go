@@ -347,6 +347,26 @@ func TestGenSecretsPlaintext(t *testing.T) {
 	}
 }
 
+// TestGenSecretsRefusesLegacyRecipients refuses recipients that are not post-quantum, and writes
+// nothing.
+func TestGenSecretsRefusesLegacyRecipients(t *testing.T) {
+	ta := newTestApp(t)
+	out := filepath.Join(ta.dir, "new")
+	os.Mkdir(out, 0o755)
+	for kind, recipient := range map[string]string{
+		"X25519": "age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p",
+		"SSH":    "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKMcR1DCFPGSdWXphQ3We8UmkMp2KdufUzVxxC6Hvo9k",
+	} {
+		err := ta.run(context.Background(), []string{"gen", "secrets", "--cluster", "lab", "--recipient", recipient, "--out", out})
+		if err == nil || !strings.Contains(err.Error(), kind) || !strings.Contains(err.Error(), "not post-quantum") {
+			t.Errorf("gen secrets to an %s recipient: %v", kind, err)
+		}
+	}
+	if entries, _ := os.ReadDir(out); len(entries) != 0 {
+		t.Errorf("gen secrets wrote %v", entries)
+	}
+}
+
 func TestGenSecretsAgeAndRecoveryKey(t *testing.T) {
 	ta := newTestApp(t)
 	id, _ := age.GenerateHybridIdentity()

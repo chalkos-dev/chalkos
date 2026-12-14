@@ -29,7 +29,7 @@ A command's flags go after its name, anywhere among its arguments, and -- ends t
 argument after it is read as a positional argument.`
 
 const rootExample = `  # Generate the cluster's secrets and install a node.
-  chalkctl gen secrets --cluster lab --recipient age1...
+  chalkctl gen secrets --cluster lab --recipient age1pq1...
   chalkctl install node1 --secrets lab.age \
     --fingerprint 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08
 
@@ -48,7 +48,7 @@ that its nodes' recovery keys derive from, its signed lists, and, when the clust
 Cluster, the materials its images declare. The Cluster gives the flavor, else --flavor does. An
 image not built yet declares nothing until it is: build the images, then run chalkctl secrets sync,
 which adds what they declare. The secrets go to <cluster>.age, encrypted to the age recipients
---recipient gives (age public keys, SSH public keys or age plugin recipients), or with --plaintext
+--recipient gives (post-quantum age public keys or age plugin recipients), or with --plaintext
 to <cluster>.json unencrypted. The public half, the cluster CA's and the node issuer's certificates,
 goes to <cluster>.pub.json, or to --public-out. See https://chalkos.dev/operate/secrets/.
 
@@ -57,17 +57,17 @@ installed node. With --out - the secrets file goes to standard output, for a sec
 keep, the public half to --public-out, which --out - needs, and the command's messages to standard
 error.`
 
-const genSecretsExample = `  # Encrypt the secrets of the cluster prod to an age key and an SSH key.
+const genSecretsExample = `  # Encrypt the secrets of the cluster prod to your age key and a backup key.
   chalkctl gen secrets --cluster prod \
-    --recipient age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p \
-    --recipient "$(cat ~/.ssh/id_ed25519.pub)"
+    --recipient "$(age-keygen -y ~/.config/sops/age/keys.txt)" \
+    --recipient age1pq1se6y29pf8ufeq7sevdd...
 
   # Write lab.json unencrypted, kept out of version control.
   chalkctl gen secrets --cluster lab --plaintext
 
   # Hand the encrypted secrets to a secret manager, which supplies them later with --secrets -.
   chalkctl gen secrets --cluster prod \
-    --recipient age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p \
+    --recipient "$(age-keygen -y ~/.config/sops/age/keys.txt)" \
     --out - --public-out prod.pub.json | pass insert --multiline chalkos/prod`
 
 const secretsLong = `Keeps the secrets file in step with the cluster files and with the materials their images
@@ -746,7 +746,7 @@ a node. import hands the cluster to a controller in a Kubernetes namespace; expo
 as cluster files.`
 
 const clusterExample = `  chalkctl cluster import -c edge --to kubernetes://admin@lab/chalkos
-  chalkctl cluster export -c edge --from kubernetes://admin@lab/chalkos --out edge-files --recipient age1...`
+  chalkctl cluster export -c edge --from kubernetes://admin@lab/chalkos --out edge-files --recipient age1pq1...`
 
 const clusterImportLong = `Creates the objects of a cluster in the namespace --to names, from the cluster files: the Cluster,
 paused, its MachinePools and the Machines of their own, its MachineConfigs, a Secret of the values
@@ -814,7 +814,7 @@ annotation fleet.chalkos.dev/abandon-run; an Operation of the cluster that runs 
 and, for now, a cluster with Machines a Provision made.`
 
 const clusterExportExample = `  # Bring the cluster edge back as files encrypted to your age key.
-  chalkctl cluster export -c edge --from kubernetes://admin@lab/chalkos --out edge-files --recipient age1q...
+  chalkctl cluster export -c edge --from kubernetes://admin@lab/chalkos --out edge-files --recipient age1pq1...
 
   # Unencrypted, for files kept safe by other means.
   chalkctl cluster export -c edge --from kubernetes:///chalkos --out edge-files --plaintext`

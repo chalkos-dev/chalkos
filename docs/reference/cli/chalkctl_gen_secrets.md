@@ -15,7 +15,7 @@ that its nodes' recovery keys derive from, its signed lists, and, when the clust
 Cluster, the materials its images declare. The Cluster gives the flavor, else --flavor does. An
 image not built yet declares nothing until it is: build the images, then run chalkctl secrets sync,
 which adds what they declare. The secrets go to &lt;cluster>.age, encrypted to the age recipients
---recipient gives (age public keys, SSH public keys or age plugin recipients), or with --plaintext
+--recipient gives (post-quantum age public keys or age plugin recipients), or with --plaintext
 to &lt;cluster>.json unencrypted. The public half, the cluster CA's and the node issuer's certificates,
 goes to &lt;cluster>.pub.json, or to --public-out. See [Manage secrets](../../operate/secrets.md).
 
@@ -36,7 +36,7 @@ The command needs no secrets file or client file.
 | `--out`{ #flag-out } | string | `.` | Directory to write the files to, or - to write the secrets file alone to standard output. |
 | `--plaintext`{ #flag-plaintext } | boolean | `false` | Write &lt;cluster>.json unencrypted, for files protected by other means. |
 | `--public-out`{ #flag-public-out } | string | &lt;cluster>.pub.json in --out; required with --out - | New file to write the public half to. |
-| `--recipient`{ #flag-recipient } | list of string | — | Age recipient to encrypt &lt;cluster>.age to: an age public key, an SSH public key, or an age plugin recipient; may be repeated. |
+| `--recipient`{ #flag-recipient } | list of string | — | Age recipient to encrypt &lt;cluster>.age to: a post-quantum age public key (age1pq1…) or an age plugin recipient; may be repeated. |
 
 ## Inherited flags
 
@@ -47,17 +47,17 @@ The command needs no secrets file or client file.
 ## Examples
 
 ```sh
-# Encrypt the secrets of the cluster prod to an age key and an SSH key.
+# Encrypt the secrets of the cluster prod to your age key and a backup key.
 chalkctl gen secrets --cluster prod \
-  --recipient age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p \
-  --recipient "$(cat ~/.ssh/id_ed25519.pub)"
+  --recipient "$(age-keygen -y ~/.config/sops/age/keys.txt)" \
+  --recipient age1pq1se6y29pf8ufeq7sevdd...
 
 # Write lab.json unencrypted, kept out of version control.
 chalkctl gen secrets --cluster lab --plaintext
 
 # Hand the encrypted secrets to a secret manager, which supplies them later with --secrets -.
 chalkctl gen secrets --cluster prod \
-  --recipient age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p \
+  --recipient "$(age-keygen -y ~/.config/sops/age/keys.txt)" \
   --out - --public-out prod.pub.json | pass insert --multiline chalkos/prod
 ```
 

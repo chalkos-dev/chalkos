@@ -17,9 +17,10 @@ import (
 	"time"
 
 	"connectrpc.com/connect/v2"
+	"filippo.io/age"
+	"filippo.io/age/agessh"
 	"golang.org/x/crypto/ssh"
 
-	"github.com/chalkos-dev/chalkos/pkg/agefile"
 	"github.com/chalkos-dev/chalkos/pkg/api/node/v1/nodev1connect"
 	"github.com/chalkos-dev/chalkos/pkg/chalkctl/flavor"
 	"github.com/chalkos-dev/chalkos/pkg/chalkd"
@@ -620,7 +621,7 @@ func TestRevokeRefusesSecretsFromStdin(t *testing.T) {
 	}
 }
 
-// encryptedToProtectedKey age-encrypts the lab's secrets to an SSH key whose passphrase is
+// encryptedToProtectedKey age-encrypts the lab's secrets to a legacy SSH key whose passphrase is
 // hunter2, written as the identity file it returns.
 func encryptedToProtectedKey(t *testing.T, ta *testApp) ([]byte, string) {
 	t.Helper()
@@ -640,7 +641,8 @@ func encryptedToProtectedKey(t *testing.T, ta *testApp) ([]byte, string) {
 	writeFile(t, identity, string(pem.EncodeToMemory(block)))
 	writeFile(t, identity+".pub", string(ssh.MarshalAuthorizedKey(sshPub)))
 	authorized := strings.TrimSpace(string(ssh.MarshalAuthorizedKey(sshPub)))
-	recipient, err := agefile.ParseRecipient(authorized, nil)
+	//lint:ignore SA1019 SSH identities still decrypt for one release, with a warning
+	recipient, err := agessh.ParseRecipient(authorized)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -655,13 +657,18 @@ func encryptedToProtectedKey(t *testing.T, ta *testApp) ([]byte, string) {
 }
 
 // rotate reads an age-encrypted secrets file from standard input, decrypting it once, and writes
-// the changed secrets with --out, encrypted to the recipients inside.
+// the changed secrets with --out, encrypted to the recipients --recipient gives in place of the
+// legacy one inside.
 func TestRotateEncryptedSecretsFromStdin(t *testing.T) {
 	l := newRotationLab(t)
 	encrypted, identity := encryptedToProtectedKey(t, l.ta)
 	l.ta.stdin, l.ta.answers = bytes.NewReader(encrypted), []string{"hunter2", "hunter2"}
 	out := filepath.Join(l.ta.dir, "rotated.age")
-	if err := l.rotate("lab/ca", "--secrets", "-", "--identity", identity, "--out", out, "--public-out", filepath.Join(l.ta.dir, "rotated.pub.json")); err != nil {
+	pq, err := age.GenerateHybridIdentity()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := l.rotate("lab/ca", "--secrets", "-", "--identity", identity, "--out", out, "--public-out", filepath.Join(l.ta.dir, "rotated.pub.json"), "--recipient", pq.Recipient().String()); err != nil {
 		t.Fatal(err)
 	}
 	if len(l.ta.prompts) != 1 {
