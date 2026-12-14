@@ -99,7 +99,7 @@ nix eval --json .#ciTiers.x86_64-linux
 | --- | --- | --- | --- |
 | `fast` | the evaluation tests, linters, generated files, the docs, the Go unit tests and the namespace checks | every ready pull request, every push to `main` and the nightly run | one job, `fast`, of at most 90 minutes |
 | `images` | the image builds and their checks, `fixtures`, and the NixOS VM check `image-checker` | every ready pull request, every push to `main` and the nightly run | one job per check, of at most 120 minutes |
-| `e2e` | every `e2e-*` check, the `example-*` checks, which build the examples' images that no other check shares, and the `release-image-*` checks, which build the [release images](#release-images), none at present | the nightly run, and a ready pull request by its labels | one job per check, of at most 180 minutes |
+| `e2e` | every `e2e-*` check, the `example-*` checks, which build the examples' images that no other check shares, the `release-image-*` checks, which build the [release images](#release-images), none at present, and `go-race`, the Go tests under the [race detector](testing.md#race-detector) | the nightly run, and a ready pull request by its labels | one job per check, of at most 180 minutes |
 
 A push to `main` runs the `fast` and `images` tiers, `govulncheck` and `container`, and no
 end-to-end check: the pull request ran the end-to-end checks its labels name before the merge, and
@@ -112,10 +112,16 @@ warns that it passed only on its retry, and the run's summary names the checks w
 failed first and the `--- FAIL:` lines of their Go tests. A first attempt whose log names no
 failed test failed on a download.
 
+The checks in `noRetry` of `tiers.nix`, at present `go-race`, get no retry: their job fails on
+the first failed build. A data race shows up only when the scheduler interleaves the goroutines
+the wrong way, so a retry that passes would turn a race the detector found into a green job. When
+such a job fails on a download instead, rerun it from the Actions page.
+
 A check in no tier, in two tiers, or a name in a tier that is no check fails the evaluation of
 the checks, so a new check cannot be left out of CI. The `e2e` tier takes the checks of the
 labels in `e2eLabels` of `tiers.nix`: every check whose name starts with `e2e-` or
-`release-image-`, and the examples' checks. A new example check goes in the `examples` list there; a new check of another
+`release-image-`, the examples' checks, and `go-race`, whose job reports a data race apart from
+the VM checks. A new example check goes in the `examples` list there; a new check of another
 kind goes in the `fast` or `images` list. A check goes in `fast` when it builds no image and boots
 no VM, and in `images` when it builds or boots images that other checks share.
 
@@ -134,12 +140,14 @@ A ready pull request runs no end-to-end check unless a label asks for it, and a 
 | `e2e:<name>` | the check `e2e-<name>`, such as `e2e:upgrade` for `e2e-upgrade` |
 | `e2e:examples` | the check of the examples, `example-extensions` |
 | `e2e:release` | the `release-image-*` checks, which build the release images; there are none while a release publishes no node image |
+| `e2e:race` | the check `go-race`, the Go tests of the concurrent packages with the race detector |
 | `e2e:container` | the job [`container`](#container), which runs outside the flake's checks |
 
 Add `e2e` when a change touches boot, the install, upgrades or a flavor, `e2e:<name>` when one
 check covers the change, `e2e:examples` when it touches `examples/`, `e2e:release` when it
-touches `nix/release.nix` or what the release images record, and `e2e:container` when it touches
-the container platform or what chalkd does there. Adding any label, an end-to-end one
+touches `nix/release.nix` or what the release images record, `e2e:race` when it changes
+goroutines, locks or timers in chalkd, chalkctl, the SDK or the console, and `e2e:container` when
+it touches the container platform or what chalkd does there. Adding any label, an end-to-end one
 or another, runs the workflow again: on a ready pull request the fast and image tiers and the
 end-to-end checks its labels name, on a draft the three draft jobs. Only
 people with triage access to the repository can add labels, so a pull request from a fork boots

@@ -77,7 +77,8 @@ checks
 // {
   # Every check is in exactly one tier, and .github/labels.yml has the label e2e and the labels of
   # the tiers' e2eLabels, which run end-to-end checks on a pull request, and the label ci-failure
-  # of the issues CI opens. testing.md or ci.md names each check in code font, but the
+  # of the issues CI opens, and no label description over the 100 characters GitHub takes.
+  # testing.md or ci.md names each check in code font, but the
   # release-image-<name> checks, which ci.md names by that pattern, and testing.md each end-to-end
   # test file and each test helper package in the first column of a table row.
   ci-tiers =
@@ -102,6 +103,12 @@ checks
         fi
         if ! yq -e '.[] | select(.name == "ci-failure")' "$labels" >/dev/null; then
           echo "error: .github/labels.yml has no label ci-failure, which CI's failure issues carry" >&2
+          exit 1
+        fi
+        long=$(yq -r '.[] | select((.description | length) > 100) | .name' "$labels")
+        if [ -n "$long" ]; then
+          echo "error: .github/labels.yml has descriptions over GitHub's 100 characters in these labels:" >&2
+          echo "$long" >&2
           exit 1
         fi
         status=0

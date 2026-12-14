@@ -7,8 +7,8 @@ Open the pull request as a draft while the change is in progress: a draft runs o
 and lint checks, and its result check fails. Mark it ready for review to run the full CI.
 
 Add the label e2e when the change touches boot, install, upgrade or a flavor, or e2e:<name> to run
-one end-to-end check, such as e2e:upgrade, and e2e:examples when the change touches examples/. A
-label added later runs CI again with those checks.
+one end-to-end check, such as e2e:upgrade, e2e:examples when the change touches examples/, and
+e2e:race when it changes goroutines or locks. A label added later runs CI again with those checks.
 -->
 
 ## What and why
