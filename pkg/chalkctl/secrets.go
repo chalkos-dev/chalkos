@@ -698,9 +698,17 @@ func (a *app) readSecretsFile(ctx context.Context, s flavor.SecretsFlags, path s
 	}
 	// A recipient that does not parse fails now, before anything changed.
 	if _, err := a.ageRecipients(f.recipients); err != nil {
+		if !f.recipientsGiven {
+			err = fmt.Errorf("the recipients %s records: %w; chalkctl secrets sync --recipient replaces them", path, err)
+		}
 		return nil, err
 	}
 	return f, nil
+}
+
+// recipientsChanged reports whether --recipient named other recipients than the file records.
+func (f *secretsFile) recipientsChanged() bool {
+	return f.recipientsGiven && !slices.Equal(f.recipients, f.secrets.Recipients)
 }
 
 func (f *secretsFile) configurePublic(c changeFlags) error {

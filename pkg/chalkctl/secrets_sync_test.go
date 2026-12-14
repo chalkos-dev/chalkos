@@ -1,6 +1,7 @@
 package chalkctl
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"os"
@@ -10,6 +11,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"filippo.io/age"
 
 	"github.com/chalkos-dev/chalkos/pkg/chalkctl/contexts"
 	"github.com/chalkos-dev/chalkos/pkg/chalkctl/flavor"
@@ -561,5 +564,57 @@ func TestCheckDeclaredWarnsOnceFromParallelDeliveries(t *testing.T) {
 	wg.Wait()
 	if n := strings.Count(ta.stderr.String(), "generation parameters changed"); n != 1 {
 		t.Errorf("%d warnings, want 1:\n%s", n, ta.stderr)
+	}
+}
+
+// TestSecretsSyncMovesToPostQuantumKeys refuses to encrypt again to the legacy recipient a file
+// records, and moves it to a post-quantum one with --recipient though nothing else changes,
+// warning that the legacy identity decrypted it.
+func TestSecretsSyncMovesToPostQuantumKeys(t *testing.T) {
+	ta := newTestApp(t)
+	//lint:ignore SA1019 the test needs a file encrypted to a legacy X25519 key
+	legacy, _ := age.GenerateX25519Identity()
+	pq, _ := age.GenerateHybridIdentity()
+	keys := filepath.Join(ta.dir, ".config", "sops", "age", "keys.txt")
+	writeFile(t, keys, legacy.String()+"\n"+pq.String()+"\n")
+	dir := t.TempDir()
+	path := syncFleet(t, dir, syncCluster{"db-a", "acmedb", [][2]string{{"db", "acmedb-metal"}}})
+	d := acmedbDeclarations(false)
+	writeDeclarations(t, filepath.Join(dir, "images", "acmedb-metal"), d)
+	s := acmedbSecrets(t)
+	if _, err := s.Sync(d, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	s.Recipients = []string{legacy.Recipient().String()}
+	data, err := s.Encrypt(legacy.Recipient())
+	if err != nil {
+		t.Fatal(err)
+	}
+	secrets := filepath.Join(dir, "db-a.age")
+	writeFile(t, secrets, string(data))
+	args := []string{"secrets", "sync", "--file", path, "--secrets", secrets}
+
+	err = ta.run(context.Background(), args)
+	if err == nil || !strings.Contains(err.Error(), "X25519") || !strings.Contains(err.Error(), "--recipient") {
+		t.Fatalf("err = %v, want a refusal of the X25519 recipient", err)
+	}
+	if got, _ := os.ReadFile(secrets); !bytes.Equal(got, data) {
+		t.Fatal("the refused sync wrote the secrets file")
+	}
+
+	ta.stderr.Reset()
+	if err := ta.run(context.Background(), append(args, "--recipient", pq.Recipient().String())); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(ta.stderr.String(), keys+": decrypted with an X25519 identity") {
+		t.Errorf("stderr lacks the legacy identity's warning:\n%s", ta.stderr)
+	}
+	moved, _ := os.ReadFile(secrets)
+	if _, err := clustersecrets.Read(moved, only(legacy)); err == nil {
+		t.Error("the legacy identity still decrypts the moved file")
+	}
+	read, err := clustersecrets.Read(moved, only(pq))
+	if err != nil || !slices.Equal(read.Recipients, []string{pq.Recipient().String()}) {
+		t.Errorf("the moved file: %v, recipients %v", err, read.Recipients)
 	}
 }
