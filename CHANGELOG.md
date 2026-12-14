@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.37.0](https://github.com/chalkos-dev/chalkos/compare/v0.36.1...v0.37.0) (2026-12-14)
+
+
+### ⚠ BREAKING CHANGES
+
+* **agefile:** --recipient no longer accepts X25519 (age1...), SSH or P-256 tag (age1tag1...) recipients, and commands that write a secrets file refuse the legacy recipients it records. Legacy identities stop decrypting in the next release.
+
+### Features
+
+* **agefile:** refuse age recipients that are not post-quantum ([#581](https://github.com/chalkos-dev/chalkos/issues/581)) ([ad7dc05](https://github.com/chalkos-dev/chalkos/commit/ad7dc0568a8cef8d9cbef452c49cdf59acf9ad4c))
+
+
+### Bug Fixes
+
+* **simnode:** drop a request still in transit when its executor crashes ([#577](https://github.com/chalkos-dev/chalkos/issues/577)) ([02a3097](https://github.com/chalkos-dev/chalkos/commit/02a3097ccc1b89adb452f3200f8a906eaef3816e))
+
+
+### Dependencies
+
+* update module golang.org/x/sys to v0.51.0 ([#566](https://github.com/chalkos-dev/chalkos/issues/566)) ([982cb59](https://github.com/chalkos-dev/chalkos/commit/982cb59efa684be318d250fa1641fd250bad471e))
+* update the go modules ([#567](https://github.com/chalkos-dev/chalkos/issues/567)) ([6f00a4c](https://github.com/chalkos-dev/chalkos/commit/6f00a4c4d9b10df66628dec65d81b61606143825))
+
 ## [0.36.1](https://github.com/chalkos-dev/chalkos/compare/v0.36.0...v0.36.1) (2026-12-13)
 
 
