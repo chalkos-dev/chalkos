@@ -178,14 +178,16 @@ of the cluster `--cluster` names, encrypted with age to each recipient, and its 
 `site.pub.json`:
 
 ```console
-$ chalkctl gen secrets --cluster site --recipient "$(cat ~/.ssh/id_ed25519.pub)"
-encrypted site.age to ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKMcR1DCFPGSdWXphQ3We8UmkMp2KdufUzVxxC6Hvo9k alice@workstation
+$ chalkctl gen secrets --cluster site --recipient "$(age-keygen -y ~/.config/sops/age/keys.txt)"
+encrypted site.age to age1pq18kwg4f2pqdj8sky5xx6…
 wrote site.age: cluster site, cluster CA chalkos cluster CA site 2026-12 (sha256:77ef09a1…)
 wrote site.pub.json
 ```
 
-[Manage secrets](secrets.md#generate-a-clusters-secrets-with-age) adds an offline backup
-recipient, covers [generation with SOPS](secrets.md#generate-a-clusters-secrets-with-sops),
+The recipient is a post-quantum age key, which `age-keygen` writes to
+`~/.config/sops/age/keys.txt`.
+[Manage secrets](secrets.md#generate-a-clusters-secrets-with-age) generates one, adds an offline
+backup recipient, covers [generation with SOPS](secrets.md#generate-a-clusters-secrets-with-sops),
 and shows how to keep the services' own secrets in
 [`Secret` documents](secrets.md#keep-the-services-secrets-in-secret-documents).
 

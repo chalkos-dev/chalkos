@@ -18,7 +18,7 @@ enrolment of a machine that waits for its install.
 In short:
 
 ```sh
-chalkbuild bootstrap-ca new --name "site bootstrap 2027" --out bootstrap --recipient age1qyqs…
+chalkbuild bootstrap-ca new --name "site bootstrap 2027" --out bootstrap --recipient age1pq14kgtl9cuzczsjzk5s72…
 chalkbuild bootstrap-ca client --ca bootstrap/bootstrap-ca.pem --ca-key bootstrap/bootstrap-ca.key.age \
   --name site-installer --out site-installer.pem
 chalkctl install node1 --secrets=site.age --address=<address> --fingerprint=<fingerprint>
@@ -26,8 +26,9 @@ chalkctl install node1 --secrets=site.age --address=<address> --fingerprint=<fin
 
 ## Before you begin
 
-You need chalkbuild, which the chalkos flake's development shell carries, and an age key or an SSH
-key to encrypt the CA's key to. The image author needs the cluster's flake, as
+You need chalkbuild, which the chalkos flake's development shell carries, and a post-quantum age
+key to encrypt the CA's key to, as [Manage secrets](secrets.md#generate-a-clusters-secrets-with-age)
+describes. The image author needs the cluster's flake, as
 [Your first image flake](../build/first-image.md) shows.
 
 ## Choose a Bootstrap CA
@@ -54,9 +55,9 @@ certificate, `bootstrap-ca.pem`, and its key, `bootstrap-ca.key.age`, encrypted 
 `--recipient`:
 
 ```console
-$ chalkbuild bootstrap-ca new --name "site bootstrap 2027" --out bootstrap --recipient age1qyqs…
+$ chalkbuild bootstrap-ca new --name "site bootstrap 2027" --out bootstrap --recipient age1pq14kgtl9cuzczsjzk5s72…
 wrote bootstrap/bootstrap-ca.pem (site bootstrap 2027, fingerprint ab12cd34…, expires 2037-12-08)
-wrote bootstrap/bootstrap-ca.key.age, encrypted to age1qyqs…
+wrote bootstrap/bootstrap-ca.key.age, encrypted to age1pq14kgtl9cuzczsjzk5s72…
 $ git add bootstrap
 ```
 
