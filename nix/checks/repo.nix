@@ -59,6 +59,26 @@ in
     // testEnv.vars
   );
 
+  # The tests of the packages that run goroutines and hold locks, with the race detector: chalkd
+  # and its daemon, chalkctl, the SDK and its engine, the console, the hook runner, the client,
+  # the OCI image store and the file locks.
+  go-race = self.lib.goRaceCheck {
+    name = "chalkos-go-race";
+    goPackage = goCheck { pname = "chalkos-go-race"; };
+    packages = [
+      "./pkg/atomicfile"
+      "./pkg/chalkctl"
+      "./pkg/chalkd/..."
+      "./pkg/client"
+      "./pkg/console/..."
+      "./pkg/hook/..."
+      "./pkg/ociimage"
+      "./pkg/sdk/..."
+    ];
+    inherit (testEnv) tools vars;
+    timeout = "60m";
+  };
+
   # The Go code, the e2e tests included, is gofmt-formatted and passes go vet and staticcheck,
   # with the checks staticcheck.conf selects; pkg/imagecheck also with the tag vmtest of its VM
   # test. Each program built from source paths of its own lists the directories of the packages it

@@ -58,6 +58,40 @@ reports a finding in `pkg/`, `cmd/` or `test/`. It compiles the end-to-end tests
 them, so it also catches their dead code. [Development setup](development.md#format-and-lint)
 shows how to run the same tools in the development shell.
 
+### Race detector
+
+The `go-race` check runs the tests of the packages that start goroutines and hold locks with
+Go's race detector: `pkg/chalkd/...`, `pkg/chalkctl`, `pkg/sdk/...`, `pkg/console/...`,
+`pkg/hook/...`, `pkg/client`, `pkg/ociimage` and `pkg/atomicfile`. It fails when a test reports
+a data race, and like `go-unit` when a test was skipped or none ran. The detector makes the tests
+several times slower and hungrier, so the check runs nightly and on a pull request with the label
+`e2e:race`, not on every pull request. Run it in the development shell, which has cgo and a C
+compiler, the two the detector needs:
+
+```sh
+go test -race ./pkg/chalkd/... ./pkg/sdk/...
+```
+
+A failing run prints `WARNING: DATA RACE` with the stacks of the two accesses and the goroutines
+that made them, and the test that saw it fails with `testing.go: race detected during execution
+of test`.
+
+The helper behind the check, `chalkos.lib.goRaceCheck`, takes a Go package of `buildGoModule` and
+the package patterns to test, so a flavor builds its own race check from its Go package:
+
+```nix
+go-race = chalkos.lib.goRaceCheck {
+  goPackage = chalkos-k8s;
+  packages = [ "./pkg/..." ];
+  # Programs the tests run.
+  tools = [ pkgs.iproute2 ];
+};
+```
+
+It turns cgo on, runs `go test -race -v` in the package's build with its Go toolchain and module
+download, and fails on a skipped test as `go-unit` does. `name`, `vars` and `timeout`, 30 minutes
+unless given, are optional.
+
 ### Compare output with a golden file
 
 A test whose output is long, such as a rendered status, compares
@@ -336,6 +370,7 @@ Every check builds with `nix build`, and a change runs the checks of the parts i
 | Part changed | Checks |
 | --- | --- |
 | Go code in `pkg/` or `cmd/` | `go-unit`, `go-lint`, and the end-to-end checks covering the behaviour |
+| Goroutines, locks or timers in the packages of [Race detector](#race-detector) | `go-race`, with the label `e2e:race` |
 | End-to-end tests in `test/e2e` | `go-lint`, and the end-to-end checks of the changed tests |
 | `api/chalkos/*/v1/*.proto` | `api-generated`, `docs-generated`, `go-unit`, `go-lint` |
 | The Kubernetes API types in `pkg/fleet/v1alpha1` | `deepcopy-generated`, `go-unit`, `go-lint` |

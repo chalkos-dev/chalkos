@@ -2,12 +2,15 @@
 # ready pull request and push to main, as one job; image checks build the images other checks
 # share, fetch the test registry's images or boot a NixOS test VM, and run there too, one job
 # each; end-to-end checks boot the test images or build images of their own, one job each,
-# nightly and on a ready pull request by its labels. e2eLabels maps each label that selects
+# nightly and on a ready pull request by its labels. So does go-race, whose Go tests under the
+# race detector take too long for every pull request. e2eLabels maps each label that selects
 # end-to-end checks to its checks: e2e:<name> to e2e-<name>, e2e:examples to the examples'
-# checks, e2e:release to the checks that build the release images, one job each, and
-# e2e:container to none: it runs the job container of ci.yml, outside the flake's checks. Every check
-# is in exactly one tier, and every name a tier lists is a check. lint names the fast checks that
-# a draft pull request runs in place of the tiers, in one job.
+# checks, e2e:release to the checks that build the release images, one job each, e2e:race to
+# go-race, and e2e:container to none: it runs the job container of ci.yml, outside the flake's
+# checks. Every check is in exactly one tier, and every name a tier lists is a check. lint names
+# the fast checks that a draft pull request runs in place of the tiers, in one job. noRetry names
+# the checks whose job fails on their first failed build instead of building once more, as a
+# failure there is a finding that a retry must not turn into a pass: go-race's data race.
 { lib, names }:
 let
   examples = [ "example-extensions" ];
@@ -20,6 +23,7 @@ let
     // {
       "e2e:examples" = examples;
       "e2e:release" = lib.filter (lib.hasPrefix "release-image-") names;
+      "e2e:race" = [ "go-race" ];
       "e2e:container" = [ ];
     };
   tiers = {
@@ -69,10 +73,11 @@ let
     "renovate"
     "workflows"
   ];
+  noRetry = [ "go-race" ];
   notFast = lib.subtractLists tiers.fast lint;
   listed = lib.concatLists (lib.attrValues tiers);
   unlisted = lib.subtractLists listed names;
-  unknown = lib.subtractLists names listed;
+  unknown = lib.subtractLists names (listed ++ noRetry);
   twice = lib.filter (name: lib.count (n: n == name) listed > 1) (lib.unique listed);
 in
 assert lib.assertMsg (
@@ -87,4 +92,4 @@ assert lib.assertMsg (
 assert lib.assertMsg (
   notFast == [ ]
 ) "nix/checks/tiers.nix lists these lint checks, which are no fast checks: ${toString notFast}";
-tiers // { inherit e2eLabels lint; }
+tiers // { inherit e2eLabels lint noRetry; }

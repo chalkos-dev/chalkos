@@ -30,6 +30,9 @@
 - name: e2e:release
   color: "d4c5f9"
   description: Run the checks that build the release images on this pull request
+- name: e2e:race
+  color: "d4c5f9"
+  description: Run the go-race check, the Go tests under the race detector, on this pull request
 - name: e2e:container
   color: "d4c5f9"
   description: Run the container test, a node of the container platform in Docker, on this pull request

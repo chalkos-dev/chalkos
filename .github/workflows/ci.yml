@@ -68,10 +68,11 @@ jobs:
               '[.e2eLabels | to_entries[] | select(.key as $label | $labels | any(. == $label)) | .value[]] | unique' \
               <<<"$tiers")
           fi
-          matrix=$(jq -c --argjson e2e "$e2e" '{include: (
+          matrix=$(jq -c --argjson e2e "$e2e" '.noRetry as $noRetry | {include: (
             [{name: "fast", checks: (.fast | join(" ")), timeout: 90}]
             + [.images[] | {name: ., checks: ., timeout: 120}]
             + [$e2e[] | {name: ., checks: ., timeout: 180}]
+            | map(.retry = ([.checks | splits(" ")] - $noRetry == [.checks | splits(" ")]))
           )}' <<<"$tiers")
           echo "matrix=$matrix" >>"$GITHUB_OUTPUT"
           jq . <<<"$matrix"
@@ -104,18 +105,24 @@ jobs:
       # from a module proxy or registry fails now and then. A retry that passes is no silent pass:
       # the run's summary and a warning name what failed first, and on main and in the nightly run
       # report comments it on the issue labelled flaky, as a test that fails and then passes is
-      # flaky.
+      # flaky. A job with a check in noRetry of the tiers, such as go-race, fails on its first
+      # failed build: a data race that a retry misses is still a race.
       - name: Build ${{ matrix.name }}
         id: build
         env:
           CHECKS: ${{ matrix.checks }}
           NAME: ${{ matrix.name }}
+          RETRY: ${{ matrix.retry }}
         run: |
           set -o pipefail
           read -ra checks <<<"$CHECKS"
           installables=("${checks[@]/#/.#checks.x86_64-linux.}")
           if nix build --print-build-logs --no-link --keep-going "${installables[@]}" 2>&1 | tee first.log; then
             exit 0
+          fi
+          if [ "$RETRY" != true ]; then
+            echo "::error title=Failed $NAME::the build of $NAME failed; $NAME is not retried"
+            exit 1
           fi
           echo "::warning title=Retried $NAME::the build of $NAME failed; building it once more"
           nix build --print-build-logs --no-link --keep-going "${installables[@]}"
