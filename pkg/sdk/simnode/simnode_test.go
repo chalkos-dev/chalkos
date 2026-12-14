@@ -2,12 +2,17 @@ package simnode
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"connectrpc.com/connect/v2"
@@ -430,6 +435,98 @@ func TestViewsAndCrash(t *testing.T) {
 		if !slices.Equal(got, want) {
 			t.Errorf("history %q, want %q", got, want)
 		}
+	})
+}
+
+// A request arrives at its node at one instant, under the lock a crash is recorded under. A
+// request still in transit when its executor crashes never arrives; one the node took before the
+// crash still runs there.
+func TestCrashAndRequestArrival(t *testing.T) {
+	history := func(c *Cluster) []string {
+		var got []string
+		for _, e := range c.History() {
+			got = append(got, e.Executor+": "+e.String())
+		}
+		return got
+	}
+	reboot := func(ctx context.Context, v *View) error {
+		return v.Call(ctx, "db-1", func(conn *client.Conn) error {
+			_, err := conn.Reboot(ctx, &nodev1.RebootRequest{})
+			return err
+		})
+	}
+	// An unnamed view's request in transit is dropped as a named one's is.
+	for _, name := range []string{"alice", ""} {
+		t.Run("in transit/"+cmp.Or(name, "unnamed"), func(t *testing.T) {
+			testwait.Bubble(t, func(t *testing.T) {
+				c := New("lab", nil, nil, &Node{Name: "db-1", Running: []byte{1}})
+				c.Latency = simrand.Range{Min: time.Second}
+				v := c.View(name)
+				ctx := client.WithFence(t.Context(), client.Fence{Cluster: "lab", Generation: 2})
+				done := make(chan error)
+				go func() { done <- reboot(ctx, v) }()
+				// The request reached db-1's connection and waits out its latency.
+				synctest.Wait()
+				v.Crash()
+				if err := <-done; connect.CodeOf(err) != connect.CodeUnavailable {
+					t.Errorf("the reboot in transit = %v, want it unavailable", err)
+				}
+				if got := history(c); len(got) != 1 || !strings.HasSuffix(got[0], "crash "+name) {
+					t.Errorf("history %q, want only the crash", got)
+				}
+			})
+		})
+	}
+	t.Run("stream in transit", func(t *testing.T) {
+		testwait.Bubble(t, func(t *testing.T) {
+			c := New("lab", nil, nil, &Node{Name: "db-1", Running: []byte{1}})
+			c.Latency = simrand.Range{Min: time.Second}
+			alice := c.View("alice")
+			ctx := client.WithFence(t.Context(), client.Fence{Cluster: "lab", Generation: 2})
+			done := make(chan error)
+			go func() {
+				done <- alice.Call(ctx, "db-1", func(conn *client.Conn) error {
+					stream, err := conn.Upgrade(ctx)
+					if err != nil {
+						return err
+					}
+					if err := stream.Send(&nodev1.UpgradeRequest{Message: &nodev1.UpgradeRequest_Header{Header: &nodev1.UpgradeHeader{}}}); err != nil && !errors.Is(err, io.EOF) {
+						return err
+					}
+					_, err = stream.CloseAndReceive()
+					return err
+				})
+			}()
+			// The upgrade's header waits on db-1's connection out its latency.
+			synctest.Wait()
+			alice.Crash()
+			if err := <-done; connect.CodeOf(err) != connect.CodeUnavailable {
+				t.Errorf("the upgrade in transit = %v, want it unavailable", err)
+			}
+			if got, want := history(c), []string{"alice: crash alice"}; !slices.Equal(got, want) {
+				t.Errorf("history %q, want %q", got, want)
+			}
+		})
+	})
+	t.Run("accepted", func(t *testing.T) {
+		testwait.Bubble(t, func(t *testing.T) {
+			c := New("lab", nil, nil, &Node{Name: "db-1", Running: []byte{1}})
+			c.Latency = simrand.Range{Min: time.Second}
+			alice := c.View("alice")
+			c.OnEvent = func(e Event) {
+				if e.Kind == KindRequest {
+					alice.CrashLocked()
+				}
+			}
+			ctx := client.WithFence(t.Context(), client.Fence{Cluster: "lab", Generation: 2})
+			if err := reboot(ctx, alice); err != nil {
+				t.Errorf("the reboot db-1 took before alice crashed: %v", err)
+			}
+			want := []string{"alice: request db-1 Reboot", "alice: crash alice", "alice: reboot db-1", ": boot db-1"}
+			if got := history(c); !slices.Equal(got, want) {
+				t.Errorf("history %q, want %q", got, want)
+			}
+		})
 	})
 }
 

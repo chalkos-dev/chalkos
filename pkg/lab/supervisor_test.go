@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -11,6 +12,8 @@ import (
 	"os/signal"
 	"path/filepath"
 	"regexp"
+	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -85,23 +88,73 @@ func (b *syncBuffer) String() string {
 // is called, and waits until it marked the lab ready.
 func supervise(t *testing.T, dir string, log io.Writer) (stop func() error) {
 	t.Helper()
+	return runUntilReady(t, func(ctx context.Context) error { return Supervise(ctx, dir, log) }, func() bool { return Ready(dir) })
+}
+
+// runUntilReady runs run until the test ends or the returned stop is called, and waits until
+// ready holds. It fails the test with run's error when run ends first.
+func runUntilReady(t testing.TB, run func(context.Context) error, ready func() bool) (stop func() error) {
+	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() { done <- Supervise(ctx, dir, log) }()
-	stop = sync.OnceValue(func() error {
+	// run's result is stored once and done closed, so the ready check and stop both see it.
+	var result error
+	done := make(chan struct{})
+	go func() {
+		result = run(ctx)
+		close(done)
+	}()
+	stop = func() error {
 		cancel()
-		return <-done
-	})
+		<-done
+		return result
+	}
 	t.Cleanup(func() { stop() })
 	testwait.Eventually(t, "the lab to get ready", func() bool {
 		select {
-		case err := <-done:
-			t.Fatalf("the supervisor ended before the lab was ready: %v", err)
+		case <-done:
+			t.Fatalf("the supervisor ended before the lab was ready: %v", result)
 		default:
 		}
-		return Ready(dir)
+		return ready()
 	})
 	return stop
+}
+
+// fatalTB records the first fatal failure and the cleanups of a helper under test.
+type fatalTB struct {
+	testing.TB
+	fatal    string
+	cleanups []func()
+}
+
+func (f *fatalTB) Helper() {}
+
+func (f *fatalTB) Cleanup(fn func()) { f.cleanups = append(f.cleanups, fn) }
+
+func (f *fatalTB) Fatalf(format string, args ...any) {
+	f.fatal = fmt.Sprintf(format, args...)
+	runtime.Goexit()
+}
+
+// TestRunUntilReadyReportsAStartupFailure fails with the supervisor's own error when it ends
+// before the lab is ready, and its cleanup returns instead of waiting for a second result.
+func TestRunUntilReadyReportsAStartupFailure(t *testing.T) {
+	testwait.Bubble(t, func(t *testing.T) {
+		tb := &fatalTB{TB: t}
+		helped := make(chan struct{})
+		go func() {
+			defer close(helped)
+			runUntilReady(tb, func(context.Context) error { return errors.New("no switch") }, func() bool { return false })
+		}()
+		<-helped
+		if !strings.Contains(tb.fatal, "no switch") {
+			t.Errorf("the failure = %q; want the supervisor's error", tb.fatal)
+		}
+		// A cleanup that waits forever leaves the bubble deadlocked, which fails the test.
+		for _, fn := range slices.Backward(tb.cleanups) {
+			fn()
+		}
+	})
 }
 
 // TestSupervisorRunsTheLab starts the lab's VMs with their TPMs and the switch, records its PID,
