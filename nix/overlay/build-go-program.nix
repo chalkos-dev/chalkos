@@ -63,7 +63,7 @@ in
     proxyVendor = true;
     # After a change of go.mod or go.sum, `nix run .#update-vendor-hash` sets it again: it builds
     # the module download with lib.fakeHash and writes back the hash the build reports.
-    vendorHash = "sha256-a77TO6/KqGW5JhfKBKsVJ/EV66y5GvHhqvDWoy63q6Q=";
+    vendorHash = "sha256-WHCYr8N8PIg+ib5Btx034rTy66OlTLhbZ2qhzVIko44=";
     # Every program shares one module download: the same name, source and inputs make one
     # derivation, which a build fetches once.
     overrideModAttrs = _: _: {
