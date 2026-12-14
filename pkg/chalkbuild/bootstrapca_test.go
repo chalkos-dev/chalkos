@@ -19,7 +19,7 @@ import (
 // dir/age.key, and returns the identity file's path.
 func newBootstrapCA(t *testing.T, dir string) string {
 	t.Helper()
-	id, err := age.GenerateX25519Identity()
+	id, err := age.GenerateHybridIdentity()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -151,7 +151,7 @@ func TestBootstrapCAClient(t *testing.T) {
 func TestBootstrapCAClientWrongIdentity(t *testing.T) {
 	dir := t.TempDir()
 	newBootstrapCA(t, dir)
-	other, err := age.GenerateX25519Identity()
+	other, err := age.GenerateHybridIdentity()
 	if err != nil {
 		t.Fatal(err)
 	}

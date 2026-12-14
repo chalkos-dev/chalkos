@@ -96,7 +96,7 @@ func TestValidateDecryptsNoSecretSource(t *testing.T) {
 // holds age is refused with what to name it instead.
 func TestSecretSourcesTellAgeByContent(t *testing.T) {
 	ta := newTestApp(t)
-	key, err := age.GenerateX25519Identity()
+	key, err := age.GenerateHybridIdentity()
 	if err != nil {
 		t.Fatal(err)
 	}

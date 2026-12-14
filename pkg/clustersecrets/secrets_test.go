@@ -208,7 +208,7 @@ func TestReadPlaintext(t *testing.T) {
 
 func TestReadAge(t *testing.T) {
 	s := generate(t)
-	id, err := age.GenerateX25519Identity()
+	id, err := age.GenerateHybridIdentity()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -242,7 +242,7 @@ func TestReadAge(t *testing.T) {
 		}
 	}
 
-	other, _ := age.GenerateX25519Identity()
+	other, _ := age.GenerateHybridIdentity()
 	if _, err := Read(encrypted, func() ([]age.Identity, error) { return []age.Identity{other}, nil }); err == nil {
 		t.Error("decrypted with an identity that is not a recipient")
 	}
@@ -309,7 +309,7 @@ func TestReadRejects(t *testing.T) {
 
 func TestReadArmoredLeadingWhitespace(t *testing.T) {
 	s := generate(t)
-	id, err := age.GenerateX25519Identity()
+	id, err := age.GenerateHybridIdentity()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -437,7 +437,7 @@ func TestSecretsValidateRejectsNodeIssuer(t *testing.T) {
 // TestEncodeAs checks that each format reads back as the secrets it was made from.
 func TestEncodeAs(t *testing.T) {
 	s := generate(t)
-	id, err := age.GenerateX25519Identity()
+	id, err := age.GenerateHybridIdentity()
 	if err != nil {
 		t.Fatal(err)
 	}

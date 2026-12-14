@@ -28,8 +28,8 @@ func only(ids ...age.Identity) func() ([]age.Identity, error) {
 // records, not the public half's, and --recipient replaces them.
 func TestSecretsEncryptedToTheRecipientsInside(t *testing.T) {
 	ta := newTestApp(t)
-	id, _ := age.GenerateX25519Identity()
-	other, _ := age.GenerateX25519Identity()
+	id, _ := age.GenerateHybridIdentity()
+	other, _ := age.GenerateHybridIdentity()
 	writeFile(t, filepath.Join(ta.dir, ".config", "sops", "age", "keys.txt"), id.String()+"\n"+other.String()+"\n")
 	dir := filepath.Join(ta.dir, "cluster")
 	os.Mkdir(dir, 0o755)
@@ -99,7 +99,7 @@ func TestSecretsEncryptedToTheRecipientsInside(t *testing.T) {
 // plaintext.
 func TestSecretsKeepTheirFormat(t *testing.T) {
 	ta := newTestApp(t)
-	id, _ := age.GenerateX25519Identity()
+	id, _ := age.GenerateHybridIdentity()
 	writeFile(t, filepath.Join(ta.dir, ".config", "sops", "age", "keys.txt"), id.String()+"\n")
 	secrets := ta.secrets
 	secrets.Recipients = []string{id.Recipient().String()}
@@ -129,7 +129,7 @@ func TestSecretsKeepTheirFormat(t *testing.T) {
 // is not changed, whatever the public half records, and that standard input needs --out.
 func TestChangedSecretsNeedTheirRecipients(t *testing.T) {
 	ta := newTestApp(t)
-	id, _ := age.GenerateX25519Identity()
+	id, _ := age.GenerateHybridIdentity()
 	writeFile(t, filepath.Join(ta.dir, ".config", "sops", "age", "keys.txt"), id.String()+"\n")
 	encrypted, _ := ta.secrets.Encrypt(id.Recipient())
 	path := filepath.Join(ta.dir, "enc", "secrets.age")
@@ -151,7 +151,7 @@ func TestChangedSecretsNeedTheirRecipients(t *testing.T) {
 // file, and never writes a .age file in plaintext.
 func TestPlaintextSecretsEncryptedOnlyOnRequest(t *testing.T) {
 	ta := newTestApp(t)
-	id, _ := age.GenerateX25519Identity()
+	id, _ := age.GenerateHybridIdentity()
 	path := filepath.Join(ta.dir, "secrets.json")
 	recipient := []string{id.Recipient().String()}
 	if _, err := ta.openUnlocked(context.Background(), flavor.SecretsFlags{Path: path}, changeFlags{recipients: recipient}); err == nil || !strings.Contains(err.Error(), ".age") {
@@ -242,7 +242,7 @@ func (ta *testApp) openUnlocked(ctx context.Context, s flavor.SecretsFlags, c ch
 // public half to --public-out.
 func TestGenSecretsToStandardOutput(t *testing.T) {
 	ta := newTestApp(t)
-	id, _ := age.GenerateX25519Identity()
+	id, _ := age.GenerateHybridIdentity()
 	if got := ta.execute(context.Background(), "gen", "secrets", "--cluster", "lab", "--recipient", id.Recipient().String(), "--out", "-"); got != 2 || ta.stdout.Len() != 0 || !strings.Contains(ta.stderr.String(), "--public-out") {
 		t.Errorf("gen secrets --out - without --public-out exits with %d, stdout %q, stderr %q", got, ta.stdout, ta.stderr)
 	}
@@ -349,7 +349,7 @@ func TestGenSecretsPlaintext(t *testing.T) {
 
 func TestGenSecretsAgeAndRecoveryKey(t *testing.T) {
 	ta := newTestApp(t)
-	id, _ := age.GenerateX25519Identity()
+	id, _ := age.GenerateHybridIdentity()
 	writeFile(t, filepath.Join(ta.dir, ".config", "sops", "age", "keys.txt"), id.String()+"\n")
 	out := filepath.Join(ta.dir, "cluster")
 	os.Mkdir(out, 0o755)
@@ -407,7 +407,7 @@ func TestReadInterruptible(t *testing.T) {
 
 func TestDefaultIdentitiesSkipUnreadable(t *testing.T) {
 	ta := newTestApp(t)
-	id, _ := age.GenerateX25519Identity()
+	id, _ := age.GenerateHybridIdentity()
 	writeFile(t, filepath.Join(ta.dir, ".config", "sops", "age", "keys.txt"), id.String()+"\n")
 	// An encrypted old-format SSH key without its .pub cannot be used.
 	broken := filepath.Join(ta.dir, ".ssh", "id_rsa")

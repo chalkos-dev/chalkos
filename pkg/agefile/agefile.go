@@ -20,10 +20,13 @@ import (
 
 // ParseRecipient parses an age recipient as the age CLI does: native X25519 and post-quantum
 // keys, tag recipients, SSH public keys, and recipients of age plugins, which run the plugin
-// binary from PATH and talk to the user through ui.
+// binary from PATH and talk to the user through ui. X25519 keys, SSH keys and P-256 tag
+// recipients (age1tag1) are legacy: they are not post-quantum, but existing secrets are
+// encrypted to them.
 func ParseRecipient(s string, ui *plugin.ClientUI) (age.Recipient, error) {
 	switch {
 	case strings.HasPrefix(s, "age1tag1") || strings.HasPrefix(s, "age1tagpq1"):
+		//lint:ignore SA1019 it also parses legacy P-256 tag recipients, which stay supported as in the age CLI; see #580
 		return tag.ParseRecipient(s)
 	case strings.HasPrefix(s, "age1pq1"):
 		return age.ParseHybridRecipient(s)
@@ -34,8 +37,10 @@ func ParseRecipient(s string, ui *plugin.ClientUI) (age.Recipient, error) {
 		}
 		return plugin.NewRecipient(s, ui)
 	case strings.HasPrefix(s, "age1"):
+		//lint:ignore SA1019 legacy X25519 recipients stay supported, as in the age CLI; see #580
 		return age.ParseX25519Recipient(s)
 	case strings.HasPrefix(s, "ssh-"):
+		//lint:ignore SA1019 legacy SSH recipients stay supported, as in the age CLI; see #580
 		return agessh.ParseRecipient(s)
 	case strings.HasPrefix(strings.ToUpper(s), "AGE-SECRET-KEY-"):
 		// Do not echo s: it is a secret key, not the recipient the caller meant to give.
