@@ -1,7 +1,9 @@
 package agefile
 
 import (
+	"crypto/ecdh"
 	"crypto/ed25519"
+	"crypto/mlkem"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/x509"
@@ -9,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"filippo.io/age"
 	"filippo.io/age/plugin"
 	"golang.org/x/crypto/ssh"
 )
@@ -84,4 +87,95 @@ func TestParseIdentitiesSSHNilPublicKeyCallback(t *testing.T) {
 	if _, err := ParseIdentities(pem.EncodeToMemory(block), nil, passphrase, nil); err == nil {
 		t.Error("accepted an SSH key with no embedded public key and no public key callback")
 	}
+}
+
+func TestParseRecipientRefusesLegacy(t *testing.T) {
+	//lint:ignore SA1019 the test needs a legacy X25519 recipient
+	x25519, err := age.GenerateX25519Identity()
+	if err != nil {
+		t.Fatal(err)
+	}
+	pub, _, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sshPub, err := ssh.NewPublicKey(pub)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p256, err := ecdh.P256().GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ name, recipient, kind string }{
+		{"X25519", x25519.Recipient().String(), "X25519"},
+		{"SSH", strings.TrimSpace(string(ssh.MarshalAuthorizedKey(sshPub))), "SSH"},
+		{"P-256 tag", plugin.EncodeRecipient("tag", compressP256(p256.PublicKey().Bytes())), "P-256"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := ParseRecipient(tc.recipient, ui())
+			if err == nil {
+				t.Fatal("accepted a recipient that is not post-quantum")
+			}
+			for _, want := range []string{tc.kind, "not post-quantum", MigrationDoc} {
+				if !strings.Contains(err.Error(), want) {
+					t.Errorf("err = %v, want it to name %q", err, want)
+				}
+			}
+		})
+	}
+}
+
+func TestParseRecipientPostQuantum(t *testing.T) {
+	id, err := age.GenerateHybridIdentity()
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := ParseRecipient(id.Recipient().String(), ui())
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := Encrypt([]byte("secret"), r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plain, err := Decrypt(data, func() ([]age.Identity, error) { return []age.Identity{id}, nil })
+	if err != nil || string(plain) != "secret" {
+		t.Fatalf("Decrypt = %q, %v, want secret", plain, err)
+	}
+
+	// A hybrid tag recipient's identity lives in a hardware key's plugin, so the file is only
+	// encrypted.
+	dk, err := mlkem.GenerateKey768()
+	if err != nil {
+		t.Fatal(err)
+	}
+	p256, err := ecdh.P256().GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tagpq := plugin.EncodeRecipient("tagpq", append(dk.EncapsulationKey().Bytes(), p256.PublicKey().Bytes()...))
+	r, err = ParseRecipient(tagpq, ui())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Encrypt([]byte("secret"), r); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestParseRecipientAcceptsPlugin(t *testing.T) {
+	if _, err := ParseRecipient(plugin.EncodeRecipient("yubikey", []byte{1, 2, 3, 4}), ui()); err != nil {
+		t.Error(err)
+	}
+}
+
+func ui() *plugin.ClientUI {
+	return plugin.NewTerminalUI(func(string, ...any) {}, func(string, ...any) {})
+}
+
+// compressP256 compresses an uncompressed P-256 point, as tag recipients carry it.
+func compressP256(point []byte) []byte {
+	x, y := point[1:33], point[33:]
+	return append([]byte{2 | y[31]&1}, x...)
 }

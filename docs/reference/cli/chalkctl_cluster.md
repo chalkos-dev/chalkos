@@ -21,7 +21,7 @@ cluster import needs the secrets file; cluster export needs no secrets file or c
 
 ```sh
 chalkctl cluster import -c edge --to kubernetes://admin@lab/chalkos
-chalkctl cluster export -c edge --from kubernetes://admin@lab/chalkos --out edge-files --recipient age1...
+chalkctl cluster export -c edge --from kubernetes://admin@lab/chalkos --out edge-files --recipient age1pq1...
 ```
 
 ## See also

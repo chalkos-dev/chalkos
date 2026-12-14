@@ -97,7 +97,7 @@ described in [Revocation](revocation.md).
 A node can be reinstalled and an image built again, but some files exist only where you keep them.
 Back up these files to a place apart from the workstation:
 
-- The secrets file and the age or SSH identities of its recipients, the offline backup key
+- The secrets file and the age identities of its recipients, the offline backup key
   included. Without an identity the file cannot be decrypted. A rotation changes the secrets
   file, so back it up again after each one.
 - The directory of the Secure Boot keys, PK, KEK and db, which

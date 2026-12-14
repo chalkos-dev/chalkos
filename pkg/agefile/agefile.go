@@ -18,18 +18,21 @@ import (
 	"golang.org/x/crypto/ssh"
 )
 
-// ParseRecipient parses an age recipient as the age CLI does: native X25519 and post-quantum
-// keys, tag recipients, SSH public keys, and recipients of age plugins, which run the plugin
-// binary from PATH and talk to the user through ui. X25519 keys, SSH keys and P-256 tag
-// recipients (age1tag1) are legacy: they are not post-quantum, but existing secrets are
-// encrypted to them.
+// MigrationDoc is the page that shows how to move secrets to post-quantum keys.
+const MigrationDoc = "https://chalkos.dev/operate/secrets/#move-to-post-quantum-keys"
+
+// ParseRecipient parses a post-quantum age recipient: a native hybrid key (age1pq1), a hybrid
+// tag recipient (age1tagpq1), or a recipient of an age plugin, which runs the plugin binary from
+// PATH and talks to the user through ui. It refuses the recipients that are not post-quantum,
+// X25519 keys, SSH keys and P-256 tag recipients (age1tag1), naming their type.
 func ParseRecipient(s string, ui *plugin.ClientUI) (age.Recipient, error) {
 	switch {
-	case strings.HasPrefix(s, "age1tag1") || strings.HasPrefix(s, "age1tagpq1"):
-		//lint:ignore SA1019 it also parses legacy P-256 tag recipients, which stay supported as in the age CLI; see #580
-		return tag.ParseRecipient(s)
 	case strings.HasPrefix(s, "age1pq1"):
 		return age.ParseHybridRecipient(s)
+	case strings.HasPrefix(s, "age1tagpq1"):
+		return tag.ParseHybridRecipient(s)
+	case strings.HasPrefix(s, "age1tag1"):
+		return nil, legacyRecipient("a P-256 tag recipient (age1tag1…)")
 	// Plugin recipients are age1<plugin name>1<data>.
 	case strings.HasPrefix(s, "age1") && strings.Count(s, "1") > 1:
 		if ui == nil {
@@ -37,17 +40,19 @@ func ParseRecipient(s string, ui *plugin.ClientUI) (age.Recipient, error) {
 		}
 		return plugin.NewRecipient(s, ui)
 	case strings.HasPrefix(s, "age1"):
-		//lint:ignore SA1019 legacy X25519 recipients stay supported, as in the age CLI; see #580
-		return age.ParseX25519Recipient(s)
+		return nil, legacyRecipient("an X25519 recipient (age1…)")
 	case strings.HasPrefix(s, "ssh-"):
-		//lint:ignore SA1019 legacy SSH recipients stay supported, as in the age CLI; see #580
-		return agessh.ParseRecipient(s)
+		return nil, legacyRecipient("an SSH recipient")
 	case strings.HasPrefix(strings.ToUpper(s), "AGE-SECRET-KEY-"):
 		// Do not echo s: it is a secret key, not the recipient the caller meant to give.
 		return nil, errors.New("a secret key was given where a recipient is expected")
 	}
 	// Do not echo s: an unrecognised recipient-shaped string may itself be a secret.
-	return nil, errors.New("the recipient type is not recognised: want an age public key, an SSH public key, or an age plugin recipient")
+	return nil, errors.New("the recipient type is not recognised: want a post-quantum age public key (age1pq1…) or an age plugin recipient")
+}
+
+func legacyRecipient(kind string) error {
+	return fmt.Errorf("%s is not post-quantum, and chalkos encrypts to post-quantum recipients only: generate an age1pq1… key with age-keygen and move the secrets to it, as %s shows", kind, MigrationDoc)
 }
 
 // ErrNoIdentities is returned for an identity file that holds no identity.
@@ -82,6 +87,7 @@ func ParseIdentities(data []byte, ui *plugin.ClientUI, passphrase SSHPassphrase,
 		case strings.HasPrefix(line, "AGE-SECRET-KEY-PQ-1"):
 			id, err = age.ParseHybridIdentity(line)
 		case strings.HasPrefix(line, "AGE-SECRET-KEY-1"):
+			// A legacy X25519 identity, decrypting for one more release: remove it in the next.
 			id, err = age.ParseX25519Identity(line)
 		default:
 			// The line is not echoed: it may be a secret in the wrong file.
@@ -101,6 +107,8 @@ func ParseIdentities(data []byte, ui *plugin.ClientUI, passphrase SSHPassphrase,
 	return ids, nil
 }
 
+// parseSSHIdentity parses a legacy SSH identity, which decrypts for one more release: remove it in
+// the next.
 func parseSSHIdentity(pemBytes []byte, passphrase SSHPassphrase, publicKey func() ([]byte, error)) ([]age.Identity, error) {
 	id, err := agessh.ParseIdentity(pemBytes)
 	if missing, ok := errors.AsType[*ssh.PassphraseMissingError](err); ok {

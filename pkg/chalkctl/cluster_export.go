@@ -63,7 +63,7 @@ func (a *app) clusterExportCommand() *cobra.Command {
 	fs.StringVarP(&f.cluster, "cluster", "c", "", "the Cluster to export (default the context's cluster)")
 	fs.StringVar(&f.from, "from", "", "the namespace the controller runs the cluster in: kubernetes://<context>/<namespace>, or kubernetes:///<namespace> for the kubeconfig's current context")
 	fs.StringVar(&f.out, "out", "", "new or empty directory to write the cluster files to")
-	fs.StringArrayVar(&f.recipients, "recipient", nil, "age recipient to encrypt the secrets file and the values file to: an age public key, an SSH public key, or an age plugin recipient; may be repeated")
+	fs.StringArrayVar(&f.recipients, "recipient", nil, "age recipient to encrypt the secrets file and the values file to: a post-quantum age public key (age1pq1…) or an age plugin recipient; may be repeated")
 	fs.BoolVar(&f.plaintext, "plaintext", false, "write the secrets file and the values file unencrypted, for files protected by other means")
 	fs.DurationVar(&f.timeout, "timeout", 5*time.Minute, "how long to wait for the cluster's run to end and for the controller to release it")
 	_ = cmd.MarkFlagRequired("from")

@@ -74,7 +74,7 @@ func (a *app) secretsPruneCommand() *cobra.Command {
 // secretsSync generates every material the images of the cluster declare that its secrets file
 // lacks, marks orphaned
 // those no image of the cluster declares any more and names those whose generation parameters
-// changed. It writes the file only when something changed.
+// changed. It writes the file only when something changed, the recipients too.
 func (a *app) secretsSync(ctx context.Context, f secretsChangeFlags) error {
 	fc, err := a.syncCluster(ctx, f.cluster)
 	if err != nil {
@@ -150,14 +150,15 @@ func (a *app) syncCluster(ctx context.Context, f flavor.ClusterFlags) (*fleet.Cl
 }
 
 // writeChanges prints the changes and the notes and writes the secrets file when a change changed
-// it, saying the store version it moved to; else it says that nothing changed.
+// it or --recipient named new recipients, saying the store version it moved to; else it says that
+// nothing changed.
 func (a *app) writeChanges(file *secretsFile, s clustersecrets.Secrets, changes []clustersecrets.Change, notes []string) error {
 	printChanges(a.stdout, s.Cluster, changes)
 	for _, n := range notes {
 		fmt.Fprintln(a.stdout, n)
 	}
 	name := filepath.Base(file.out)
-	if !clustersecrets.AnyChanged(changes) {
+	if !clustersecrets.AnyChanged(changes) && !file.recipientsChanged() {
 		fmt.Fprintf(a.stdout, "%s: nothing to change\n", name)
 		return nil
 	}

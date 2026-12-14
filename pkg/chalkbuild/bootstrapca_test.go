@@ -79,7 +79,11 @@ func TestBootstrapCANew(t *testing.T) {
 		t.Errorf("bootstrap-ca.key.age: %v, %v", info, err)
 	}
 	// The CA is made once: a second run refuses to replace it.
-	if status, _, stderr := run("bootstrap-ca", "new", "--name", "again", "--out", filepath.Join(dir, "bootstrap"), "--recipient", "age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p"); status != 1 || !strings.Contains(stderr, "exists") {
+	ids, err = agefile.ParseIdentities(mustRead(t, idFile), nil, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if status, _, stderr := run("bootstrap-ca", "new", "--name", "again", "--out", filepath.Join(dir, "bootstrap"), "--recipient", ids[0].(*age.HybridIdentity).Recipient().String()); status != 1 || !strings.Contains(stderr, "exists") {
 		t.Errorf("a second bootstrap-ca new = %d, %q", status, stderr)
 	}
 }
@@ -88,6 +92,59 @@ func TestBootstrapCANew(t *testing.T) {
 func TestBootstrapCANewNeedsRecipient(t *testing.T) {
 	if status, _, stderr := run("bootstrap-ca", "new", "--name", "acme", "--out", t.TempDir()); status != 2 || !strings.Contains(stderr, "--recipient") {
 		t.Errorf("bootstrap-ca new without --recipient = %d, %q", status, stderr)
+	}
+}
+
+// TestBootstrapCANewRefusesLegacyRecipients refuses to encrypt the key to recipients that are not
+// post-quantum.
+func TestBootstrapCANewRefusesLegacyRecipients(t *testing.T) {
+	for kind, recipient := range map[string]string{
+		"X25519": "age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p",
+		"SSH":    "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKMcR1DCFPGSdWXphQ3We8UmkMp2KdufUzVxxC6Hvo9k",
+	} {
+		out := t.TempDir()
+		status, _, stderr := run("bootstrap-ca", "new", "--name", "acme", "--out", out, "--recipient", recipient)
+		if status == 0 || !strings.Contains(stderr, kind) || !strings.Contains(stderr, "not post-quantum") {
+			t.Errorf("bootstrap-ca new to an %s recipient = %d, %q", kind, status, stderr)
+		}
+		if entries, _ := os.ReadDir(out); len(entries) != 0 {
+			t.Errorf("bootstrap-ca new to an %s recipient wrote %v", kind, entries)
+		}
+	}
+}
+
+// TestBootstrapCAClientWarnsOfLegacyIdentities decrypts a key encrypted to a legacy X25519
+// identity, and warns that it is not post-quantum.
+func TestBootstrapCAClientWarnsOfLegacyIdentities(t *testing.T) {
+	dir := t.TempDir()
+	idFile := newBootstrapCA(t, dir)
+	caKey := filepath.Join(dir, "bootstrap", "bootstrap-ca.key.age")
+	ids, err := agefile.ParseIdentities(mustRead(t, idFile), nil, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, err := agefile.Decrypt(mustRead(t, caKey), func() ([]age.Identity, error) { return ids, nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	//lint:ignore SA1019 the test needs a key encrypted to a legacy X25519 identity
+	legacy, err := age.GenerateX25519Identity()
+	if err != nil {
+		t.Fatal(err)
+	}
+	encrypted, err := agefile.Encrypt(key, legacy.Recipient())
+	if err != nil {
+		t.Fatal(err)
+	}
+	legacyFile := filepath.Join(dir, "legacy.key")
+	for path, data := range map[string][]byte{caKey: encrypted, legacyFile: []byte(legacy.String() + "\n")} {
+		if err := os.WriteFile(path, data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	status, _, stderr := run("bootstrap-ca", "client", "--ca", filepath.Join(dir, "bootstrap", "bootstrap-ca.pem"), "--ca-key", caKey, "--identity", legacyFile, "--name", "x", "--out", filepath.Join(dir, "x.pem"))
+	if status != 0 || !strings.Contains(stderr, "chalkbuild: warning: "+legacyFile+": decrypted with an X25519 identity") {
+		t.Errorf("bootstrap-ca client with a legacy identity = %d, %q", status, stderr)
 	}
 }
 

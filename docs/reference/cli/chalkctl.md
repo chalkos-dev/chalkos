@@ -39,7 +39,7 @@ argument after it is read as a positional argument.
 
 ```sh
 # Generate the cluster's secrets and install a node.
-chalkctl gen secrets --cluster lab --recipient age1...
+chalkctl gen secrets --cluster lab --recipient age1pq1...
 chalkctl install node1 --secrets lab.age \
   --fingerprint 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08
 

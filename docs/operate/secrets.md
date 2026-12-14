@@ -27,7 +27,7 @@ image carries no flavor. This is `db.age`, decrypted:
   "cluster": "db",
   "flavor": "acmedb",
   "storeVersion": 7,
-  "recipients": ["age1nmrqj76cqyf4ft8xtczufd3mtdk0xf2j7tevgwnzjp3zq9tffu3slx5eux"],
+  "recipients": ["age1pq18kwg4f2pqdj8sky5xx6…", "age1pq1se6y29pf8ufeq7sevdd…"],
   "ca": {"type": "x509-ca", "current": {"certificate": "-----BEGIN CERTIFICATE-----…", "key": "…"}},
   "nodeIssuer": {"type": "x509-ca", "current": {"certificate": "…", "key": "…"}},
   "recoverySecret": "…",
@@ -102,10 +102,10 @@ offline. `-c` or `--cluster` names the cluster, else the [context](contexts.md) 
 generates the materials the images of the cluster's pools declare, for each image already built:
 
 ```console
-$ chalkctl gen secrets --cluster db --recipient "$(cat ~/.ssh/id_ed25519.pub)" \
-    --recipient age1nmrqj76cqyf4ft8xtczufd3mtdk0xf2j7tevgwnzjp3zq9tffu3slx5eux
+$ chalkctl gen secrets --cluster db --recipient "$(age-keygen -y ~/.config/sops/age/keys.txt)" \
+    --recipient age1pq1se6y29pf8ufeq7sevdd…
 db: the image acmedb-metal is not built yet; run chalkctl secrets sync --cluster db once it is
-encrypted db.age to ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKMcR1DCFPGSdWXphQ3We8UmkMp2KdufUzVxxC6Hvo9k alice@workstation, age1nmrqj76cqyf4ft8xtczufd3mtdk0xf2j7tevgwnzjp3zq9tffu3slx5eux
+encrypted db.age to age1pq18kwg4f2pqdj8sky5xx6…, age1pq1se6y29pf8ufeq7sevdd…
 wrote db.age: cluster db, cluster CA chalkos cluster CA db 2026-12 (sha256:77ef09a1…)
 wrote db.pub.json
 ```
@@ -126,9 +126,23 @@ describes. `chalkctl` reads an
 image's declarations from its build. So a new cluster starts in three steps:
 `chalkctl gen secrets`, build the images, then `chalkctl secrets sync`.
 
-A recipient is an age public key, an SSH public key or an age plugin recipient. A hardware key
-works through a plugin such as age-plugin-yubikey, whose binary must be on the `PATH` of whoever
-runs chalkctl.
+A recipient is a post-quantum age public key or an age plugin recipient. A post-quantum public
+key starts with `age1pq1`, or `age1tagpq1` for a hardware key's tag recipient, and is about 2,000
+characters long, so the examples shorten it with `…`. `age-keygen -y` prints the public key of an
+identity file, which spares copying it by hand. A hardware key works through a plugin such as
+age-plugin-yubikey, whose binary must be on the `PATH` of whoever runs chalkctl. age refuses to
+mix post-quantum and classic recipients in one file, so a plugin recipient joins post-quantum keys
+only when its plugin is post-quantum too.
+
+chalkctl and chalkbuild refuse recipients that are not post-quantum: X25519 keys (`age1…`), SSH
+keys and P-256 tag recipients (`age1tag1…`). A quantum computer could one day decrypt a file
+encrypted to them, as [age's post-quantum warning](https://age-encryption.org/pq-warning)
+explains. The error names the recipient type:
+
+```console
+$ chalkctl gen secrets --cluster db --recipient "$(cat ~/.ssh/id_ed25519.pub)"
+chalkctl: an SSH recipient is not post-quantum, and chalkos encrypts to post-quantum recipients only: generate an age1pq1… key with age-keygen and move the secrets to it, as https://chalkos.dev/operate/secrets/#move-to-post-quantum-keys shows
+```
 
 The command writes two files:
 
@@ -144,7 +158,7 @@ The command writes two files:
 installed node:
 
 ```console
-$ chalkctl gen secrets --cluster db --recipient age1nmrqj76cqyf4ft8xtczufd3mtdk0xf2j7tevgwnzjp3zq9tffu3slx5eux
+$ chalkctl gen secrets --cluster db --recipient age1pq18kwg4f2pqdj8sky5xx6…
 chalkctl: db.age exists; the secrets are generated once per cluster
 ```
 
@@ -170,13 +184,24 @@ For an encrypted SSH key in `SOPS_AGE_SSH_PRIVATE_KEY_FILE`, `~/.ssh/id_ed25519`
 `SOPS_AGE_SSH_PRIVATE_KEY_CMD` must print an unencrypted key, because chalkctl cannot ask for a
 passphrase there. Unlike SOPS, chalkctl does not set `SOPS_AGE_RECIPIENT` for the commands.
 
-`age-keygen` writes a new key to the default `keys.txt` path:
+X25519 identities (`AGE-SECRET-KEY-1…`) and SSH keys still decrypt, so that files encrypted to them
+can move to post-quantum keys, and chalkctl warns each time one decrypts a file. They stop
+decrypting in the next chalkos release. [Move to post-quantum keys](#move-to-post-quantum-keys)
+shows the steps.
+
+`age-keygen` writes a new post-quantum key, `AGE-SECRET-KEY-PQ-1…`, to the default `keys.txt`
+path, and `age-keygen -y` prints its public key again:
 
 ```console
 $ mkdir -p ~/.config/sops/age
 $ age-keygen -o ~/.config/sops/age/keys.txt
-Public key: age1nmrqj76cqyf4ft8xtczufd3mtdk0xf2j7tevgwnzjp3zq9tffu3slx5eux
+Public key: age1pq18kwg4f2pqdj8sky5xx6…
+$ age-keygen -y ~/.config/sops/age/keys.txt
+age1pq18kwg4f2pqdj8sky5xx6…
 ```
+
+age-keygen generates post-quantum keys by default from age v1.4. With an earlier age, run
+`age-keygen -pq`.
 
 Use `--plaintext` in place of `--recipient` to generate `<cluster>.json` for a location protected
 by other means. Keep it out of version control. Committing `<cluster>.age` puts its encrypted
@@ -273,6 +298,78 @@ generated JSON bundle directly to SOPS. Run this from the cluster repository wit
 Keep `db.pub.json` alongside the cluster configuration for the image build. The private
 bundle goes into `db.enc.json`, and the plaintext travels through the pipe.
 See the [SOPS documentation](https://github.com/getsops/sops).
+
+Use SOPS 3.12.0 or later with post-quantum age keys. Earlier releases read neither `age1pq1…`
+recipients nor `AGE-SECRET-KEY-PQ-1…` identities, so they cannot decrypt a file encrypted to a
+post-quantum key. SOPS does not read `age1tagpq1…` tag recipients.
+
+## Move to post-quantum keys
+
+chalkos encrypts to post-quantum recipients only. A secrets file, an `age://` source or a
+Bootstrap CA key encrypted to an X25519 or SSH key still decrypts in this release, with a warning
+each time, and stops decrypting in the next. Move every such file to post-quantum keys before
+then:
+
+1. Each recipient generates a post-quantum key next to the legacy one, which still decrypts the
+   files until they move:
+
+    ```console
+    $ age-keygen -o ~/.config/sops/age/keys-pq.txt
+    Public key: age1pq18kwg4f2pqdj8sky5xx6…
+    ```
+
+2. Encrypt the secrets file to the new keys with `chalkctl secrets sync --recipient`. The
+   recipients `--recipient` names replace those the file records, and the sync writes the file
+   even when no material changed. Name every recipient that keeps access, the offline backup key
+   too:
+
+    ```console
+    $ chalkctl secrets sync -c db --recipient "$(age-keygen -y ~/.config/sops/age/keys-pq.txt)" \
+        --recipient age1pq1se6y29pf8ufeq7sevdd…
+    chalkctl: warning: /home/alice/.config/sops/age/keys.txt: decrypted with an X25519 identity, which is not post-quantum and stops decrypting in the next chalkos release; move the secrets to a post-quantum key, as https://chalkos.dev/operate/secrets/#move-to-post-quantum-keys shows
+    encrypted db.age to age1pq18kwg4f2pqdj8sky5xx6…, age1pq1se6y29pf8ufeq7sevdd…
+    db.age: store version 321 → 322
+    ```
+
+    Until the file moves, every command that writes it refuses the legacy recipients it records,
+    so a rotation or revocation stops before it changes a node:
+
+    ```console
+    $ chalkctl rotate db/ca
+    chalkctl: the recipients db.age records: an X25519 recipient (age1…) is not post-quantum, and chalkos encrypts to post-quantum recipients only: generate an age1pq1… key with age-keygen and move the secrets to it, as https://chalkos.dev/operate/secrets/#move-to-post-quantum-keys shows; chalkctl secrets sync --recipient replaces them
+    ```
+
+3. Encrypt the `age://` sources and the Bootstrap CA's key again with age 1.3 or later, which
+   encrypts to post-quantum recipients:
+
+    ```sh
+    age -d -i ~/.config/sops/age/keys.txt values.age |
+      age -r "$(age-keygen -y ~/.config/sops/age/keys-pq.txt)" -r age1pq1se6y29pf8ufeq7sevdd… \
+        -o values.age.new && mv values.age.new values.age
+    ```
+
+    A secrets file in SOPS moves with SOPS 3.12.0 or later. `sops rotate` generates a new data
+    key, so the legacy key cannot open the new values. Replace the legacy recipient in
+    `.sops.yaml` too, so that new files use the new key:
+
+    ```sh
+    sops rotate -i --add-age "$(age-keygen -y ~/.config/sops/age/keys-pq.txt)" \
+      --rm-age age1nmrqj76cqyf4ft8xtczufd3mtdk0xf2j7tevgwnzjp3zq9tffu3slx5eux db.enc.json
+    ```
+
+4. Drop the legacy identity once every file decrypts with the new key:
+
+    ```sh
+    mv ~/.config/sops/age/keys-pq.txt ~/.config/sops/age/keys.txt
+    ```
+
+    A legacy SSH key in `~/.ssh` stays in place for SSH; chalkctl warns only when one decrypts a
+    file.
+
+Earlier copies stay encrypted to the legacy keys: `db.age.prev`, which the sync kept, and the
+versions in version control. Delete `db.age.prev` once the moved file works. The copies in
+version control hold the cluster CA and node issuer keys in use until a rotation of both, as
+[Rotations](rotations.md) shows, replaces them.
 
 ## Read the secrets file
 

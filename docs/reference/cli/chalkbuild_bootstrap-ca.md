@@ -15,7 +15,7 @@ node asks for, from the Cluster's spec.bootstrapClients or --bootstrap-client.
 ## Examples
 
 ```sh
-chalkbuild bootstrap-ca new --name "acme bootstrap 2027" --out bootstrap --recipient age1qyqs...
+chalkbuild bootstrap-ca new --name "acme bootstrap 2027" --out bootstrap --recipient age1pq14kgtl9cuzczsjzk5s72...
 chalkbuild bootstrap-ca client --ca bootstrap/bootstrap-ca.pem --ca-key bootstrap/bootstrap-ca.key.age \
   --name prod-installer --out prod-installer.pem
 ```

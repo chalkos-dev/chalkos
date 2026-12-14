@@ -136,8 +136,9 @@ The secrets file holds every CA key of the cluster. A command that reads it issu
 certificate from the cluster CA, valid for one hour and never written to disk, so using the secrets file
 leaves no admin certificate behind. Each cluster has a secrets file of its own, such as `site.age`,
 encrypted with age to the recipients given to
-[`chalkctl gen secrets`](../../reference/cli/chalkctl_gen_secrets.md): age keys, SSH keys or age
-plugin recipients such as hardware tokens. With `--plaintext` it is `site.json`, for a file protected by other means.
+[`chalkctl gen secrets`](../../reference/cli/chalkctl_gen_secrets.md): post-quantum age keys or
+age plugin recipients such as hardware tokens. chalkctl refuses X25519 and SSH keys, which are not
+post-quantum. With `--plaintext` it is `site.json`, for a file protected by other means.
 chalkctl reads it from the path that `--secrets`, the [context](../../operate/contexts.md) or the
 Cluster's `spec.secrets.file.path` names. `--secrets -` reads it from standard input,
 encrypted or not, for example from a password manager, so a plaintext copy never touches the disk.
@@ -145,7 +146,7 @@ encrypted or not, for example from a password manager, so a plaintext copy never
 such a manager, and its public half to `site.pub.json`:
 
 ```sh
-chalkctl gen secrets --cluster=site --recipient=<age-public-key>
+chalkctl gen secrets --cluster=site --recipient=<post-quantum-age-public-key>
 ```
 
 A client file holds one certificate of one role, its key and the cluster CA certificates. It lets
