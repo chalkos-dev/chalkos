@@ -182,13 +182,21 @@ type Node struct {
 	mux     http.Handler
 }
 
-// executorKey is the context key of the executor whose view sent a request.
-type executorKey struct{}
+// viewKey is the context key of the view of an executor that sent a request.
+type viewKey struct{}
+
+// viewOf is the view that sent the request of ctx, nil for the cluster's own.
+func viewOf(ctx context.Context) *View {
+	v, _ := ctx.Value(viewKey{}).(*View)
+	return v
+}
 
 // executorOf is the executor whose view sent the request of ctx, empty for the cluster's own.
 func executorOf(ctx context.Context) string {
-	e, _ := ctx.Value(executorKey{}).(string)
-	return e
+	if v := viewOf(ctx); v != nil {
+		return v.executor
+	}
+	return ""
 }
 
 // New is the cluster name of the nodes, each served in process. orchestration and hooks are the
@@ -228,6 +236,16 @@ func New(name string, orchestration, hooks []byte, nodes ...*Node) *Cluster {
 				c.mu.Unlock()
 				time.Sleep(d)
 				c.mu.Lock()
+			}
+			// The request arrives here, under the lock a crash is recorded under: one still in
+			// transit when its executor crashed never arrives.
+			if v := viewOf(r.Context()); v != nil && v.crashed {
+				c.mu.Unlock()
+				// The node takes what the client still sends, as a closed connection would, so a
+				// client stream's sends end and its close receives the error.
+				_, _ = io.Copy(io.Discard, r.Body)
+				_ = connecthttp.NewErrorWriter().Write(w, r, connect.NewError(connect.CodeUnavailable, "reach "+n.Name+": executor "+v.executor+" crashed"))
+				return
 			}
 			c.record(Event{Kind: KindRequest, Node: n.Name, Executor: executorOf(r.Context()), Procedure: method})
 			c.mu.Unlock()
@@ -280,7 +298,7 @@ func (v *View) Cluster() flavor.Cluster { return cluster{v.c} }
 
 // Crash cuts the view's executor off, as a process that died: from now on every request of the
 // view fails unsent, and the history records a crash of the executor. A request a node took
-// before still runs there. Crash of a view that crashed does nothing. The caller must not hold the
+// before still runs there; one still in transit to its node never arrives and fails. Crash of a view that crashed does nothing. The caller must not hold the
 // cluster's lock; OnEvent, which runs under it, calls CrashLocked.
 func (v *View) Crash() {
 	v.c.mu.Lock()
@@ -318,12 +336,11 @@ func (v *View) refused(n *Node) error {
 
 // conn is a connection of the view to n, which asks before each request whether it reaches n.
 func (v *View) conn(n *Node) *client.Conn {
-	h := n.mux
-	if v.executor != "" {
-		h = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			n.mux.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), executorKey{}, v.executor)))
-		})
-	}
+	// Every view's requests carry it, also an unnamed one's, so that its crash drops a request in
+	// transit.
+	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n.mux.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), viewKey{}, v)))
+	})
 	return client.InProcessReaching(h, func() error {
 		v.c.mu.Lock()
 		defer v.c.mu.Unlock()
