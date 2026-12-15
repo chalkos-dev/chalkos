@@ -285,7 +285,7 @@ func (a *app) runsDescribe(ctx context.Context, f runsDescribeFlags) error {
 	if rec == nil {
 		return fmt.Errorf("no run of %s in %s", name, strings.Join(a.runsDirs(f.node.NodeFlags), " or "))
 	}
-	trail, err := engine.ReadTrail(dir, name)
+	trail, err := engine.ReadTrail(dir, name, rec.ID)
 	if err != nil {
 		return err
 	}

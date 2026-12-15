@@ -32,8 +32,9 @@ chalkctl upgrade --resume --secrets=db.age
 Each cluster has up to four run files in the run directory, named after the cluster files' cluster:
 
 - `<cluster>.json` is the record of the cluster's last run.
-- `<cluster>.trail.jsonl` is that run's trail: every line the run printed, with its time, one
-  JSON object per line.
+- `<cluster>.trails/<run>.jsonl` is that run's trail: every line the run printed, with its time,
+  one JSON object per line. The file is named after the run's ID. A command that saves the record
+  of a new run removes the trails of earlier runs.
 - `<cluster>.lock` is the run lock, which a command holds while it changes the cluster's nodes.
 - `<cluster>.outputs.json` is the outputs record: the files `chalkctl run` wrote from the
   cluster's materials, as [Track the outputs](operations.md#track-the-outputs)
