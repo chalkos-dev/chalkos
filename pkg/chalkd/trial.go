@@ -567,7 +567,7 @@ func (s *Server) holdBack(rec *trialRecord, w secondWrite) error {
 	switch {
 	case w.image != nil:
 		dir := filepath.Join(s.Paths.StateDir, trialStagedSlot)
-		if err := os.MkdirAll(filepath.Dir(dir), 0o755); err != nil {
+		if err := atomicfile.MkdirAll(filepath.Dir(dir), 0o755); err != nil {
 			return fmt.Errorf("keep the staged image's config slot for the trial: %w", err)
 		}
 		if err := slot.Write(dir, w.slot.next); err != nil {
