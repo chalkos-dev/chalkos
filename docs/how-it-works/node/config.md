@@ -584,9 +584,13 @@ error names the deadline and the two commands that end the trial earlier.
 
 A delivery on trial can fail after it wrote the config, as when a restart fails. The config then
 stays on trial until the deadline, the error says `config <version> stays on trial until
-<deadline>`, and chalkctl does not try to confirm it. A delivery that fails before it wrote the
-config ends the trial: the node delivers the config from before it again, and the error says
-`config <previous-version> is delivered again, and no trial is open`.
+<deadline>`, and chalkctl does not try to confirm it. When the node cannot read the config slot
+after the failure, it cannot tell whether the config runs. The trial stays open in that case too,
+and the error says `the trial of config <version> stays open until <deadline>, but its slot could
+not be read: ...`. Until the node can read the slot, a confirmation fails, and the deadline records
+each failed read and tries again every minute. A delivery that fails before it wrote the config ends
+the trial: the node delivers the config from before it again, and the error says `config
+<previous-version> is delivered again, and no trial is open`.
 
 chalkctl refuses `--try` with `--staged`, `--diff` and `--materials`, and with the config that the
 node runs already.
