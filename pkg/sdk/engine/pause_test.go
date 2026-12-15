@@ -494,7 +494,7 @@ func (s *stopAtStore) Save(ctx context.Context, rec *Record, version string) (st
 // unsentReboot is a cluster whose node's next call after its reboot was dispatched is stopped
 // before it leaves the client, as a stop that comes then.
 type unsentReboot struct {
-	c *simnode.Cluster
+	c flavor.Nodes
 	MemoryStore
 	node   string
 	cancel context.CancelFunc
