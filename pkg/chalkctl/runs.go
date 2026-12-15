@@ -285,7 +285,7 @@ func (a *app) runsDescribe(ctx context.Context, f runsDescribeFlags) error {
 	if rec == nil {
 		return fmt.Errorf("no run of %s in %s", name, strings.Join(a.runsDirs(f.node.NodeFlags), " or "))
 	}
-	trail, err := engine.ReadTrail(dir, name)
+	trail, warnings, err := engine.ReadTrail(dir, name, rec.ID)
 	if err != nil {
 		return err
 	}
@@ -294,9 +294,13 @@ func (a *app) runsDescribe(ctx context.Context, f runsDescribeFlags) error {
 			trail = []engine.TrailEntry{}
 		}
 		return flavor.WriteJSON(a.stdout, struct {
-			Record *engine.Record      `json:"record"`
-			Trail  []engine.TrailEntry `json:"trail"`
-		}{rec, trail})
+			Record   *engine.Record      `json:"record"`
+			Trail    []engine.TrailEntry `json:"trail"`
+			Warnings []string            `json:"warnings,omitempty"`
+		}{rec, trail, warnings})
+	}
+	for _, w := range warnings {
+		fmt.Fprintf(a.stderr, "chalkctl: warning: the run's trail: %s\n", w)
 	}
 	if rec.ID == "" {
 		fmt.Fprintf(a.stdout, "no run of %s; its last command took fence %s (%s)\n", name, rec.Fence, cmp.Or(rec.Fence.Executor, "an unnamed executor"))

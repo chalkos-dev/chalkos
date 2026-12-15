@@ -32,8 +32,9 @@ chalkctl upgrade --resume --secrets=db.age
 Each cluster has up to four run files in the run directory, named after the cluster files' cluster:
 
 - `<cluster>.json` is the record of the cluster's last run.
-- `<cluster>.trail.jsonl` is that run's trail: every line the run printed, with its time, one
-  JSON object per line.
+- `<cluster>.trails/<run>.jsonl` is that run's trail: every line the run printed, with its time,
+  one JSON object per line. The file is named after the run's ID. A command that saves the record
+  of a new run removes the trails of earlier runs.
 - `<cluster>.lock` is the run lock, which a command holds while it changes the cluster's nodes.
 - `<cluster>.outputs.json` is the outputs record: the files `chalkctl run` wrote from the
   cluster's materials, as [Track the outputs](operations.md#track-the-outputs)
@@ -155,6 +156,17 @@ trail:
 
 `runs describe` reads files alone, so it needs no credentials, only the run directory: the
 secrets file's path or `--runs-dir`.
+
+A crash while a command appended to the trail can leave its last line cut short. `runs describe`
+leaves out that line, and any other line that does not decode, and warns about each one. The
+warning names the trail file and the line:
+
+```console
+chalkctl: warning: the run's trail: runs/db.trails/db-20261203-43.jsonl ends in line 42, which a write cut short; the trail leaves it out
+```
+
+With `-o json`, the warnings are in `"warnings"` beside the record and the trail. The next line
+the run appends replaces a line a crash cut short.
 
 ## Should a stopped run be run again or resumed?
 
