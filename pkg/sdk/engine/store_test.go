@@ -164,7 +164,7 @@ func TestFileStoreTrailOfTheRun(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	if trail, err := ReadTrail(dir, "lab", "lab-1"); err != nil || trail != nil {
+	if trail, _, err := ReadTrail(dir, "lab", "lab-1"); err != nil || trail != nil {
 		t.Errorf("without a trail: %v, %v", trail, err)
 	}
 	v, err := s.Save(ctx, &Record{ID: "lab-1"}, "")
@@ -178,13 +178,13 @@ func TestFileStoreTrailOfTheRun(t *testing.T) {
 	if v, err = s.Save(ctx, &Record{ID: "lab-1", State: Stopped}, v); err != nil {
 		t.Fatal(err)
 	}
-	if trail, err := ReadTrail(dir, "lab", "lab-1"); err != nil || len(trail) != 1 || trail[0].Line != "w1 reboot dispatched" || !trail[0].Time.Equal(at) {
+	if trail, _, err := ReadTrail(dir, "lab", "lab-1"); err != nil || len(trail) != 1 || trail[0].Line != "w1 reboot dispatched" || !trail[0].Time.Equal(at) {
 		t.Errorf("the run's trail: %+v, %v", trail, err)
 	}
 	if _, err = s.Save(ctx, &Record{ID: "lab-2"}, v); err != nil {
 		t.Fatal(err)
 	}
-	if trail, err := ReadTrail(dir, "lab", "lab-2"); err != nil || len(trail) != 0 {
+	if trail, _, err := ReadTrail(dir, "lab", "lab-2"); err != nil || len(trail) != 0 {
 		t.Errorf("the next run's trail: %+v, %v", trail, err)
 	}
 	if files := trailFiles(t, dir); len(files) != 0 {
@@ -219,10 +219,10 @@ func TestReadTrailAcrossARunChange(t *testing.T) {
 	if err := s.Trail(ctx, TrailEntry{Line: "lab-2 started"}); err != nil {
 		t.Fatal(err)
 	}
-	if trail, err := ReadTrail(dir, "lab", read.ID); err != nil || len(trail) != 0 {
+	if trail, _, err := ReadTrail(dir, "lab", read.ID); err != nil || len(trail) != 0 {
 		t.Errorf("the trail of %s once lab-2 started: %q, %v", read.ID, trailLines(trail), err)
 	}
-	if trail, err := ReadTrail(dir, "lab", "lab-2"); err != nil || !slices.Equal(trailLines(trail), []string{"lab-2 started"}) {
+	if trail, _, err := ReadTrail(dir, "lab", "lab-2"); err != nil || !slices.Equal(trailLines(trail), []string{"lab-2 started"}) {
 		t.Errorf("the trail of lab-2: %q, %v", trailLines(trail), err)
 	}
 }
@@ -251,7 +251,7 @@ func TestFileStoreCrashAfterTheRecord(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "lab.json"), data, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if trail, err := ReadTrail(dir, "lab", "lab-2"); err != nil || len(trail) != 0 {
+	if trail, _, err := ReadTrail(dir, "lab", "lab-2"); err != nil || len(trail) != 0 {
 		t.Errorf("the trail of lab-2: %q, %v", trailLines(trail), err)
 	}
 	s, err = OpenFileStore(dir, "lab", "test")
@@ -270,7 +270,7 @@ func TestFileStoreCrashAfterTheRecord(t *testing.T) {
 	if err := s.Trail(ctx, TrailEntry{Line: "lab-2 resumed"}); err != nil {
 		t.Fatal(err)
 	}
-	if trail, err := ReadTrail(dir, "lab", "lab-2"); err != nil || !slices.Equal(trailLines(trail), []string{"lab-2 resumed"}) {
+	if trail, _, err := ReadTrail(dir, "lab", "lab-2"); err != nil || !slices.Equal(trailLines(trail), []string{"lab-2 resumed"}) {
 		t.Errorf("the trail of lab-2: %q, %v", trailLines(trail), err)
 	}
 	if files := trailFiles(t, dir); !slices.Equal(files, []string{"lab-2.jsonl"}) {
@@ -310,7 +310,7 @@ func TestFileStoreFailedCleanup(t *testing.T) {
 	if _, loaded, err := s.Load(ctx); err != nil || loaded != v {
 		t.Errorf("load %q, %v; Save returned %q", loaded, err, v)
 	}
-	if trail, err := ReadTrail(dir, "lab", "lab-2"); err != nil || len(trail) != 0 {
+	if trail, _, err := ReadTrail(dir, "lab", "lab-2"); err != nil || len(trail) != 0 {
 		t.Errorf("the trail of lab-2: %q, %v", trailLines(trail), err)
 	}
 	if err := os.Chmod(trails, 0o700); err != nil {
@@ -386,7 +386,7 @@ func TestFileStorePreviousReleaseTrailUnreadable(t *testing.T) {
 func TestFileStorePreviousReleaseResume(t *testing.T) {
 	ctx := context.Background()
 	dir := previousReleaseDir(t)
-	if got, err := ReadTrail(dir, "lab", "lab-20261201-3"); err != nil || !slices.Equal(trailLines(got), previousReleaseLines) {
+	if got, _, err := ReadTrail(dir, "lab", "lab-20261201-3"); err != nil || !slices.Equal(trailLines(got), previousReleaseLines) {
 		t.Errorf("the previous release's trail: %q, %v", trailLines(got), err)
 	}
 	s, err := OpenFileStore(dir, "lab", "test")
@@ -406,7 +406,7 @@ func TestFileStorePreviousReleaseResume(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := append(slices.Clone(previousReleaseLines), "resumed")
-	if got, err := ReadTrail(dir, "lab", "lab-20261201-3"); err != nil || !slices.Equal(trailLines(got), want) {
+	if got, _, err := ReadTrail(dir, "lab", "lab-20261201-3"); err != nil || !slices.Equal(trailLines(got), want) {
 		t.Errorf("the resumed run's trail: %q, %v", trailLines(got), err)
 	}
 	if files := trailFiles(t, dir); !slices.Equal(files, []string{"lab.trail.jsonl"}) {
@@ -437,7 +437,7 @@ func TestFileStorePreviousReleaseNewRun(t *testing.T) {
 	if err := s.Trail(ctx, TrailEntry{Line: "started"}); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := ReadTrail(dir, "lab", "lab-20261202-4"); err != nil || !slices.Equal(trailLines(got), []string{"started"}) {
+	if got, _, err := ReadTrail(dir, "lab", "lab-20261202-4"); err != nil || !slices.Equal(trailLines(got), []string{"started"}) {
 		t.Errorf("the new run's trail: %q, %v", trailLines(got), err)
 	}
 	if files := trailFiles(t, dir); !slices.Equal(files, []string{"lab-20261202-4.jsonl"}) {
@@ -457,7 +457,7 @@ func TestFileStorePreviousReleaseTrailBesideTheRunsFile(t *testing.T) {
 	if err := os.WriteFile(own, []byte(`{"time":"2026-12-01T10:41:07Z","line":"w1 reboot dispatched"}`+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := ReadTrail(dir, "lab", "lab-20261201-3"); err != nil || !slices.Equal(trailLines(got), []string{"w1 reboot dispatched"}) {
+	if got, _, err := ReadTrail(dir, "lab", "lab-20261201-3"); err != nil || !slices.Equal(trailLines(got), []string{"w1 reboot dispatched"}) {
 		t.Errorf("the run's trail: %q, %v", trailLines(got), err)
 	}
 	s, err := OpenFileStore(dir, "lab", "test")
@@ -476,11 +476,77 @@ func TestFileStorePreviousReleaseTrailBesideTheRunsFile(t *testing.T) {
 	if err := s.Trail(ctx, TrailEntry{Line: "resumed"}); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := ReadTrail(dir, "lab", "lab-20261201-3"); err != nil || !slices.Equal(trailLines(got), []string{"w1 reboot dispatched", "resumed"}) {
+	if got, _, err := ReadTrail(dir, "lab", "lab-20261201-3"); err != nil || !slices.Equal(trailLines(got), []string{"w1 reboot dispatched", "resumed"}) {
 		t.Errorf("the resumed run's trail: %q, %v", trailLines(got), err)
 	}
 	if data, err := os.ReadFile(filepath.Join(dir, "lab.trail.jsonl")); err != nil || string(data) != previousReleaseTrail {
 		t.Errorf("the previous release's trail: %q, %v", data, err)
+	}
+}
+
+// appendTo appends data to the file at path.
+func appendTo(t *testing.T, path, data string) {
+	t.Helper()
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_APPEND, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if _, err := f.WriteString(data); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A trail whose last append a crash cut short reads up to that line, with a warning that names it;
+// the next append replaces the partial line, so the trail reads whole again.
+func TestTrailAfterATornAppend(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	s, err := OpenFileStore(dir, "lab", "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if _, err := s.Save(ctx, &Record{ID: "lab-1"}, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Trail(ctx, TrailEntry{Line: "w1 reboot dispatched"}); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "lab.trails", "lab-1.jsonl")
+	appendTo(t, path, `{"time":"2026-12-02T10:41:07Z","li`)
+	trail, warnings, err := ReadTrail(dir, "lab", "lab-1")
+	want := []string{path + " ends in line 2, which a write cut short; the trail leaves it out"}
+	if err != nil || !slices.Equal(trailLines(trail), []string{"w1 reboot dispatched"}) || !slices.Equal(warnings, want) {
+		t.Errorf("the torn trail: %q, %q, %v", trailLines(trail), warnings, err)
+	}
+	if err := s.Trail(ctx, TrailEntry{Line: "w1 runs c3e8d1, found healthy"}); err != nil {
+		t.Fatal(err)
+	}
+	trail, warnings, err = ReadTrail(dir, "lab", "lab-1")
+	if err != nil || !slices.Equal(trailLines(trail), []string{"w1 reboot dispatched", "w1 runs c3e8d1, found healthy"}) || warnings != nil {
+		t.Errorf("the trail after the next append: %q, %q, %v", trailLines(trail), warnings, err)
+	}
+}
+
+// A line inside the trail that does not decode is left out with a warning that names it; the
+// lines around it read.
+func TestReadTrailMalformedLine(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "lab.trails", "lab-1.jsonl")
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	data := `{"time":"2026-12-02T10:41:07Z","line":"w1 reboot dispatched"}` + "\n" +
+		`{"time":"2026-12-02T10:41` + "\n" +
+		`{"time":"2026-12-02T10:42:07Z","line":"w1 runs c3e8d1, found healthy"}` + "\n"
+	if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	trail, warnings, err := ReadTrail(dir, "lab", "lab-1")
+	want := []string{"line 2 of " + path + " does not decode, and the trail leaves it out: unexpected end of JSON input"}
+	if err != nil || !slices.Equal(trailLines(trail), []string{"w1 reboot dispatched", "w1 runs c3e8d1, found healthy"}) || !slices.Equal(warnings, want) {
+		t.Errorf("the trail: %q, %q, %v", trailLines(trail), warnings, err)
 	}
 }
 
@@ -555,5 +621,34 @@ func TestOpenFileStoreWait(t *testing.T) {
 	_, err = OpenFileStoreWait(ctx, dir, "lab", "chalkctl rotate os-ca (pid 10)", func(string) { cancel() })
 	if !errors.Is(err, context.Canceled) {
 		t.Errorf("OpenFileStoreWait after its context ended = %v", err)
+	}
+}
+
+// A resume of a run the previous release started cuts a partial last line of the trail it kept in
+// <cluster>.trail.jsonl before it appends, as it does in a trail file of its own.
+func TestPreviousReleaseTrailAfterATornAppend(t *testing.T) {
+	ctx := context.Background()
+	dir := previousReleaseDir(t)
+	path := filepath.Join(dir, "lab.trail.jsonl")
+	appendTo(t, path, `{"time":"2026-12-01T10:43:07Z","li`)
+	trail, warnings, err := ReadTrail(dir, "lab", "lab-20261201-3")
+	want := []string{path + " ends in line 3, which a write cut short; the trail leaves it out"}
+	if err != nil || !slices.Equal(trailLines(trail), previousReleaseLines) || !slices.Equal(warnings, want) {
+		t.Errorf("the torn trail: %q, %q, %v", trailLines(trail), warnings, err)
+	}
+	s, err := OpenFileStore(dir, "lab", "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if _, _, err := s.Load(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Trail(ctx, TrailEntry{Line: "resumed"}); err != nil {
+		t.Fatal(err)
+	}
+	trail, warnings, err = ReadTrail(dir, "lab", "lab-20261201-3")
+	if err != nil || !slices.Equal(trailLines(trail), append(slices.Clone(previousReleaseLines), "resumed")) || warnings != nil {
+		t.Errorf("the trail after the next append: %q, %q, %v", trailLines(trail), warnings, err)
 	}
 }

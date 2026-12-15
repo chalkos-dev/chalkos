@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -246,7 +247,7 @@ func (s *FileStore) Trail(_ context.Context, e TrailEntry) error {
 	}
 	path := trailFile(s.dir, s.cluster, s.run)
 	line = append(line, '\n')
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_APPEND, 0)
+	f, err := os.OpenFile(path, os.O_RDWR, 0)
 	if errors.Is(err, fs.ErrNotExist) {
 		// The run's first line creates its trail file, and the trails directory with it.
 		return atomicfile.WriteFile(path, line, 0o600)
@@ -255,10 +256,39 @@ func (s *FileStore) Trail(_ context.Context, e TrailEntry) error {
 		return err
 	}
 	defer f.Close()
-	if _, err := f.Write(line); err != nil {
+	// A last line a crash or a failed write cut short goes, so the new line does not join it.
+	end, err := wholeLines(f)
+	if err != nil {
+		return err
+	}
+	if err := f.Truncate(end); err != nil {
+		return err
+	}
+	if _, err := f.WriteAt(line, end); err != nil {
 		return err
 	}
 	return f.Sync()
+}
+
+// wholeLines is the length of the lines of f that end in a newline: all of f unless its last line
+// does not.
+func wholeLines(f *os.File) (int64, error) {
+	info, err := f.Stat()
+	if err != nil || info.Size() == 0 {
+		return 0, err
+	}
+	last := make([]byte, 1)
+	if _, err := f.ReadAt(last, info.Size()-1); err != nil {
+		return 0, err
+	}
+	if last[0] == '\n' {
+		return info.Size(), nil
+	}
+	data, err := io.ReadAll(io.NewSectionReader(f, 0, info.Size()))
+	if err != nil {
+		return 0, err
+	}
+	return int64(bytes.LastIndexByte(data, '\n') + 1), nil
 }
 
 // ReadRecord reads the record of cluster in dir without the run lock, for a command that only
@@ -270,27 +300,36 @@ func ReadRecord(dir, cluster string) (*Record, error) {
 
 // ReadTrail reads the trail of run, a run of cluster in dir, which a FileStore wrote; none without
 // one. A run the previous release started keeps its trail in <cluster>.trail.jsonl, as trailFile
-// says.
-func ReadTrail(dir, cluster, run string) ([]TrailEntry, error) {
+// says. A line that does not decode, and a last line a crash cut short, are left out with a
+// warning each.
+func ReadTrail(dir, cluster, run string) (trail []TrailEntry, warnings []string, err error) {
 	if run == "" {
-		return nil, nil
+		return nil, nil, nil
 	}
-	data, err := os.ReadFile(trailFile(dir, cluster, run))
+	path := trailFile(dir, cluster, run)
+	data, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
+		return nil, nil, nil
 	}
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	var all []TrailEntry
+	n := 0
 	for line := range bytes.Lines(data) {
+		n++
+		line, whole := bytes.CutSuffix(line, []byte("\n"))
+		if !whole {
+			warnings = append(warnings, fmt.Sprintf("%s ends in line %d, which a write cut short; the trail leaves it out", path, n))
+			break
+		}
 		var e TrailEntry
 		if err := json.Unmarshal(line, &e); err != nil {
-			return nil, fmt.Errorf("the run's trail: %w", err)
+			warnings = append(warnings, fmt.Sprintf("line %d of %s does not decode, and the trail leaves it out: %v", n, path, err))
+			continue
 		}
-		all = append(all, e)
+		trail = append(trail, e)
 	}
-	return all, nil
+	return trail, warnings, nil
 }
 
 // MemoryStore is a Store in memory, for a run whose record nothing reads later, and for tests.

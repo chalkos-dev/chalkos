@@ -157,6 +157,17 @@ trail:
 `runs describe` reads files alone, so it needs no credentials, only the run directory: the
 secrets file's path or `--runs-dir`.
 
+A crash while a command appended to the trail can leave its last line cut short. `runs describe`
+leaves out that line, and any other line that does not decode, and warns about each one. The
+warning names the trail file and the line:
+
+```console
+chalkctl: warning: the run's trail: runs/db.trails/db-20261203-43.jsonl ends in line 42, which a write cut short; the trail leaves it out
+```
+
+With `-o json`, the warnings are in `"warnings"` beside the record and the trail. The next line
+the run appends replaces a line a crash cut short.
+
 ## Should a stopped run be run again or resumed?
 
 Running the same command again is the usual way on. A rerun plans afresh from the cluster files
