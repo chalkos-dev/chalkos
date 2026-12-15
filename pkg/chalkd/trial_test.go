@@ -556,7 +556,7 @@ func TestLostTrialKeepsARecordItCannotRemove(t *testing.T) {
 	}
 	s.upgrading.Lock()
 	s.mu.Lock()
-	_, _ = s.settleTrial(rec)
+	_, _ = s.settleTrial(rec, trialStarted)
 	armed := s.trial.timer != nil
 	s.mu.Unlock()
 	s.upgrading.Unlock()

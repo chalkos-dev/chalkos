@@ -2,6 +2,7 @@ package chalkd
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -32,36 +33,18 @@ const (
 	slotEnded       = "ended"
 	slotLost        = "lost"
 	slotUnreadable  = "unreadable"
-
-	// What happens to the trial: chalkd starts (restart), its deadline fires (expire), a client
-	// confirms it (confirm), or another change of the node asks whether it may go ahead (change).
-	evRestart = "restart"
-	evExpire  = "expire"
-	evConfirm = "confirm"
-	evChange  = "change"
-
-	// What follows: the deadline is armed and the trial stays open (arm); the failure is recorded
-	// and the deadline armed for a retry (retry); the config from before the trial is delivered
-	// again and the record goes (finish); the record of a lost trial goes (drop); the config is
-	// rolled back and the record goes (rollback); the trial is confirmed (confirm); the request is
-	// refused and the trial left as it was (refuse).
-	doArm      = "arm"
-	doRetry    = "retry"
-	doFinish   = "finish"
-	doDrop     = "drop"
-	doRollback = "rollback"
-	doConfirm  = "confirm"
-	doRefuse   = "refuse"
 )
 
-// trialRow is a row of the trial's transition table.
+// trialRow is a row of the trial's transition table: what follows the event for the record and
+// slot, before or past the deadline.
 type trialRow struct {
 	record, slot string
 	// past says the deadline passed.
 	past  bool
-	event string
-	do    string
-	// code and msg are the refusal's, for doRefuse.
+	event trialEvent
+	do    trialAction
+	// why, code and msg are the refusal's, for trialRefuse.
+	why  trialRefusal
 	code connect.Code
 	msg  string
 }
@@ -69,44 +52,44 @@ type trialRow struct {
 // trialTable is how chalkd treats an open trial: each event, for each record, slot and time that
 // tells a decision apart.
 var trialTable = []trialRow{
-	{record: recFresh, slot: slotApplied, event: evRestart, do: doArm},
-	{record: recFresh, slot: slotApplied, past: true, event: evRestart, do: doRollback},
-	{record: recFailed, slot: slotApplied, past: true, event: evRestart, do: doRollback},
-	{record: recFresh, slot: slotUnpublished, event: evRestart, do: doFinish},
-	{record: recFresh, slot: slotEnded, event: evRestart, do: doFinish},
-	{record: recFresh, slot: slotEnded, past: true, event: evRestart, do: doFinish},
-	{record: recFresh, slot: slotLost, event: evRestart, do: doDrop},
-	{record: recFresh, slot: slotUnreadable, event: evRestart, do: doArm},
-	{record: recFresh, slot: slotUnreadable, past: true, event: evRestart, do: doRetry},
+	{record: recFresh, slot: slotApplied, event: trialStarted, do: trialArm},
+	{record: recFresh, slot: slotApplied, past: true, event: trialStarted, do: trialRollBack},
+	{record: recFailed, slot: slotApplied, past: true, event: trialStarted, do: trialRollBack},
+	{record: recFresh, slot: slotUnpublished, event: trialStarted, do: trialFinish},
+	{record: recFresh, slot: slotEnded, event: trialStarted, do: trialFinish},
+	{record: recFresh, slot: slotEnded, past: true, event: trialStarted, do: trialFinish},
+	{record: recFresh, slot: slotLost, event: trialStarted, do: trialDrop},
+	{record: recFresh, slot: slotUnreadable, event: trialStarted, do: trialArm},
+	{record: recFresh, slot: slotUnreadable, past: true, event: trialStarted, do: trialRetry},
 
 	// The timer that fires is the deadline: the record's time is not looked at again.
-	{record: recFresh, slot: slotApplied, event: evExpire, do: doRollback},
-	{record: recFresh, slot: slotApplied, past: true, event: evExpire, do: doRollback},
-	{record: recFailed, slot: slotApplied, past: true, event: evExpire, do: doRollback},
-	{record: recFresh, slot: slotUnpublished, past: true, event: evExpire, do: doFinish},
-	{record: recFresh, slot: slotEnded, past: true, event: evExpire, do: doFinish},
-	{record: recChanged, slot: slotEnded, past: true, event: evExpire, do: doFinish},
-	{record: recFresh, slot: slotLost, past: true, event: evExpire, do: doDrop},
-	{record: recFresh, slot: slotUnreadable, past: true, event: evExpire, do: doRetry},
+	{record: recFresh, slot: slotApplied, event: trialExpired, do: trialRollBack},
+	{record: recFresh, slot: slotApplied, past: true, event: trialExpired, do: trialRollBack},
+	{record: recFailed, slot: slotApplied, past: true, event: trialExpired, do: trialRollBack},
+	{record: recFresh, slot: slotUnpublished, past: true, event: trialExpired, do: trialFinish},
+	{record: recFresh, slot: slotEnded, past: true, event: trialExpired, do: trialFinish},
+	{record: recChanged, slot: slotEnded, past: true, event: trialExpired, do: trialFinish},
+	{record: recFresh, slot: slotLost, past: true, event: trialExpired, do: trialDrop},
+	{record: recFresh, slot: slotUnreadable, past: true, event: trialExpired, do: trialRetry},
 
-	{record: recFresh, slot: slotApplied, event: evConfirm, do: doConfirm},
-	{record: recFresh, slot: slotApplied, past: true, event: evConfirm, do: doRefuse, code: connect.CodeFailedPrecondition, msg: "ended at its deadline"},
-	{record: recFailed, slot: slotApplied, past: true, event: evConfirm, do: doConfirm},
-	{record: recChanged, slot: slotApplied, past: true, event: evConfirm, do: doRefuse, code: connect.CodeFailedPrecondition, msg: "failed after it changed the node"},
-	{record: recFresh, slot: slotUnpublished, event: evConfirm, do: doRefuse, code: connect.CodeFailedPrecondition, msg: "the node does not run config"},
-	{record: recFresh, slot: slotEnded, event: evConfirm, do: doRefuse, code: connect.CodeFailedPrecondition, msg: "the node does not run config"},
-	{record: recFresh, slot: slotLost, event: evConfirm, do: doRefuse, code: connect.CodeFailedPrecondition, msg: "the node does not run config"},
-	{record: recFresh, slot: slotUnreadable, event: evConfirm, do: doRefuse, code: connect.CodeInternal, msg: "read the trial's config slot"},
-	{record: recFresh, slot: slotUnreadable, past: true, event: evConfirm, do: doRefuse, code: connect.CodeFailedPrecondition, msg: "ended at its deadline"},
-	{record: recChanged, slot: slotUnreadable, past: true, event: evConfirm, do: doRefuse, code: connect.CodeFailedPrecondition, msg: "failed after it changed the node"},
+	{record: recFresh, slot: slotApplied, event: trialConfirming, do: trialConfirm},
+	{record: recFresh, slot: slotApplied, past: true, event: trialConfirming, do: trialRefuse, why: refusePastDeadline, code: connect.CodeFailedPrecondition, msg: "ended at its deadline"},
+	{record: recFailed, slot: slotApplied, past: true, event: trialConfirming, do: trialConfirm},
+	{record: recChanged, slot: slotApplied, past: true, event: trialConfirming, do: trialRefuse, why: refuseRollbackChanged, code: connect.CodeFailedPrecondition, msg: "failed after it changed the node"},
+	{record: recFresh, slot: slotUnpublished, event: trialConfirming, do: trialRefuse, why: refuseNotApplied, code: connect.CodeFailedPrecondition, msg: "the node does not run config"},
+	{record: recFresh, slot: slotEnded, event: trialConfirming, do: trialRefuse, why: refuseNotApplied, code: connect.CodeFailedPrecondition, msg: "the node does not run config"},
+	{record: recFresh, slot: slotLost, event: trialConfirming, do: trialRefuse, why: refuseNotApplied, code: connect.CodeFailedPrecondition, msg: "the node does not run config"},
+	{record: recFresh, slot: slotUnreadable, event: trialConfirming, do: trialRefuse, why: refuseSlotUnreadable, code: connect.CodeInternal, msg: "read the trial's config slot"},
+	{record: recFresh, slot: slotUnreadable, past: true, event: trialConfirming, do: trialRefuse, why: refusePastDeadline, code: connect.CodeFailedPrecondition, msg: "ended at its deadline"},
+	{record: recChanged, slot: slotUnreadable, past: true, event: trialConfirming, do: trialRefuse, why: refuseRollbackChanged, code: connect.CodeFailedPrecondition, msg: "failed after it changed the node"},
 
-	{record: recFresh, slot: slotApplied, event: evChange, do: doRefuse, code: connect.CodeFailedPrecondition, msg: "is on trial until"},
-	{record: recFresh, slot: slotApplied, past: true, event: evChange, do: doRefuse, code: connect.CodeFailedPrecondition, msg: "is on trial until"},
-	{record: recFresh, slot: slotUnpublished, event: evChange, do: doFinish},
-	{record: recFresh, slot: slotEnded, event: evChange, do: doFinish},
-	{record: recChanged, slot: slotEnded, past: true, event: evChange, do: doFinish},
-	{record: recFresh, slot: slotLost, event: evChange, do: doDrop},
-	{record: recFresh, slot: slotUnreadable, event: evChange, do: doRefuse, code: connect.CodeFailedPrecondition, msg: "is on trial until"},
+	{record: recFresh, slot: slotApplied, event: trialChanging, do: trialRefuse, why: refuseOnTrial, code: connect.CodeFailedPrecondition, msg: "is on trial until"},
+	{record: recFresh, slot: slotApplied, past: true, event: trialChanging, do: trialRefuse, why: refuseOnTrial, code: connect.CodeFailedPrecondition, msg: "is on trial until"},
+	{record: recFresh, slot: slotUnpublished, event: trialChanging, do: trialFinish},
+	{record: recFresh, slot: slotEnded, event: trialChanging, do: trialFinish},
+	{record: recChanged, slot: slotEnded, past: true, event: trialChanging, do: trialFinish},
+	{record: recFresh, slot: slotLost, event: trialChanging, do: trialDrop},
+	{record: recFresh, slot: slotUnreadable, event: trialChanging, do: trialRefuse, why: refuseOnTrial, code: connect.CodeFailedPrecondition, msg: "is on trial until"},
 }
 
 func (row trialRow) name() string {
@@ -114,7 +97,61 @@ func (row trialRow) name() string {
 	if row.past {
 		when = "past"
 	}
-	return strings.Join([]string{row.event, row.record, row.slot, when}, "/")
+	event := map[trialEvent]string{trialDelivered: "delivered", trialStarted: "restart", trialExpired: "expire", trialConfirming: "confirm", trialChanging: "change"}[row.event]
+	return strings.Join([]string{event, row.record, row.slot, when}, "/")
+}
+
+// trial is the record of row's trial at now, as decideTrial sees it without a slot to read.
+func (row trialRow) trial(now time.Time) trialRecord {
+	r := trialRecord{Version: "v2", Previous: "v1", Deadline: now.Add(time.Hour)}
+	if row.past {
+		r.Deadline = now.Add(-time.Minute)
+	}
+	switch row.record {
+	case recFailed:
+		r.Error, r.Attempts = "an output failed", 1
+	case recChanged:
+		r.Error, r.Attempts, r.Changed = "a restart failed", 1, true
+	}
+	return r
+}
+
+// TestDecideTrial decides each row of trialTable as the node does, and a trial's delivery as
+// chalkd's start: a deadline is armed at the record's deadline, at once when it passed, and an
+// unreadable slot is the evidence of the decisions that rest on it.
+func TestDecideTrial(t *testing.T) {
+	now := time.Now()
+	states := map[string]trialState{slotApplied: trialApplied, slotUnpublished: trialEnded, slotEnded: trialEnded, slotLost: trialLost, slotUnreadable: trialLost}
+	unreadable := errors.New("is a directory")
+	for _, row := range trialTable {
+		var slotErr error
+		if row.slot == slotUnreadable {
+			slotErr = unreadable
+		}
+		r := row.trial(now)
+		events := []trialEvent{row.event}
+		if row.event == trialStarted {
+			events = append(events, trialDelivered)
+		}
+		for _, ev := range events {
+			d := decideTrial(ev, r, states[row.slot], slotErr, now)
+			want := trialDecision{action: row.do, refusal: row.why, err: slotErr}
+			// On the node, a deadline that passed fires as it is armed, and its expiry decides.
+			if ev != trialExpired && (row.do == trialRollBack || row.do == trialRetry) {
+				if e := decideTrial(trialExpired, r, states[row.slot], slotErr, now); e != want {
+					t.Errorf("%s: the expiry's decision %+v, want %+v", row.name(), e, want)
+				}
+				want = trialDecision{action: trialArm, err: slotErr}
+			}
+			if want.action == trialArm {
+				want.after = r.Deadline.Sub(now)
+			}
+			if d != want {
+				row.event = ev
+				t.Errorf("%s: decision %+v, want %+v", row.name(), d, want)
+			}
+		}
+	}
 }
 
 // tableTrial sets up the trial of row on s and returns its record.
@@ -172,14 +209,14 @@ func slotLinks(t *testing.T, s *Server) [2]string {
 // armed to fire at once went off.
 func runTrialEvent(s *Server, row trialRow, rec trialRecord) error {
 	switch row.event {
-	case evRestart:
+	case trialStarted:
 		s.ResumeTrial(context.Background())
 		synctest.Wait()
-	case evExpire:
+	case trialExpired:
 		expire(s, rec)
-	case evConfirm:
+	case trialConfirming:
 		return sendConfirm(s, rec.Version)
-	case evChange:
+	case trialChanging:
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		return s.refuseOnTrial("a change", false)
@@ -209,7 +246,7 @@ func TestTrialTransitions(t *testing.T) {
 // checkTrialRow checks that what followed the event on s is what row says.
 func checkTrialRow(t *testing.T, s *Server, row trialRow, rec trialRecord, err error, before [2]string, runner *tooltest.Runner) {
 	t.Helper()
-	if row.do == doRefuse {
+	if row.do == trialRefuse {
 		if codeOf(err) != row.code || err == nil || !strings.Contains(err.Error(), row.msg) {
 			t.Errorf("err = %v, want %v %q", err, row.code, row.msg)
 		}
@@ -226,24 +263,24 @@ func checkTrialRow(t *testing.T, s *Server, row trialRow, rec trialRecord, err e
 	after := slotLinks(t, s)
 	running, _ := slot.Version(slotOf(t, s))
 	switch row.do {
-	case doArm, doRefuse:
+	case trialArm, trialRefuse:
 		if !open || !got.sameTrial(rec) {
 			t.Errorf("the record is %+v, open %v; want %+v", got, open, rec)
 		}
 		if after != before {
 			t.Errorf("the slot changed from %v to %v", before, after)
 		}
-		if row.do == doArm && !armed {
+		if row.do == trialArm && !armed {
 			t.Error("the deadline is not armed")
 		}
-	case doRetry:
+	case trialRetry:
 		if !open || got.Attempts != rec.Attempts+1 || !strings.Contains(got.Error, "read the config of the trial's slot") || got.Changed {
 			t.Errorf("the record is %+v, open %v; want the failed attempt", got, open)
 		}
 		if !armed {
 			t.Error("the retry is not armed")
 		}
-	case doFinish, doDrop, doRollback, doConfirm:
+	case trialFinish, trialDrop, trialRollBack, trialConfirm:
 		if open {
 			t.Errorf("the record %+v stays", got)
 		}
@@ -252,18 +289,18 @@ func checkTrialRow(t *testing.T, s *Server, row trialRow, rec trialRecord, err e
 		}
 	}
 	switch row.do {
-	case doFinish:
+	case trialFinish:
 		// Delivering again a config whose delivery never began restarts nothing.
 		if running != rec.Previous || row.slot != slotUnpublished && len(runner.Calls) == 0 {
 			t.Errorf("the node runs %s after %v, want %s delivered again", running, runner.Calls, rec.Previous)
 		}
-	case doDrop:
+	case trialDrop:
 		if after != before || len(runner.Calls) != 0 {
 			t.Errorf("the slot changed from %v to %v, and %v ran", before, after, runner.Calls)
 		}
-	case doRollback:
+	case trialRollBack:
 		checkRolledBack(t, s, rec)
-	case doConfirm:
+	case trialConfirm:
 		if running != rec.Version {
 			t.Errorf("the node runs %s, want %s", running, rec.Version)
 		}
