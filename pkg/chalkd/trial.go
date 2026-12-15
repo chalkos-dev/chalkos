@@ -547,6 +547,8 @@ func (s *Server) applyTrial(ctx context.Context, r applyRequest) (*nodev1.ApplyC
 		return resp, nil
 	}
 	switch {
+	case settled.action == trialArm && settled.err != nil:
+		return nil, fmt.Errorf("%w; the trial of config %s stays open until %s, but its slot could not be read: %v", err, rec.Version, rec.Deadline.UTC().Format(time.RFC3339), settled.err)
 	case settled.action == trialArm:
 		return nil, fmt.Errorf("%w; config %s stays on trial until %s", err, rec.Version, rec.Deadline.UTC().Format(time.RFC3339))
 	case settled.action == trialFinish && ferr != nil:
