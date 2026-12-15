@@ -157,12 +157,18 @@ func WriteScenario(path string, sc Scenario) error {
 	return os.WriteFile(path, data, 0o644)
 }
 
+// savedStep reports whether e is a run's save that changed where a node stands.
+func savedStep(e simnode.Event) bool {
+	return e.Kind == KindRun && strings.HasPrefix(e.Detail, "saved ")
+}
+
 // ResumeAfter are the waits after a crash a sweep resumes after.
 func ResumeAfter(d ...time.Duration) []time.Duration { return d }
 
-// CrashSweep runs the scenario clean, then once per side effect of the clean run and wait of
-// resumeAfter, [0s, 10m] when empty: the side effect's executor crashes right after the node
-// took it, and its run is resumed, as "<run>~resume", after the wait. Each sweep run is a
+// CrashSweep runs the scenario clean, then once per side effect of the clean run, per save of a
+// node's step and per wait of resumeAfter, [0s, 10m] when empty: the executor crashes right after
+// the node took the side effect, or right after its store kept the step, before it sends what the
+// step dispatched; its run is resumed, as "<run>~resume", after the wait. Each sweep run is a
 // subtest, which fails with the invariants that broke, and which check, when set, checks too.
 // Unlike a scripted crash, the sweep is exhaustive for single crashes.
 func CrashSweep(t *testing.T, sc Scenario, resumeAfter []time.Duration, check func(t *testing.T, r *Result)) {
@@ -175,22 +181,29 @@ func CrashSweep(t *testing.T, sc Scenario, resumeAfter []time.Duration, check fu
 	for _, p := range problems {
 		t.Errorf("the clean run: %s", p)
 	}
-	runOf := map[string]Run{}
+	runs := map[string]Run{}
 	for _, r := range sc.runs() {
-		if _, ok := runOf[r.executor()]; !ok {
-			runOf[r.executor()] = r
-		}
+		runs[r.Name] = r
 	}
 	for _, c := range clean.clusters {
 		events := clean.history[c]
+		// running is the run each executor last recorded an event of, a save among them: the run
+		// a side effect or a save of the executor is of, as an executor's runs never overlap.
+		running := map[string]string{}
 		for i, e := range events {
-			r, ok := runOf[e.Executor]
-			if e.Fence == 0 || !ok || r.Cluster != c {
+			if e.Kind == KindRun && e.Run != "" {
+				running[e.Executor] = e.Run
+			}
+			r, ok := runs[running[e.Executor]]
+			if e.Fence == 0 && !savedStep(e) || !ok || r.Cluster != c {
 				continue
 			}
 			sel := Selector{Kind: e.Kind, Node: e.Node}
-			if e.Kind == simnode.KindHook {
+			switch e.Kind {
+			case simnode.KindHook:
 				sel.Hook = e.Hook
+			case KindRun:
+				sel.Run, sel.RunEvent = e.Run, e.Detail
 			}
 			for _, prior := range events[:i+1] {
 				if sel.Matches(prior) {

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -633,7 +634,8 @@ func (rt *runtime) booting() bool {
 
 // recorder is a run's store, in memory, which records the run's changes in its cluster's history
 // as events of the run: "run R started", "paused", "resumed", the final state, "stage S" once a
-// stage runs, and "wave K" once a node of a stage's Kth wave left Pending.
+// stage runs, "wave K" once a node of a stage's Kth wave left Pending, and "saved N STATE STEP"
+// once a save changed where node N stands.
 type recorder struct {
 	store         *engine.MemoryStore
 	c             *simnode.Cluster
@@ -725,7 +727,18 @@ func (r *recorder) changes(rec *engine.Record) []string {
 		}
 		r.state = rec.State
 	}
-	for _, st := range rec.Plan {
+	for i, st := range rec.Plan {
+		// A node's record that changed is a step the run saved before it acts on it: the
+		// dispatch of a side effect, or what the node answered.
+		if r.last != nil {
+			for _, name := range slices.Sorted(maps.Keys(st.Nodes)) {
+				n := st.Nodes[name]
+				if i < len(r.last.Plan) && sameStep(r.last.Plan[i].Nodes[name], n) {
+					continue
+				}
+				out = append(out, strings.TrimSpace(fmt.Sprintf("saved %s %s %s", name, n.State, n.Step)))
+			}
+		}
 		if st.State == engine.Running && !r.stages[st.Stage] {
 			r.stages[st.Stage] = true
 			out = append(out, "stage "+st.Stage)
@@ -747,6 +760,15 @@ func (r *recorder) changes(rec *engine.Record) []string {
 		}
 	}
 	return out
+}
+
+// sameStep reports whether a node's record b stands where a stands: in its state and step, held
+// or not, with the same dispatch and expectation.
+func sameStep(a, b *engine.NodeRecord) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return a.State == b.State && a.Step == b.Step && a.Held == b.Held && a.Dispatched.Equal(b.Dispatched) && sameJSON(a.Expect, b.Expect)
 }
 
 // cloneRecord is a deep copy of rec, through JSON.
