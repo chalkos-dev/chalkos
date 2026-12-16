@@ -50,8 +50,10 @@ against both schemas and compares the redacted results after each image applies 
 A changed default can affect an omitted field even when both images accept the document.
 Set an explicit value to keep the previous behavior. The command writes no documents.
 
-Use `--check` to fail a build on breaking changes, rejected documents on either image or
-different effective values. Review other changes, especially references, secret handling and
+Use `--check` to fail a build on breaking changes, unverified patterns, rejected documents on either image or
+different effective values. A new or changed pattern on an existing field is unverified.
+The check cannot prove the candidate accepts every string the old pattern allowed,
+even if all examples pass. Review other changes, especially references, secret handling and
 CEL rules that read the previous config. This check covers individual document schemas.
 Run full validation and test upgrades and rollback on a VM to exercise rules, facts and effects.
 

@@ -65,6 +65,9 @@ func compareCommand() *cobra.Command {
 			}
 			if check {
 				for _, c := range changes {
+					if c.Severity == kinddiff.Unverified {
+						return errors.New("cannot establish compatibility of changed patterns")
+					}
 					if c.Severity == kinddiff.Breaking {
 						return errors.New("breaking kind changes require migration")
 					}
@@ -78,7 +81,7 @@ func compareCommand() *cobra.Command {
 			return nil
 		},
 	}
-	cmd.Flags().BoolVar(&check, "check", false, "Fail on breaking changes, rejected examples or changed effective values")
+	cmd.Flags().BoolVar(&check, "check", false, "Fail on breaking changes, unverified patterns, rejected examples or changed effective values")
 	cmd.Flags().BoolVar(&asJSON, "json", false, "Write the report as JSON")
 	return cmd
 }

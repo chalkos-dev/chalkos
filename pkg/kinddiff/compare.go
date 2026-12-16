@@ -25,9 +25,11 @@ type Change struct {
 const (
 	// Breaking marks changes that require migration.
 	Breaking = "breaking"
-	review   = "review"
-	migrate  = "Migrate affected documents explicitly and keep the original for fallback."
-	inspect  = "Review affected documents and test the transition on both images."
+	// Unverified marks restrictions whose compatibility cannot be established.
+	Unverified = "unverified"
+	review     = "review"
+	migrate    = "Migrate affected documents explicitly and keep the original for fallback."
+	inspect    = "Review affected documents and test the transition on both images."
 )
 
 // Compare matches kinds by group and name. Each image must supply a single version per kind.
@@ -70,7 +72,7 @@ func Compare(previous, candidate *schema.Schemas) ([]Change, error) {
 			}
 			old, newFields := fields(previous, a), fields(candidate, b)
 			for _, path := range keys(old, newFields) {
-				compareField(path, old[path], newFields[path], emit)
+				compareField(path, lookup(old, path), lookup(newFields, path), emit)
 			}
 		}
 	}
@@ -99,6 +101,20 @@ func keys[T any](a, b map[string]T) []string {
 	return slices.Sorted(maps.Keys(names))
 }
 
+// A collection without items or additionalProperties accepts every
+// value. Compare a newly constrained child against that implicit schema.
+func lookup(fields map[string][]map[string]any, path string) []map[string]any {
+	if nodes := fields[path]; len(nodes) > 0 {
+		return nodes
+	}
+	for _, suffix := range []string{"[]", ".<name>"} {
+		if parent, ok := strings.CutSuffix(path, suffix); ok && len(fields[parent]) > 0 {
+			return []map[string]any{{}}
+		}
+	}
+	return nil
+}
+
 // Keep all branches at a shared anyOf path. Compare child schemas at their own paths.
 func fields(s *schema.Schemas, k schema.Kind) map[string][]map[string]any {
 	result := map[string][]map[string]any{}
@@ -108,11 +124,17 @@ func fields(s *schema.Schemas, k schema.Kind) map[string][]map[string]any {
 		for _, key := range []string{"properties", "$defs", "definitions", "$id", "$schema", "title", "description", "examples", "$comment", "x-chalkos-kind"} {
 			delete(kw, key)
 		}
-		for _, key := range []string{"items", "additionalProperties"} {
-			if _, ok := kw[key].(map[string]any); ok {
-				delete(kw, key)
-			}
+		// WalkSchema visits boolean properties and items, but a boolean
+		// additionalProperties lives on the parent in the compiled schema.
+		if n.Schema.Bool != nil && !*n.Schema.Bool {
+			kw["forbidden"] = true
 		}
+		if kw["additionalProperties"] == false {
+			child := n.Path + ".<name>"
+			result[child] = append(result[child], map[string]any{"forbidden": true})
+		}
+		delete(kw, "additionalProperties")
+		delete(kw, "items")
 		if branches, ok := kw["anyOf"].([]any); ok {
 			kw["anyOf"] = len(branches)
 		}
@@ -138,13 +160,23 @@ func compareField(path string, old, next []map[string]any, emit func(string, str
 		if i < len(old) {
 			a = old[i]
 		}
+		if a["forbidden"] == true && b["forbidden"] != true {
+			emit(path, review, "field allowed", inspect)
+			continue
+		}
 		for _, key := range keys(a, b) {
 			x, had := a[key]
 			y, has := b[key]
-			if had == has && reflect.DeepEqual(x, y) {
+			if had == has && equalJSON(x, y) {
 				continue
 			}
 			switch key {
+			case "pattern":
+				if len(old) > 0 && has {
+					emit(path, Unverified, "pattern changed", "Check previously accepted strings against the new pattern before migrating.")
+				} else if had {
+					emit(path, review, "pattern removed", inspect)
+				}
 			case "enum":
 				if had && has && len(difference(x, y)) == 0 && len(difference(y, x)) == 0 {
 					continue
@@ -193,7 +225,7 @@ func difference(a, b any) []any {
 	right, _ := b.([]any)
 	var out []any
 	for _, v := range left {
-		if !slices.ContainsFunc(right, func(w any) bool { return reflect.DeepEqual(v, w) }) {
+		if !slices.ContainsFunc(right, func(w any) bool { return equalJSON(v, w) }) {
 			out = append(out, v)
 		}
 	}
@@ -203,13 +235,17 @@ func difference(a, b any) []any {
 func tightens(key string, x, y any) bool {
 	switch key {
 	case "type":
-		before, wasSingle := x.(string)
-		after, isSingle := y.(string)
-		return isSingle && (x == nil || wasSingle && !(before == "integer" && after == "number"))
+		before, after := types(x), types(y)
+		for typ := range before {
+			if !after[typ] {
+				return true
+			}
+		}
+		return false
 	case "const":
 		return true
-	case "additionalProperties", "items":
-		return y == false
+	case "forbidden":
+		return y == true
 	case "uniqueItems":
 		return y == true
 	case "minimum", "exclusiveMinimum", "minLength", "minItems", "minProperties", "maximum", "exclusiveMaximum", "maxLength", "maxItems", "maxProperties":
@@ -232,4 +268,51 @@ func tightens(key string, x, y any) bool {
 		return b.Cmp(a) > 0
 	}
 	return false
+}
+
+// JSON Schema includes integers in number. A missing type accepts every type.
+func types(v any) map[string]bool {
+	var names []any
+	switch t := v.(type) {
+	case string:
+		names = []any{t}
+	case []any:
+		names = t
+	default:
+		names = []any{"null", "boolean", "object", "array", "number", "string"}
+	}
+	result := map[string]bool{}
+	for _, name := range names {
+		result[name.(string)] = true
+	}
+	if result["number"] {
+		result["integer"] = true
+	}
+	return result
+}
+
+// Compare JSON numbers exactly, including nested arrays and objects. Keep
+// non-JSON values such as compiled rule annotations structurally comparable.
+func equalJSON(a, b any) bool {
+	switch x := a.(type) {
+	case json.Number:
+		y, ok := b.(json.Number)
+		if !ok {
+			return false
+		}
+		if x == y {
+			return true
+		}
+		left, lok := new(big.Rat).SetString(x.String())
+		right, rok := new(big.Rat).SetString(y.String())
+		return lok && rok && left.Cmp(right) == 0
+	case map[string]any:
+		y, ok := b.(map[string]any)
+		return ok && maps.EqualFunc(x, y, equalJSON)
+	case []any:
+		y, ok := b.([]any)
+		return ok && slices.EqualFunc(x, y, equalJSON)
+	default:
+		return reflect.DeepEqual(a, b)
+	}
 }

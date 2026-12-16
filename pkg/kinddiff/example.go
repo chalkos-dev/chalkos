@@ -1,8 +1,6 @@
 package kinddiff
 
 import (
-	"reflect"
-
 	"github.com/chalkos-dev/chalkos/pkg/config"
 	"github.com/chalkos-dev/chalkos/pkg/schema"
 )
@@ -27,7 +25,7 @@ func Evaluate(previous, candidate *schema.Schemas, source string, d config.Docum
 		return result
 	}
 	docs := config.Redact([]config.Document{config.FromObject(a), config.FromObject(b)}).Documents()
-	if reflect.DeepEqual(docs[0].Object, docs[1].Object) {
+	if equalJSON(docs[0].Object, docs[1].Object) {
 		return result
 	}
 	paths := map[string]bool{}
@@ -42,7 +40,7 @@ func Evaluate(previous, candidate *schema.Schemas, source string, d config.Docum
 	before := defaults(previous, docs[0], paths)
 	after := defaults(candidate, docs[1], paths)
 	for _, path := range keys(before, after) {
-		if !reflect.DeepEqual(before[path], after[path]) {
+		if !equalJSON(before[path], after[path]) {
 			result.Changed = append(result.Changed, path)
 		}
 	}

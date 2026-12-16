@@ -108,3 +108,50 @@ func TestWithheld(t *testing.T) {
 		t.Fatalf("%+v %v", changes, err)
 	}
 }
+
+func TestConstraintChanges(t *testing.T) {
+	for _, tc := range []struct{ before, after, path, severity string }{
+		{"true", "false", "spec.v", Breaking},
+		{"false", "true", "spec.v", review},
+		{`{"type":"array"}`, `{"type":"array","items":{"type":"string"}}`, "spec.v[]", Breaking},
+		{`{"type":"object"}`, `{"type":"object","additionalProperties":{"type":"string"}}`, "spec.v.<name>", Breaking},
+		{`{"type":"array"}`, `{"type":"array","items":{}}`, "", ""},
+		{`{"type":"object","additionalProperties":true}`, `{"type":"object","additionalProperties":{}}`, "", ""},
+		{`{"type":"object","additionalProperties":false}`, `{"type":"object","additionalProperties":{"type":"string"}}`, "spec.v.<name>", review},
+		{`{"type":["string","number"]}`, `{"type":"string"}`, "spec.v", Breaking},
+		{`{"type":"number"}`, `{"type":["integer","null"]}`, "spec.v", Breaking},
+		{`{"type":"integer"}`, `{"type":["number","null"]}`, "spec.v", review},
+		{`{"enum":[1,{"n":[1.25]}]}`, `{"enum":[{"n":[1.250]},1.0]}`, "", ""},
+		{`{"enum":[9007199254740993]}`, `{"enum":[9007199254740992]}`, "spec.v", Breaking},
+		{`{"pattern":"^[a-z]+$"}`, `{"pattern":"^[a-c]+$"}`, "spec.v", Unverified},
+	} {
+		t.Run(tc.after, func(t *testing.T) {
+			a, b := contract(t, "App", "v1", `"v":`+tc.before), contract(t, "App", "v1", `"v":`+tc.after)
+			got, err := Compare(a, b)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.path == "" && len(got) == 0 {
+				return
+			}
+			if len(got) != 1 || got[0].Path != tc.path || got[0].Severity != tc.severity {
+				t.Errorf("%s to %s: %+v", tc.before, tc.after, got)
+			}
+		})
+	}
+}
+
+func TestEffectiveDecimal(t *testing.T) {
+	docs, err := config.Parse(strings.NewReader("apiVersion: app.example.org/v1\nkind: App\nmetadata: {name: demo}\nspec: {}"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := contract(t, "App", "v1", `"n":{"default":1.5}`)
+	for _, number := range []string{"1.50", "1.6"} {
+		b := contract(t, "App", "v1", `"n":{"default":`+number+`}`)
+		got := Evaluate(a, b, "saved", docs[0])
+		if !got.PreviousValid || !got.CandidateValid || (len(got.Changed) > 0) != (number == "1.6") {
+			t.Errorf("%s: %+v", number, got)
+		}
+	}
+}

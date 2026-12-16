@@ -48,3 +48,29 @@ func TestCompare(t *testing.T) {
 		t.Fatalf("%d %s %s", status, out, stderr)
 	}
 }
+
+// A passing example cannot establish that a changed pattern accepts all old strings.
+func TestComparePattern(t *testing.T) {
+	image := func(pattern string) string {
+		dir := t.TempDir()
+		if err := os.Mkdir(filepath.Join(dir, "schemas"), 0755); err != nil {
+			t.Fatal(err)
+		}
+		data := `{"x-chalkos-kind":{"group":"app.example.org","version":"v1","kind":"App"},"properties":{"spec":{"properties":{"key":{"type":"string","pattern":"` + pattern + `"}}}}}`
+		if err := os.WriteFile(filepath.Join(dir, "schemas", "app.example.org_v1_App.json"), []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+		return dir
+	}
+	old, next := image("^[a-z]+$"), image("^[a-c]+$")
+	saved := filepath.Join(t.TempDir(), "saved.yaml")
+	if err := os.WriteFile(saved, []byte("apiVersion: app.example.org/v1\nkind: App\nmetadata: {name: demo}\nspec: {key: abc}\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{old, next}, {old, next, saved}} {
+		status, out, stderr := run(append([]string{"compare", "--check"}, args...)...)
+		if status != 1 || !strings.Contains(out, "unverified app.example.org/App spec.key") || !strings.Contains(stderr, "cannot establish compatibility") {
+			t.Fatalf("%d %s %s", status, out, stderr)
+		}
+	}
+}
