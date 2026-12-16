@@ -85,7 +85,7 @@ func (e *Engine) planStages(ctx context.Context, old *Record) error {
 		stages, planners = append(stages, e.restStage(rest)), append(planners, nil)
 	}
 	e.mu.Lock()
-	e.rec.Plan = stages
+	e.rec.Plan, e.rec.Policies = stages, e.selected
 	e.rec.Plans++
 	if old != nil {
 		keepNodes(e.rec, old)

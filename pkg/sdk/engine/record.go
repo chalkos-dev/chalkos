@@ -67,7 +67,7 @@ type Record struct {
 	Updated  time.Time   `json:"updated,omitzero"`
 	Inputs   Inputs      `json:"inputs,omitzero"`
 	// Policies records the governing orchestration selection per flavor. The empty
-	// key denotes an unflavored image. A nil map predates policy recording.
+	// key denotes an unflavored image. Resume requires evidence for the recorded plan.
 	Policies map[string]PolicySelection `json:"policies,omitzero"`
 	Plan     []Stage                    `json:"plan,omitempty"`
 	// Plans counts the calls of the plan hooks of the run's descriptors: one for each start and

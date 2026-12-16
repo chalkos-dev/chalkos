@@ -40,13 +40,13 @@ func TestResumePreservesHoldOnPolicyChange(t *testing.T) {
 		c.OnCall = nil
 		unlock()
 		changed := acmeDescriptor(t, `"holdNote":"different"`)
-		for _, legacy := range []bool{false, true} {
+		for _, missing := range []bool{false, true} {
 			_, next, _ := acmeLab(t, d)
 			next.Nodes, next.Dial, next.Store, next.Executor = c, c.Dial, store, "controller"
 			attempt := acmeUpgrade(c, acmeImage(t, changed), "db-1")
 			previous := *old
 			reason := "changed from " + want.String() + " to target " + orchestration.APIVersion + " " + orchestration.Digest(changed, acmeHooks(t))
-			if legacy {
+			if missing {
 				previous.Policies = nil
 				reason = "did not record its orchestration policy"
 			}
@@ -94,6 +94,17 @@ func TestReducedScopePolicies(t *testing.T) {
 	}
 	if err := samePolicies(old, next); err != nil {
 		t.Fatal(err)
+	}
+	old.Plan[0].Select = "true"
+	interrupted := *next
+	if err := retainHookPlan(&interrupted, old); err != nil {
+		t.Fatal(err)
+	}
+	if err := samePolicies(&interrupted, old); err != nil {
+		t.Fatalf("restoring original scope after interruption: %v", err)
+	}
+	if err := samePolicies(&interrupted, next); err != nil {
+		t.Fatalf("retrying reduced scope: %v", err)
 	}
 	next.Policies["b"] = PolicySelection{Source: "target", Digest: "changed"}
 	if err := samePolicies(old, next); err == nil {

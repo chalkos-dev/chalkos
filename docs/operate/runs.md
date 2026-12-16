@@ -224,11 +224,34 @@ in the new plan and refuses to omit a node with unfinished work.
 
 Run records now use `engine.chalkos.dev/v1alpha2`. Fence generations are
 decimal strings to preserve all 64 bits in JSON. Older writers require a
-number and cannot overwrite these records. Finish outstanding runs and
-resolve holds with the original client before switching versions. Archive
-the old run directory and use a fresh one only after verifying the cluster
-has no outstanding work. Upgrade controller and CLI writers together.
-There is no automatic conversion of earlier records or trails.
+number and cannot overwrite these records. There is no automatic conversion
+of earlier records or trails. Use a coordinated maintenance window.
+
+1. With the old clients, finish runs, resolve holds and verify every node is
+   reachable. Stop new work. Keep the original credentials, records and trails
+   backed up together. Check the owner of every cluster before changing stores.
+2. For a controller-owned cluster, complete the authorized export and release
+   described below with the old tools. Verify the controller has stopped
+   reconciling it. Keep every CLI handover marker in place until release.
+   Never switch to a fresh directory to bypass a handover. If release fails,
+   stay on the old version.
+3. Stop all writers. For each released or CLI-owned cluster, seed the new
+   directory with a fence-only record like the handback example below.
+   Copy the cluster, executor, generation and any handback marker from the
+   latest authoritative record. Use the new API version and quote the exact
+   decimal generation. Preserve the highest fence across exported and local
+   records. Do not copy the old plan or trail.
+4. A terminal Kubernetes `status.run.record` still uses the old format.
+   Keep the released objects inactive. Import from the new CLI into a fresh
+   namespace with the upgraded controller, verify the handover and retire
+   stale CLI copies. Do not point the new writer at the old status.
+
+Before any new write, a failed deployment can revert to the stopped old
+writers and their original records after confirming ownership. Once a new
+writer takes a fence, never restore a stale backup. Keep writers stopped,
+use the new tools to complete or release the run and recover forward.
+If the old binaries are required, repeat the handback with the latest fence
+and seed the old format offline before enabling a single owner.
 
 If the policy changed, the error shows the recorded and proposed selections.
 A record without policy evidence cannot resume. The refusal leaves the record and

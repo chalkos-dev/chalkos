@@ -63,13 +63,8 @@ func (e *Engine) Resume(ctx context.Context, planned *Record) (context.Context, 
 	rec.Resumes = append(slices.Clone(old.Resumes), attempt)
 	rec.Plans = old.Plans
 	keepNodes(rec, old)
-	// The stages of the resumed run's plan stay recorded until the plan hook's new answer, which
-	// must start with them, replaces them; a refused one leaves them for the next resume.
-	if slices.ContainsFunc(old.Plan, func(st Stage) bool { return st.Select != "" }) {
-		var err error
-		if rec.Plan, err = clonePlan(old.Plan); err != nil {
-			return ctx, taken, err
-		}
+	if err := retainHookPlan(rec, old); err != nil {
+		return ctx, taken, err
 	}
 	e.mu.Lock()
 	e.rec, e.version = rec, taken.Version
@@ -84,6 +79,20 @@ func (e *Engine) Resume(ctx context.Context, planned *Record) (context.Context, 
 		return ctx, taken, e.fail(ctx, err)
 	}
 	return ctx, taken, nil
+}
+
+// Keep the plan and its policy scope together until the hook accepts a
+// replacement. A crash or refused replan must still allow the original scope.
+func retainHookPlan(rec, old *Record) error {
+	if !slices.ContainsFunc(old.Plan, func(st Stage) bool { return st.Select != "" }) {
+		return nil
+	}
+	plan, err := clonePlan(old.Plan)
+	if err != nil {
+		return err
+	}
+	rec.Plan, rec.Policies = plan, old.Policies
+	return nil
 }
 
 // sameInputs refuses a resume whose plan now changes a node the run did not plan, as an upgrade of
