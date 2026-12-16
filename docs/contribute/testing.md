@@ -120,7 +120,8 @@ to be absent, and Kubernetes allows both core and router to be absent.
 The check runs `go mod edit -json` offline using `pkgs.chalkos.go` or the supplied
 `go` package. It reads `flake.lock` through the root input mapping, so a lock node
 can have a different name. A release must match its original tag exactly, including
-hyphens in prerelease tags. A Git pseudo-version must name the first 12 hex digits
+hyphens in prerelease tags. The check strips Go’s `+incompatible` suffix before
+comparing tags. A Git pseudo-version must name the first 12 hex digits
 of the locked commit. The check cannot verify that a remote tag still points at
 that commit. It rejects missing revisions, indirect `follows` paths and replacements
 of the checked requirement. Move both pins together and run the new check alongside

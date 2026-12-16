@@ -1,11 +1,13 @@
 # Git pseudo-versions encode a UTC timestamp and a 12-digit commit prefix.
 # A prerelease tag can itself contain several hyphens.
 def pseudo:
-  test("^v[0-9]+\\.(0\\.0-|[0-9]+\\.[0-9]+-([^+]*\\.)?0\\.)[0-9]{14}-[a-f0-9]{12}(\\+incompatible)?$");
+  test("^v[0-9]+\\.(0\\.0-|[0-9]+\\.[0-9]+-([^+]*\\.)?0\\.)[0-9]{14}-[a-f0-9]{12}$");
 
-def matches($want; $rev; $ref):
+def matches($version; $rev; $ref):
+  # Go adds this suffix to versions of modules without a major-version path.
+  ($version | rtrimstr("+incompatible")) as $want |
   if $want | pseudo then
-    $rev[:12] == ($want | split("+")[0] | split("-")[-1])
+    $rev[:12] == ($want | split("-")[-1])
   else
     $ref == $want
   end;

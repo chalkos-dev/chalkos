@@ -61,6 +61,22 @@ pkgs.runCommand "chalkos-go-input-pins" { } ''
   test -e ${check { }}
   test -e ${
     check {
+      version = "v2.0.0+incompatible";
+      ref = "v2.0.0";
+    }
+  }
+  test -e ${
+    check {
+      version = "v2.0.1-0.20260102030405-1234567890ab+incompatible";
+      ref = null;
+    }
+  }
+  ${refused {
+    version = "v2.0.0+incompatible";
+    ref = "v2.0.1";
+  } "but flake.lock pins"}
+  test -e ${
+    check {
       version = prerelease;
       ref = prerelease;
     }
