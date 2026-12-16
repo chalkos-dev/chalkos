@@ -1,0 +1,110 @@
+package kinddiff
+
+import (
+	"encoding/json"
+	"fmt"
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/chalkos-dev/chalkos/pkg/config"
+	"github.com/chalkos-dev/chalkos/pkg/schema"
+)
+
+func contract(t *testing.T, name, version, properties string) *schema.Schemas {
+	t.Helper()
+	raw := fmt.Sprintf(`{"x-chalkos-kind":{"group":"app.example.org","version":%q,"kind":%q},"type":"object","properties":{"spec":{"type":"object","properties":{%s}}}}`, version, name, properties)
+	s, err := schema.LoadFiles(map[string][]byte{"app.example.org_" + version + "_" + name + ".json": []byte(raw)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+func TestChanges(t *testing.T) {
+	for _, test := range []struct{ old, next, path, severity, what string }{
+		{`"mode":{"type":"string"}`, "", "spec.mode", Breaking, "field removed"},
+		{"", `"mode":{"default":"private"}`, "spec.mode", review, "default changed"},
+		{`"mode":{"enum":["a","b"]}`, `"mode":{"enum":["a"]}`, "spec.mode", Breaking, "enum tightened"},
+		{`"n":{"minimum":9007199254740992}`, `"n":{"minimum":9007199254740993}`, "spec.n", Breaking, "minimum tightened"},
+		{`"n":{"type":"integer"}`, `"n":{"type":"integer","x-chalkos-rules":[{"rule":"self == oldSelf","description":"private"}]}`, "spec.n", review, "x-chalkos-rules changed"},
+		{`"target":{"type":"string"}`, `"target":{"type":"string","x-chalkos-ref":{"apiVersion":"app.example.org/v1","kind":"App"}}`, "spec.target", review, "reference changed"},
+		{`"o":{"type":"object"}`, `"o":{"type":"object","required":["n"]}`, "spec.o.n", Breaking, "field now required"},
+	} {
+		t.Run(test.what, func(t *testing.T) {
+			a, b := contract(t, "App", "v1", test.old), contract(t, "App", "v1", test.next)
+			changes, err := Compare(a, b)
+			if err != nil {
+				t.Fatal(err)
+			}
+			data, _ := json.Marshal(changes)
+			if strings.Contains(string(data), "private") {
+				t.Fatal("exposed schema values")
+			}
+			for _, c := range changes {
+				if c.Kind == "app.example.org/App" && c.Path == test.path && c.Severity == test.severity && c.Change == test.what && c.Guidance != "" {
+					return
+				}
+			}
+			t.Fatalf("got %+v", changes)
+		})
+	}
+}
+
+func TestIdentity(t *testing.T) {
+	a := contract(t, "App", "v1", "")
+	for _, test := range []struct {
+		name, version string
+		count         int
+	}{
+		{"App", "v1", 0}, {"App", "v2", 1}, {"Renamed", "v1", 2},
+	} {
+		changes, err := Compare(a, contract(t, test.name, test.version, ""))
+		if err != nil || len(changes) != test.count || len(changes) > 0 && changes[0].Severity != Breaking {
+			t.Fatalf("%+v %v", changes, err)
+		}
+	}
+}
+
+func TestEffectiveDefaultsAndFallback(t *testing.T) {
+	a := contract(t, "App", "v1", `"mode":{"default":"private","enum":["private","old"]}`)
+	b := contract(t, "App", "v1", `"mode":{"default":"new","enum":["private","new"]}`)
+	for _, test := range []struct {
+		spec           string
+		valid, changed bool
+	}{
+		{`{}`, true, true}, {`{"mode":"private"}`, true, false}, {`{"mode":"old"}`, false, false},
+	} {
+		docs, err := config.Parse(strings.NewReader("apiVersion: app.example.org/v1\nkind: App\nmetadata: {name: demo}\nspec: " + test.spec))
+		if err != nil {
+			t.Fatal(err)
+		}
+		before, _ := json.Marshal(docs)
+		got := Evaluate(a, b, "saved", docs[0])
+		after, _ := json.Marshal(docs)
+		if !got.PreviousValid || got.CandidateValid != test.valid || (len(got.Changed) > 0) != test.changed || test.changed && !reflect.DeepEqual(got.Changed, []string{"spec.mode"}) || string(before) != string(after) {
+			t.Fatalf("%s: %+v", test.spec, got)
+		}
+	}
+}
+
+func TestEnumOrderAndNumericTypes(t *testing.T) {
+	a := contract(t, "App", "v1", `"mode":{"enum":["a","b"]},"limit":{"type":"number"}`)
+	b := contract(t, "App", "v1", `"mode":{"enum":["b","a"]},"limit":{"type":"integer"}`)
+	changes, err := Compare(a, b)
+	if err != nil || len(changes) != 1 || changes[0].Path != "spec.limit" || changes[0].Severity != Breaking {
+		t.Fatalf("%+v %v", changes, err)
+	}
+}
+
+func TestWithheld(t *testing.T) {
+	a := contract(t, "App", "v1", "")
+	b, err := schema.LoadFiles(map[string][]byte{"app.example.org_v1_App.json": []byte(`{"x-chalkos-kind":{"group":"app.example.org","version":"v1","kind":"App","withheld":true},"type":"object","properties":{"spec":{"type":"object","properties":{}}}}`)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	changes, err := Compare(a, b)
+	if err != nil || len(changes) != 1 || changes[0].Change != "withheld changed" {
+		t.Fatalf("%+v %v", changes, err)
+	}
+}

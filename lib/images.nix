@@ -201,6 +201,30 @@ in
 {
   inherit mkImage mkImages mkInstaller;
 
+  # Check two image directories against saved, non-secret config fixtures.
+  checkKindContracts =
+    {
+      pkgs,
+      previous,
+      candidate,
+      examples ? [ ],
+      chalkbuild ? pkgs.chalkos.chalkbuild,
+    }:
+    pkgs.runCommand "chalkos-kind-contracts.json" { nativeBuildInputs = [ chalkbuild ]; } ''
+      chalkbuild compare --check --json -- ${
+        lib.escapeShellArgs (
+          [
+            previous
+            candidate
+          ]
+          ++ examples
+        )
+      } > "$out" || {
+        cat "$out" >&2
+        exit 1
+      }
+    '';
+
   # The images matching every field given, platform or flavor.
   selectImages =
     selection: images:
