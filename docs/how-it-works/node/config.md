@@ -290,7 +290,7 @@ STATE holds the complete set while the files stay as short as their authors wrot
 Both also check the image's [change rules](../../build/guard-changes.md). chalkd runs every rule.
 chalkctl runs those that read no facts about the node, `validate` without the node's config and
 `config apply` with the config the node serves, so a change a rule refuses fails before it is sent.
-Only chalkd runs the image's renderers and their checks, its
+chalkctl also runs validators linked by its flavors. Only chalkd runs the image's renderers and their checks, extension
 [validators](../../build/validate-config.md) and the rules that read facts, so a set chalkctl accepts can still be refused on delivery. A renderer repeats a check
 of the schemas, the rules or the validators only where a bad value would break its output, such as
 a line break in a networkd unit's value. Such a check fails with `internal error: ...`, which a
@@ -299,6 +299,28 @@ checked config never causes.
 every check of a delivery and changes nothing. chalkd answers with what the delivery would do: the
 config versions, the outputs that change, the effects with what fires each, and the storage
 changes.
+
+### Reading the offline validation report
+
+In `chalkctl validate -o json`, each node's `valid` covers its local checks only.
+Check cluster disagreements separately. Once SDK validation starts, `report`
+lists the stages reached, even on failure. Its `schemaDigest` identifies the
+schema files and rules. Use the image reference or root hash for the build.
+
+Each entry in `report.checks` is `passed`, `failed`, `inapplicable` or
+`unavailable`. A `rule` entry names its kind and, for field rules, its path.
+`PREVIOUS_CONFIG` means a comparison needs the running config. A rule using
+`oldSelf` skips the comparison locally, while a rule reading `oldDocuments`
+can still run against empty history. `RUNTIME_FACTS` requires the node.
+`IMAGE_PROGRAMS` leaves extension validators and rendering to the image.
+`ENCRYPTED_SOURCE` means validate used placeholders.
+
+Use the node's `preflight` command with the same cluster files and credentials
+to check the running image. Use `stagedPreflight` for the inactive slot.
+Without a staged image that command only previews a pending delivery.
+The staged image renders outputs and applies effects when it boots. Check
+readiness then. The SDK returns this scope from `sdk.CheckWithReport` and
+exposes it to delivery clients through `deliver.Output.Checked`.
 
 ## chalkctl delivers a whole set at a time
 
