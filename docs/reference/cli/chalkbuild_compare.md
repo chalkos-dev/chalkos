@@ -15,7 +15,7 @@ Compare schemas by group and kind. Check saved YAML documents independently agai
 
 | Flag | Type | Default | Description |
 | --- | --- | --- | --- |
-| `--check`{ #flag-check } | boolean | `false` | Fail on breaking changes, unverified patterns, rejected examples or changed effective values. |
+| `--check`{ #flag-check } | boolean | `false` | Fail on breaking changes, unverified patterns or formats, rejected examples or changed effective values. |
 | `--json`{ #flag-json } | boolean | `false` | Write the report as JSON. |
 
 ## Examples

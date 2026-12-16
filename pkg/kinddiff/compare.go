@@ -108,7 +108,14 @@ func lookup(fields map[string][]map[string]any, path string) []map[string]any {
 		return nodes
 	}
 	for _, suffix := range []string{"[]", ".<name>"} {
-		if parent, ok := strings.CutSuffix(path, suffix); ok && len(fields[parent]) > 0 {
+		if parent, ok := strings.CutSuffix(path, suffix); ok {
+			ancestors := lookup(fields, parent)
+			if len(ancestors) == 0 {
+				return nil
+			}
+			if len(ancestors) == 1 && ancestors[0]["forbidden"] == true {
+				return ancestors
+			}
 			return []map[string]any{{}}
 		}
 	}
@@ -137,6 +144,7 @@ func fields(s *schema.Schemas, k schema.Kind) map[string][]map[string]any {
 		delete(kw, "items")
 		if branches, ok := kw["anyOf"].([]any); ok {
 			kw["anyOf"] = len(branches)
+			kw["accepts null"] = n.Schema.Validate(nil) == nil
 		}
 		if rules := n.Annotations().KindRules; len(rules) > 0 {
 			kw["kind rules"] = rules
@@ -154,6 +162,10 @@ func compareField(path string, old, next []map[string]any, emit func(string, str
 	}
 	if len(old) == 0 {
 		emit(path, review, "field added", inspect)
+	} else if old[0]["accepts null"] == true && (next[0]["accepts null"] == false || !types(next[0]["type"])["null"]) {
+		// A nullable anyOf and its branches share a path. Test the parent
+		// separately so reordering or dropping branches cannot hide lost nulls.
+		emit(path, Breaking, "null no longer accepted", migrate)
 	}
 	for i, b := range next {
 		a := map[string]any{}
@@ -171,11 +183,13 @@ func compareField(path string, old, next []map[string]any, emit func(string, str
 				continue
 			}
 			switch key {
-			case "pattern":
+			case "accepts null":
+				continue
+			case "pattern", "format":
 				if len(old) > 0 && has {
-					emit(path, Unverified, "pattern changed", "Check previously accepted strings against the new pattern before migrating.")
+					emit(path, Unverified, key+" changed", "Check previously accepted strings against the new "+key+" before migrating.")
 				} else if had {
-					emit(path, review, "pattern removed", inspect)
+					emit(path, review, key+" removed", inspect)
 				}
 			case "enum":
 				if had && has && len(difference(x, y)) == 0 && len(difference(y, x)) == 0 {

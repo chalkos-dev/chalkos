@@ -155,3 +155,31 @@ func TestEffectiveDecimal(t *testing.T) {
 		}
 	}
 }
+
+func TestCollectionAndStringConstraints(t *testing.T) {
+	for _, tc := range []struct{ before, after, want string }{
+		{`{"type":"object","additionalProperties":false}`, `{"type":"object","additionalProperties":{"type":"object","additionalProperties":{"type":"string"}}}`, ""},
+		{`{"type":"array","items":false}`, `{"type":"array","items":{"type":"object","additionalProperties":{"type":"array","items":{"type":"string"}}}}`, ""},
+		{`{"type":"string"}`, `{"type":"string","format":"ip"}`, Unverified},
+		{`{"anyOf":[{"type":"string"},{"type":"null"}]}`, `{"type":"string"}`, Breaking},
+		{`{"anyOf":[{"type":"string"},{"type":"null"}]}`, `{"anyOf":[{"type":"boolean"},{"type":"string"}]}`, Breaking},
+		{`{"anyOf":[{"type":"string"},{"type":"null"}]}`, `{"anyOf":[{"type":"null"},{"type":"string"}]}`, ""},
+	} {
+		t.Run(tc.after, func(t *testing.T) {
+			a, b := contract(t, "App", "v1", `"v":`+tc.before), contract(t, "App", "v1", `"v":`+tc.after)
+			changes, err := Compare(a, b)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got string
+			for _, c := range changes {
+				if c.Severity == Breaking || c.Severity == Unverified {
+					got = c.Severity
+				}
+			}
+			if got != tc.want {
+				t.Errorf("%s to %s: %+v", tc.before, tc.after, changes)
+			}
+		})
+	}
+}
