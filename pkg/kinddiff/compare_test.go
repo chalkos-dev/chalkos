@@ -158,6 +158,16 @@ func TestEffectiveDecimal(t *testing.T) {
 
 func TestCollectionAndStringConstraints(t *testing.T) {
 	for _, tc := range []struct{ before, after, want string }{
+		{`{"anyOf":[{"type":"string"},{"type":"null"}]}`, `{"enum":["x"]}`, Breaking},
+		{`{"anyOf":[{"type":"string"},{"type":"null"}]}`, `false`, Breaking},
+		{`{"anyOf":[{"type":"string"},{"type":"null"}]}`, `{"enum":["x",null]}`, ""},
+		{`{"type":"string","format":"ip"}`, `{"anyOf":[{"type":"null"},{"type":"string","format":"ip"}]}`, ""},
+		{`{"type":"string","format":"ip"}`, `{"anyOf":[{"type":"null"},{"type":"string","format":"ipv4"}]}`, Unverified},
+		{`{"additionalProperties":false}`, `{"additionalProperties":{"anyOf":[{"type":"string","format":"ip"},{"type":"null"}]}}`, ""},
+		{`{"type":"string","additionalProperties":{"type":"string"}}`, `{"type":"string","additionalProperties":false}`, ""},
+		{`{"type":"string"}`, `{"type":"string","items":{"type":"object","additionalProperties":false}}`, ""},
+		{`{"type":"string"}`, `{"type":["string","array"],"items":{"type":"number"}}`, ""},
+		{`{"type":["string","array"]}`, `{"type":["string","array"],"items":false}`, Breaking},
 		{`{"type":"object","additionalProperties":false}`, `{"type":"object","additionalProperties":{"type":"object","additionalProperties":{"type":"string"}}}`, ""},
 		{`{"type":"array","items":false}`, `{"type":"array","items":{"type":"object","additionalProperties":{"type":"array","items":{"type":"string"}}}}`, ""},
 		{`{"type":"string"}`, `{"type":"string","format":"ip"}`, Unverified},

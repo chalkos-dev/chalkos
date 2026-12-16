@@ -107,25 +107,50 @@ func lookup(fields map[string][]map[string]any, path string) []map[string]any {
 	if nodes := fields[path]; len(nodes) > 0 {
 		return nodes
 	}
-	for _, suffix := range []string{"[]", ".<name>"} {
+	for _, step := range []string{schema.ItemStep, schema.ValueStep} {
+		suffix := step
+		if step == schema.ValueStep {
+			suffix = "." + step
+		}
 		if parent, ok := strings.CutSuffix(path, suffix); ok {
 			ancestors := lookup(fields, parent)
 			if len(ancestors) == 0 {
 				return nil
 			}
-			if len(ancestors) == 1 && ancestors[0]["forbidden"] == true {
-				return ancestors
+			if len(ancestors) == 1 && !admitsChild(ancestors[0], step) {
+				return []map[string]any{{"forbidden": true}}
 			}
-			return []map[string]any{{}}
+			return []map[string]any{{"accepts null": true}}
 		}
 	}
 	return nil
+}
+
+func admitsChild(parent map[string]any, step string) bool {
+	if parent["forbidden"] == true {
+		return false
+	}
+	switch step {
+	case schema.ItemStep:
+		return types(parent["type"])["array"]
+	case schema.ValueStep:
+		return types(parent["type"])["object"]
+	}
+	return true
 }
 
 // Keep all branches at a shared anyOf path. Compare child schemas at their own paths.
 func fields(s *schema.Schemas, k schema.Kind) map[string][]map[string]any {
 	result := map[string][]map[string]any{}
 	s.WalkSchema(k.APIVersion, k.Kind, func(n schema.Node) bool {
+		// The walk visits a branch immediately before its children. Ignore
+		// collection keywords that cannot apply to this parent's type.
+		if depth := len(n.Field); depth > 0 {
+			parent := result[schema.FieldPath(n.Field[:depth-1])]
+			if !admitsChild(parent[len(parent)-1], n.Field[depth-1]) {
+				return false
+			}
+		}
 		kw := map[string]any{}
 		maps.Copy(kw, n.Keywords())
 		for _, key := range []string{"properties", "$defs", "definitions", "$id", "$schema", "title", "description", "examples", "$comment", "x-chalkos-kind"} {
@@ -136,7 +161,7 @@ func fields(s *schema.Schemas, k schema.Kind) map[string][]map[string]any {
 		if n.Schema.Bool != nil && !*n.Schema.Bool {
 			kw["forbidden"] = true
 		}
-		if kw["additionalProperties"] == false {
+		if kw["additionalProperties"] == false && admitsChild(kw, schema.ValueStep) {
 			child := n.Path + ".<name>"
 			result[child] = append(result[child], map[string]any{"forbidden": true})
 		}
@@ -144,15 +169,39 @@ func fields(s *schema.Schemas, k schema.Kind) map[string][]map[string]any {
 		delete(kw, "items")
 		if branches, ok := kw["anyOf"].([]any); ok {
 			kw["anyOf"] = len(branches)
-			kw["accepts null"] = n.Schema.Validate(nil) == nil
 		}
+		kw["accepts null"] = n.Schema.Validate(nil) == nil
 		if rules := n.Annotations().KindRules; len(rules) > 0 {
 			kw["kind rules"] = rules
 		}
 		result[n.Path] = append(result[n.Path], kw)
 		return true
 	})
+	for _, nodes := range result {
+		normalizeNullableString(nodes)
+	}
 	return result
+}
+
+// The generator wraps a nullable string in anyOf. A pattern or format
+// on its sole string branch still applies to every accepted string.
+func normalizeNullableString(nodes []map[string]any) {
+	if len(nodes) != 3 || nodes[0]["anyOf"] != 2 {
+		return
+	}
+	str, other := nodes[1], nodes[2]
+	if str["type"] == "null" {
+		str, other = other, str
+	}
+	if str["type"] != "string" || other["type"] != "null" {
+		return
+	}
+	for _, key := range []string{"pattern", "format"} {
+		if value, ok := str[key]; ok && nodes[0][key] == nil {
+			nodes[0][key] = value
+			delete(str, key)
+		}
+	}
 }
 
 func compareField(path string, old, next []map[string]any, emit func(string, string, string, string)) {
@@ -162,7 +211,12 @@ func compareField(path string, old, next []map[string]any, emit func(string, str
 	}
 	if len(old) == 0 {
 		emit(path, review, "field added", inspect)
-	} else if old[0]["accepts null"] == true && (next[0]["accepts null"] == false || !types(next[0]["type"])["null"]) {
+	} else if len(old) == 1 && old[0]["forbidden"] == true {
+		if next[0]["forbidden"] != true {
+			emit(path, review, "field allowed", inspect)
+		}
+		return
+	} else if (len(old) > 1 || len(next) > 1) && old[0]["accepts null"] == true && next[0]["accepts null"] != true {
 		// A nullable anyOf and its branches share a path. Test the parent
 		// separately so reordering or dropping branches cannot hide lost nulls.
 		emit(path, Breaking, "null no longer accepted", migrate)
