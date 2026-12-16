@@ -80,6 +80,7 @@ nav = [
     { "Extensions" = [
       { "First extension" = "build/first-extension.md" },
       { "Develop an extension" = "build/develop-an-extension.md" },
+      { "Extension SDK" = "build/extension-sdk.md" },
       { "Declare a kind" = "build/declare-a-kind.md" },
       { "Read config" = "build/read-config.md" },
       { "Render config" = "build/render-config.md" },
