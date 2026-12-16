@@ -144,23 +144,6 @@ func trailPath(dir, cluster, run string) string {
 	return filepath.Join(trailsDir(dir, cluster), run+".jsonl")
 }
 
-// oldTrailPath is where the previous release kept the trail of cluster's run in dir.
-func oldTrailPath(dir, cluster string) string { return filepath.Join(dir, cluster+".trail.jsonl") }
-
-// trailFile is the file that holds the trail of run, a run of cluster in dir: its trail file, or,
-// while that does not exist, <cluster>.trail.jsonl, where the previous release kept the trail of
-// the record's run. Save removes that file once the record names another run, so a new run's
-// trail is always its own file.
-func trailFile(dir, cluster, run string) string {
-	path := trailPath(dir, cluster, run)
-	if _, err := os.Lstat(path); errors.Is(err, fs.ErrNotExist) {
-		if _, err := os.Lstat(oldTrailPath(dir, cluster)); err == nil {
-			return oldTrailPath(dir, cluster)
-		}
-	}
-	return path
-}
-
 // version is the version of a record's content, a hash of it.
 func version(data []byte) string {
 	sum := sha256.Sum256(data)
@@ -197,7 +180,7 @@ func (s *FileStore) Load(context.Context) (*Record, string, error) {
 // Save replaces the record whole, synced, unless it moved on from version, and then removes the
 // trails of every other run.
 func (s *FileStore) Save(_ context.Context, rec *Record, v string) (string, error) {
-	old, current, err := readRecordFile(s.recordPath())
+	_, current, err := readRecordFile(s.recordPath())
 	if err != nil {
 		return "", err
 	}
@@ -215,17 +198,12 @@ func (s *FileStore) Save(_ context.Context, rec *Record, v string) (string, erro
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.run = rec.ID
-	s.collectTrails(old == nil || old.ID != rec.ID)
+	s.collectTrails()
 	return version(data), nil
 }
 
-// collectTrails removes the trails of runs other than s.run, and, when the save started a new run,
-// <cluster>.trail.jsonl, the previous release's trail of the run before it. The record is saved by
-// then, so it ignores errors; the next save tries the other runs' trails again.
-func (s *FileStore) collectTrails(newRun bool) {
-	if newRun {
-		os.Remove(oldTrailPath(s.dir, s.cluster))
-	}
+// collectTrails removes older runs' trails after the record is durable.
+func (s *FileStore) collectTrails() {
 	entries, _ := os.ReadDir(trailsDir(s.dir, s.cluster))
 	for _, e := range entries {
 		if s.run == "" || e.Name() != s.run+".jsonl" {
@@ -245,7 +223,7 @@ func (s *FileStore) Trail(_ context.Context, e TrailEntry) error {
 	if s.run == "" {
 		return errors.New("no run record names the run of the trail")
 	}
-	path := trailFile(s.dir, s.cluster, s.run)
+	path := trailPath(s.dir, s.cluster, s.run)
 	line = append(line, '\n')
 	f, err := os.OpenFile(path, os.O_RDWR, 0)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -299,14 +277,12 @@ func ReadRecord(dir, cluster string) (*Record, error) {
 }
 
 // ReadTrail reads the trail of run, a run of cluster in dir, which a FileStore wrote; none without
-// one. A run the previous release started keeps its trail in <cluster>.trail.jsonl, as trailFile
-// says. A line that does not decode, and a last line a crash cut short, are left out with a
-// warning each.
+// one. A malformed line or a torn last append is skipped with a warning.
 func ReadTrail(dir, cluster, run string) (trail []TrailEntry, warnings []string, err error) {
 	if run == "" {
 		return nil, nil, nil
 	}
-	path := trailFile(dir, cluster, run)
+	path := trailPath(dir, cluster, run)
 	data, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil, nil

@@ -56,12 +56,12 @@ A shortened record of an upgrade that failed on its second voter:
 
 ```json
 {
-  "apiVersion": "engine.chalkos.dev/v1alpha1",
+  "apiVersion": "engine.chalkos.dev/v1alpha2",
   "id": "db-20261203-43",
   "cluster": "db",
   "kind": "upgrade",
   "executor": "chalkctl/alice@x1#3f9a",
-  "fence": {"cluster": "db", "generation": 43, "executor": "chalkctl/alice@x1#3f9a"},
+  "fence": {"cluster": "db", "generation": "43", "executor": "chalkctl/alice@x1#3f9a"},
   "state": "Failed",
   "inputs": {
     "command": "chalkctl upgrade --max-unavailable 1",
@@ -222,14 +222,16 @@ A resume can omit finished nodes. When it omits an entire flavor, the previous
 selection remains in the resume history. The engine still checks each flavor
 in the new plan and refuses to omit a node with unfinished work.
 
-Use the same chalkctl release for every writer of a run directory until the
-run finishes. An older client can discard policy evidence even when it only
-updates a fence, for example during config confirmation. Upgrading the client
-again cannot restore that evidence.
+Run records now use `engine.chalkos.dev/v1alpha2`. Fence generations are
+decimal strings to preserve all 64 bits in JSON. Older writers require a
+number and cannot overwrite these records. Finish outstanding runs and
+resolve holds with the original client before switching versions. Archive
+the old run directory and use a fresh one only after verifying the cluster
+has no outstanding work. Upgrade controller and CLI writers together.
+There is no automatic conversion of earlier records or trails.
 
 If the policy changed, the error shows the recorded and proposed selections.
-Older records without `policies` remain readable, but the engine cannot verify
-their policy and refuses to resume them. The refusal leaves the record and
+A record without policy evidence cannot resume. The refusal leaves the record and
 fence intact. Use `chalkctl runs describe` to review the last steps and open
 holds. Restore the original policy to resume a recorded selection, or reconcile
 the affected nodes and resolve outstanding holds before starting a fresh run
@@ -438,9 +440,9 @@ handover: runs/db.json records that the controller at kubernetes://admin@lab/cha
 
 ```json
 {
-  "apiVersion": "engine.chalkos.dev/v1alpha1",
+  "apiVersion": "engine.chalkos.dev/v1alpha2",
   "cluster": "db",
-  "fence": {"cluster": "db", "generation": 44, "executor": "chalkctl/bob@x2#9a1c"},
+  "fence": {"cluster": "db", "generation": "44", "executor": "chalkctl/bob@x2#9a1c"},
   "handover": {"to": "kubernetes://admin@lab/chalkos", "at": "2026-12-10T14:02:11Z"}
 }
 ```
@@ -539,9 +541,9 @@ The record of an export without such a node:
 
 ```json
 {
-  "apiVersion": "engine.chalkos.dev/v1alpha1",
+  "apiVersion": "engine.chalkos.dev/v1alpha2",
   "cluster": "db",
-  "fence": {"cluster": "db", "generation": 71, "executor": "controller/chalkos-controller-7d9f/db"},
+  "fence": {"cluster": "db", "generation": "71", "executor": "controller/chalkos-controller-7d9f/db"},
   "handover": {"from": "kubernetes://admin@lab/chalkos", "at": "2026-12-11T09:40:02Z"}
 }
 ```
