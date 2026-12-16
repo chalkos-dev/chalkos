@@ -227,6 +227,7 @@ type Engine struct {
 
 	req      Request
 	policies map[string]Policy
+	selected map[string]PolicySelection
 	// flagsOf is the run whose descriptor flags a confirmation without a plan follows, as
 	// ConfirmFlags gives them.
 	flagsOf string

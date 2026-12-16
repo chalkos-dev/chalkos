@@ -313,8 +313,17 @@ func (a *app) runsDescribe(ctx context.Context, f runsDescribeFlags) error {
 	if rec.Inputs.Command != "" {
 		fmt.Fprintf(a.stdout, "command: %s\n", rec.Inputs.Command)
 	}
+	if rec.Policies == nil {
+		fmt.Fprintln(a.stdout, "orchestration policy: not recorded")
+	}
+	for _, fl := range slices.Sorted(maps.Keys(rec.Policies)) {
+		fmt.Fprintf(a.stdout, "orchestration policy (%s): %s\n", cmp.Or(fl, "unflavored"), rec.Policies[fl])
+	}
 	for _, r := range rec.Resumes {
 		fmt.Fprintf(a.stdout, "resumed %s by %s, fence %s\n", r.At.UTC().Format(time.RFC3339), r.Executor, r.Fence)
+		for _, fl := range slices.Sorted(maps.Keys(r.PreviousPolicies)) {
+			fmt.Fprintf(a.stdout, "  previous orchestration policy (%s): %s\n", cmp.Or(fl, "unflavored"), r.PreviousPolicies[fl])
+		}
 	}
 	if rec.Degraded != "" {
 		fmt.Fprintf(a.stdout, "started degraded: %s\n", rec.Degraded)

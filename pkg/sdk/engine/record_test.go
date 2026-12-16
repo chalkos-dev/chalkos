@@ -65,7 +65,7 @@ func TestRecordRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := `{"apiVersion":"engine.chalkos.dev/v1alpha1","cluster":"lab","fence":{"cluster":"lab","generation":1}}`; string(bare) != want {
+	if want := `{"apiVersion":"engine.chalkos.dev/v1alpha2","cluster":"lab","fence":{"cluster":"lab","generation":"1"}}`; string(bare) != want {
 		t.Errorf("a fence's record is %s, want %s", bare, want)
 	}
 }
@@ -110,6 +110,27 @@ func TestEndTrial(t *testing.T) {
 	}{{nil, "n1", "v2", "v1"}, {open(Succeeded), "n2", "v2", "v1"}, {open(Succeeded), "n1", "v3", "v1"}, {open(Succeeded), "n1", "v2", "v3"}} {
 		if EndTrial(tc.rec, tc.name, &nodev1.ConfigTrial{Version: tc.version, PreviousVersion: tc.of}, true) {
 			t.Errorf("EndTrial(%s, %s from %s) changed a record of another trial", tc.name, tc.version, tc.of)
+		}
+	}
+}
+
+func TestRecordWriterBoundary(t *testing.T) {
+	rec := Record{APIVersion: APIVersion, Fence: RecordFence{Generation: ^uint64(0)}, Policies: map[string]PolicySelection{"db": {Source: "target"}}}
+	data, err := json.Marshal(rec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var old struct{ Fence struct{ Generation uint64 } }
+	if err := json.Unmarshal(data, &old); err == nil {
+		t.Fatal("pre-policy writer could decode the record")
+	}
+	var got Record
+	if err := json.Unmarshal(data, &got); err != nil || !reflect.DeepEqual(got, rec) {
+		t.Fatalf("round trip: %+v, %v", got, err)
+	}
+	for _, raw := range []string{`{"apiVersion":"engine.chalkos.dev/v1alpha1","fence":{"generation":1}}`, `{"apiVersion":"future","fence":{"generation":"1"}}`} {
+		if err := json.Unmarshal([]byte(raw), &got); err == nil {
+			t.Fatalf("accepted %s", raw)
 		}
 	}
 }
