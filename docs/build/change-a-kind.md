@@ -52,8 +52,13 @@ Set an explicit value to keep the previous behavior. The command writes no docum
 
 Use `--check` to fail a build on breaking changes, unverified patterns or formats, rejected documents on either image or
 different effective values. A new or changed pattern or format on an existing field is unverified
-when the schema walk reaches it. The walk follows properties, array items, map values and
-`anyOf` branches. Changes inside `allOf` or `oneOf` are reported for review and can pass
+when the schema walk reaches it and the field already accepted strings. The walk follows
+properties, array items, map values and `anyOf` branches. When only one alternative accepts
+strings, making that field nullable preserves its existing pattern and format. The same
+rule applies to required members of the sole object alternative. For example, adding a
+required member to a nullable object breaks compatibility even though null remains valid.
+
+Review overlapping alternatives separately. Changes inside `allOf` or `oneOf` are reported for review and can pass
 `--check` even if a nested pattern rejects previously valid strings. Supply examples that
 exercise these constraints.
 The check cannot prove the candidate accepts every string the old schema allowed,

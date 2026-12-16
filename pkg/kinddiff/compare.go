@@ -117,7 +117,7 @@ func lookup(fields map[string][]map[string]any, path string) []map[string]any {
 			if len(ancestors) == 0 {
 				return nil
 			}
-			if len(ancestors) == 1 && !admitsChild(ancestors[0], step) {
+			if singleSchema(ancestors) && !admitsChild(ancestors[0], step) {
 				return []map[string]any{{"forbidden": true}}
 			}
 			return []map[string]any{{"accepts null": true}}
@@ -167,8 +167,11 @@ func fields(s *schema.Schemas, k schema.Kind) map[string][]map[string]any {
 		}
 		delete(kw, "additionalProperties")
 		delete(kw, "items")
-		if branches, ok := kw["anyOf"].([]any); ok {
-			kw["anyOf"] = len(branches)
+		if branches := len(n.Schema.AnyOf); branches > 0 {
+			kw["anyOf"] = branches
+		}
+		if names, ok := kw["type"].([]any); ok && len(names) == 1 {
+			kw["type"] = names[0]
 		}
 		kw["accepts null"] = n.Schema.Validate(nil) == nil
 		if rules := n.Annotations().KindRules; len(rules) > 0 {
@@ -178,30 +181,9 @@ func fields(s *schema.Schemas, k schema.Kind) map[string][]map[string]any {
 		return true
 	})
 	for _, nodes := range result {
-		normalizeNullableString(nodes)
+		normalizeUnion(nodes)
 	}
 	return result
-}
-
-// The generator wraps a nullable string in anyOf. A pattern or format
-// on its sole string branch still applies to every accepted string.
-func normalizeNullableString(nodes []map[string]any) {
-	if len(nodes) != 3 || nodes[0]["anyOf"] != 2 {
-		return
-	}
-	str, other := nodes[1], nodes[2]
-	if str["type"] == "null" {
-		str, other = other, str
-	}
-	if str["type"] != "string" || other["type"] != "null" {
-		return
-	}
-	for _, key := range []string{"pattern", "format"} {
-		if value, ok := str[key]; ok && nodes[0][key] == nil {
-			nodes[0][key] = value
-			delete(str, key)
-		}
-	}
 }
 
 func compareField(path string, old, next []map[string]any, emit func(string, string, string, string)) {
@@ -209,6 +191,9 @@ func compareField(path string, old, next []map[string]any, emit func(string, str
 		emit(path, Breaking, "field removed", migrate)
 		return
 	}
+	sameField := singleSchema(old) && singleSchema(next)
+	multiple := len(old) > 1 || len(next) > 1
+	lostNull := sameField && multiple && old[0]["accepts null"] == true && next[0]["accepts null"] != true
 	if len(old) == 0 {
 		emit(path, review, "field added", inspect)
 	} else if len(old) == 1 && old[0]["forbidden"] == true {
@@ -216,7 +201,7 @@ func compareField(path string, old, next []map[string]any, emit func(string, str
 			emit(path, review, "field allowed", inspect)
 		}
 		return
-	} else if (len(old) > 1 || len(next) > 1) && old[0]["accepts null"] == true && next[0]["accepts null"] != true {
+	} else if lostNull {
 		// A nullable anyOf and its branches share a path. Test the parent
 		// separately so reordering or dropping branches cannot hide lost nulls.
 		emit(path, Breaking, "null no longer accepted", migrate)
@@ -240,7 +225,7 @@ func compareField(path string, old, next []map[string]any, emit func(string, str
 			case "accepts null":
 				continue
 			case "pattern", "format":
-				if len(old) > 0 && has {
+				if len(old) > 0 && has && (!sameField || types(old[0]["type"])["string"]) {
 					emit(path, Unverified, key+" changed", "Check previously accepted strings against the new "+key+" before migrating.")
 				} else if had {
 					emit(path, review, key+" removed", inspect)
@@ -269,15 +254,21 @@ func compareField(path string, old, next []map[string]any, emit func(string, str
 				if len(old) == 0 && !strings.HasPrefix(key, "x-chalkos-") {
 					continue
 				}
-				// Branches can move or overlap. Their individual restrictions need review.
-				ambiguous := len(old) > 1 || len(next) > 1
-				if key == "required" && !ambiguous {
-					for _, name := range difference(y, x) {
-						emit(schema.PropertyPath(path, name.(string)), Breaking, "field now required", migrate)
+				// Only the root of a complete union describes all alternatives.
+				// Other branch-specific restrictions still need review.
+				root := sameField && i == 0
+				if key == "required" && root {
+					if types(a["type"])["object"] && types(b["type"])["object"] {
+						for _, name := range difference(y, x) {
+							emit(schema.PropertyPath(path, name.(string)), Breaking, "field now required", migrate)
+						}
 					}
 					continue
 				}
-				if !ambiguous && has && tightens(key, x, y) {
+				if key == "type" && sameField && (!root || lostNull) {
+					continue
+				}
+				if has && (!multiple || root && key == "type") && tightens(key, x, y) {
 					emit(path, Breaking, key+" tightened", migrate)
 				} else {
 					emit(path, review, key+" changed", inspect)
