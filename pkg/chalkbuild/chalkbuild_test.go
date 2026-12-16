@@ -271,3 +271,27 @@ func TestInspectWriteError(t *testing.T) {
 		}
 	}
 }
+
+func TestOCIContractFiles(t *testing.T) {
+	dir := t.TempDir()
+	in, out := filepath.Join(dir, "in"), filepath.Join(dir, "layout")
+	imagetest.WriteDir(t, in, imagetest.Image{Name: "node-metal", Platform: "metal", Seed: "1"})
+	for _, tc := range []struct {
+		flags []string
+		code  int
+		want  string
+	}{
+		{[]string{"--contract-file", "hooks.json"}, 2, "name=path"},
+		{[]string{"--contract-file", "hooks.json=a", "--contract-file", "hooks.json=b"}, 2, "twice"},
+		{[]string{"--contract-file", "hooks.json=missing", "--contract-file", "secrets.json=other"}, 1, `chalkos.imageDirectory.contractFiles."hooks.json"`},
+	} {
+		args := append([]string{"oci"}, tc.flags...)
+		status, _, stderr := run(append(args, in, out)...)
+		if status != tc.code || !strings.Contains(stderr, tc.want) {
+			t.Errorf("%v = %d, %q, want %d containing %q", args, status, stderr, tc.code, tc.want)
+		}
+		if _, err := os.Stat(out); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("output after refusal: %v", err)
+		}
+	}
+}

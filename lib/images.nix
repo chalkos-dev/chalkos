@@ -112,11 +112,18 @@ let
       oci =
         let
           build = system.config.system.build.chalkosOCIBuild;
+          # Check against the original declarations, independently of which links the
+          # platform places in the image directory and which files the OCI reader knows.
+          contract = lib.concatStrings (
+            lib.mapAttrsToList (
+              name: path: "--contract-file ${lib.escapeShellArg "${name}=${path}"} "
+            ) system.config.chalkos.imageDirectory.contractFiles
+          );
           inputs = lib.concatStrings (lib.mapAttrsToList (input: path: "--${input} ${path} ") build.inputs);
         in
         pkgs.runCommand "chalkos-${cfg.name}-oci" {
           nativeBuildInputs = [ pkgs.chalkos.chalkbuild ];
-        } "chalkbuild oci ${inputs}${build.directory} $out";
+        } "chalkbuild oci ${contract}${inputs}${build.directory} $out";
     }
     # A KVM image's raw disk as a KubeVirt containerDisk, an OCI image layout, which the image's
     # own nixpkgs builds.
