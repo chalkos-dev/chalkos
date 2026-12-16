@@ -34,8 +34,14 @@ func samePolicies(old, planned *Record) error {
 	if old.Policies == nil {
 		return policyRefusal(old, "the run did not record its orchestration policy")
 	}
-	flavors := maps.Clone(old.Policies)
-	maps.Copy(flavors, planned.Policies)
+	// A smaller plan may omit a whole flavor. sameInputs independently
+	// refuses any omitted node with unfinished work. Keep checking both
+	// maps for an unchanged scope so losing a selection cannot pass silently.
+	flavors := planned.Policies
+	if len(planned.Policies) == 0 || len(planNodes(planned)) >= len(planNodes(old)) {
+		flavors = maps.Clone(old.Policies)
+		maps.Copy(flavors, planned.Policies)
+	}
 	for _, fl := range slices.Sorted(maps.Keys(flavors)) {
 		was, now := old.Policies[fl], planned.Policies[fl]
 		// An undone activation can expose the rollback target's contract for

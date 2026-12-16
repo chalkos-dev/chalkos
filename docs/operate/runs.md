@@ -218,6 +218,15 @@ the running fallback to a newly readable rollback contract with the same API
 version and digest. The resume entry then keeps the previous selection in
 `previousPolicies`. Live health checks and plan hooks still run on resume.
 
+A resume can omit finished nodes. When it omits an entire flavor, the previous
+selection remains in the resume history. The engine still checks each flavor
+in the new plan and refuses to omit a node with unfinished work.
+
+Use the same chalkctl release for every writer of a run directory until the
+run finishes. An older client can discard policy evidence even when it only
+updates a fence, for example during config confirmation. Upgrading the client
+again cannot restore that evidence.
+
 If the policy changed, the error shows the recorded and proposed selections.
 Older records without `policies` remain readable, but the engine cannot verify
 their policy and refuses to resume them. The refusal leaves the record and

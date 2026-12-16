@@ -84,3 +84,23 @@ func TestPolicyIdentity(t *testing.T) {
 		}
 	}
 }
+
+func TestReducedScopePolicies(t *testing.T) {
+	p := PolicySelection{Source: "target", Digest: "same"}
+	old := &Record{Policies: map[string]PolicySelection{"a": p, "b": p}, Plan: []Stage{{Nodes: map[string]*NodeRecord{"a1": {State: Done}, "b1": {State: Holding}}}}}
+	next := &Record{Policies: map[string]PolicySelection{"b": p}, Plan: []Stage{{Nodes: map[string]*NodeRecord{"b1": {State: Pending}}}}}
+	if err := sameInputs(old, next); err != nil {
+		t.Fatal(err)
+	}
+	if err := samePolicies(old, next); err != nil {
+		t.Fatal(err)
+	}
+	next.Policies["b"] = PolicySelection{Source: "target", Digest: "changed"}
+	if err := samePolicies(old, next); err == nil {
+		t.Fatal("accepted changed policy for remaining node")
+	}
+	old.Plan[0].Nodes["a1"].State = Holding
+	if err := sameInputs(old, next); err == nil {
+		t.Fatal("omitted unfinished node")
+	}
+}

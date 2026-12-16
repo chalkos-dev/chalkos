@@ -54,6 +54,24 @@ func TestFromRecord(t *testing.T) {
 		t.Errorf("db-1 did not run the new image already:\n%s", r.Trail("again"))
 	}
 
+	// The same image and config with a different recorded policy must
+	// refuse the resume before publishing a new record.
+	changed := policy
+	changed.Digest = "sha256:" + strings.Repeat("ab", 32)
+	rec.Policies["acmedb"] = changed
+	data, err = json.Marshal(rec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	refused := Simulate(t, sc)
+	kept := refused.Record("again")
+	if kept == nil || kept.ID != rec.ID || kept.State != engine.Running || kept.Policies["acmedb"] != changed || !strings.Contains(refused.Trail("again"), "orchestration policy for acmedb changed") {
+		t.Fatalf("refused resume: %+v\n%s", kept, refused.Trail("again"))
+	}
+
 	sc.Images = []Image{{Name: "acmedb-2", Root: strings.Repeat("ab", 32)}}
 	if err := sc.Validate(); err == nil || !strings.Contains(err.Error(), "the root of acmedb-2 that run "+rec.ID+" staged") {
 		t.Errorf("an image of another root than the record's: %v", err)

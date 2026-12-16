@@ -281,6 +281,12 @@ func run(ctx context.Context, c *simnode.Cluster, view *simnode.View, ctl *runCt
 		err = e.Run(ctx)
 	}
 	rec = e.Record()
+	if rec == nil {
+		// Resume can refuse the plan before taking a fence. Keep the
+		// interrupted record available to a subsequent attempt.
+		out.say("run refused: %v", err)
+		return out.trail(req.Resume), req.Resume
+	}
 	end := "run " + string(rec.State)
 	if rec.Reason != "" {
 		end += " (" + rec.Reason + ")"
