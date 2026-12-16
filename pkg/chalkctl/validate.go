@@ -291,10 +291,11 @@ func validateNode(ctx context.Context, cl *cluster, name string) (nodeValidation
 	if err != nil {
 		return nodeValidation{Report: &report}, sdk.Contract{}, fmt.Errorf("node %s: %w", name, err)
 	}
+	preflight := "chalkctl config apply " + name + " --cluster " + cl.Name() + " --dry-run"
 	v := nodeValidation{
 		Report:          &report,
-		Preflight:       "chalkctl config apply " + name + " --dry-run",
-		StagedPreflight: "chalkctl config apply " + name + " --dry-run --staged",
+		Preflight:       preflight,
+		StagedPreflight: preflight + " --staged",
 		Node:            name, Valid: true, Image: nc.ImageName, ImageName: md.Name, Platform: md.Platform, RootHash: md.RootHash,
 		ConfigVersion: d.Version, Warnings: []string{},
 	}
