@@ -322,6 +322,16 @@ modification time 0 and owner 0:0, so the same image directory always makes the 
 the same manifest. [`chalkbuild sign`](cli/chalkbuild_sign.md) replaces the UKI and boot-loader
 layers and the manifest, and keeps the other layers and the annotations.
 
+The Nix `oci` build passes every entry of `chalkos.imageDirectory.contractFiles`
+to [chalkbuild oci](cli/chalkbuild_oci.md). Before publishing the layout,
+chalkbuild reads the contract back and checks each declared name and SHA-256
+digest against its original source. An omitted or changed file fails the build.
+Unrelated files in the image directory stay outside the contract.
+
+When adding a contract file, update both the writer and reader. Older readers
+can skip unknown files. If skipping the file would change required behavior,
+use a new format version or require an explicit capability before delivery.
+
 ### Annotations { #oci-annotations }
 
 The manifest's annotations are the `annotations` of `metadata.json`, which the image's

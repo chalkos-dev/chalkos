@@ -32,7 +32,7 @@ A node image, of the disk format, is one manifest of the artifact type
 application/vnd.chalkos.image.v1. Its config is the image's header: its ID, root hash,
 architecture, platform, revision and tag. Its layers, uncompressed, are the store data the root
 hash covers, the hash tree, the UKI, the boot loader and the contract, a tar of metadata.json,
-schemas/, repart.d/ and facts/. Its annotations are those metadata.json names, such as the git
+schemas/, repart.d/ and the optional contract files. Its annotations include the git
 revision and tag. Its image directory holds the whole image and takes no --stream.
 
 A container image's build writes its image directory to result/image and its runnable image as a
@@ -42,6 +42,10 @@ metadata.json names, and the image's contract as its OCI referrer, of the artifa
 application/vnd.chalkos.image.contract.v1. The runnable manifest names the format, the image's
 name and root hash, and the digest of the contract layer, which pins the contract. chalkbuild
 push pushes both.
+
+The image's oci build passes each chalkos.imageDirectory.contractFiles entry with
+--contract-file name=path. The command checks that the decoded contract contains the file
+under that name with the same bytes as its source. This flag never adds files to the layer.
 
 The same build and the same chalkbuild always write the same layout.`
 
