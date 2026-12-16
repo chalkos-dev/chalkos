@@ -64,7 +64,10 @@ type Record struct {
 	Started  time.Time   `json:"started,omitzero"`
 	Updated  time.Time   `json:"updated,omitzero"`
 	Inputs   Inputs      `json:"inputs,omitzero"`
-	Plan     []Stage     `json:"plan,omitempty"`
+	// Policies records the governing orchestration selection per flavor. The empty
+	// key denotes an unflavored image. A nil map predates policy recording.
+	Policies map[string]PolicySelection `json:"policies,omitzero"`
+	Plan     []Stage                    `json:"plan,omitempty"`
 	// Plans counts the calls of the plan hooks of the run's descriptors: one for each start and
 	// resume of a run whose flavor plans its stages.
 	Plans   int      `json:"plans,omitempty"`
@@ -304,7 +307,10 @@ type TrailSummary struct {
 
 // Resumed is a resume of a run, under a new fence.
 type Resumed struct {
-	At       time.Time   `json:"at"`
-	Fence    RecordFence `json:"fence"`
-	Executor string      `json:"executor,omitempty"`
+	// PreviousPolicies is present when a rollback found the same policy in a
+	// newly available target contract after following the running fallback.
+	PreviousPolicies map[string]PolicySelection `json:"previousPolicies,omitempty"`
+	At               time.Time                  `json:"at"`
+	Fence            RecordFence                `json:"fence"`
+	Executor         string                     `json:"executor,omitempty"`
 }

@@ -69,6 +69,9 @@ A shortened record of an upgrade that failed on its second voter:
     "images": {"c3e8d1a0b2f4 (v1.5.0, a1b2c3d4e5f6)": {"nodes": ["db-1", "db-2", "db-3"], "to": "c3e8d1…"}},
     "documents": {"db-1": "e1c2…", "db-2": "e1c2…", "db-3": "5b2d…"}
   },
+  "policies": {
+    "acmedb": {"source": "target", "apiVersion": "orchestration.chalkos.dev/v1alpha1", "digest": "sha256:5d16…"}
+  },
   "plan": [{
     "stage": "upgrade", "delivery": "reboot", "state": "Failed",
     "waves": [["db-1"], ["db-2"], ["db-3"]],
@@ -83,6 +86,19 @@ A shortened record of an upgrade that failed on its second voter:
   "open": ["db-2: drained"]
 }
 ```
+
+Before dispatch, the engine records one orchestration policy per flavor in
+`policies`. The empty key identifies an unflavored image. Each entry names
+the source, the descriptor API version and the SHA-256 digest of the descriptor
+and hook table together. Empty version and digest fields mean the run follows
+no descriptor. The record omits the hook and descriptor contents.
+
+| Source | Policy selection |
+| --- | --- |
+| `target` | An upgrade follows the target images throughout the rollout, including when some nodes have already booted them. |
+| `running` | A delivery, reboot or disruption follows the running images. Rollback uses this fallback when its target contract is unavailable. |
+| `rollback` | Rollback follows the target contract from a node running that image or from a staged slot. |
+| `recovery` | A recovery run skips orchestration descriptors. |
 
 A run's state is `Running`, `Paused`, `Stopped`, `Failed`, `Fenced`, `RolledBack` or `Succeeded`.
 `Running` also marks a run whose process ended without recording why, as after a crash.
@@ -142,6 +158,7 @@ $ chalkctl runs describe --secrets=db.age
 run db-20261203-43 (upgrade by chalkctl/alice@x1#3f9a, fence db/43): failed at db-2: ensure-booted
 started 2026-12-03T10:41:07Z, updated 2026-12-03T10:58:31Z
 command: chalkctl upgrade --max-unavailable 1 --secrets=db.age
+orchestration policy (acmedb): target orchestration.chalkos.dev/v1alpha1 sha256:5d16…
 open on db-2: drained
 NODE  ROLE         STATE    STEP
 db-1  member       Done     -
@@ -194,6 +211,20 @@ chalkctl config apply db-1 db-2 db-3 --resume --secrets=db.age
 ```
 
 `node reboot` and `config apply` name the same nodes as the run did; `upgrade` names none.
+
+Before taking a new fence, `--resume` compares the recorded policies with the
+current selection. The complete digest must match. A rollback can switch from
+the running fallback to a newly readable rollback contract with the same API
+version and digest. The resume entry then keeps the previous selection in
+`previousPolicies`. Live health checks and plan hooks still run on resume.
+
+If the policy changed, the error shows the recorded and proposed selections.
+Older records without `policies` remain readable, but the engine cannot verify
+their policy and refuses to resume them. The refusal leaves the record and
+fence intact. Use `chalkctl runs describe` to review the last steps and open
+holds. Restore the original policy to resume a recorded selection, or reconcile
+the affected nodes and resolve outstanding holds before starting a fresh run
+without `--resume`. Replanning replaces the old record.
 
 `--resume` continues only while the nodes' images and config still match what the run recorded, and
 refuses otherwise, before any node is changed. These stop it: a node that would get another image or

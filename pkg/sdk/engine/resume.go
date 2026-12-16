@@ -34,6 +34,9 @@ func (e *Engine) Resume(ctx context.Context, planned *Record) (context.Context, 
 		return ctx, Taken{}, errors.New("the request names no run to resume")
 	}
 	e.decidedInputs(planned)
+	if err := samePolicies(old, planned); err != nil {
+		return ctx, Taken{}, err
+	}
 	if err := sameInputs(old, planned); err != nil {
 		return ctx, Taken{}, err
 	}
@@ -53,7 +56,11 @@ func (e *Engine) Resume(ctx context.Context, planned *Record) (context.Context, 
 	rec.Inputs = old.Inputs
 	rec.Inputs.Timeout = timeout
 	rec.Choices, rec.Trail, rec.Degraded, rec.Settling = old.Choices, old.Trail, old.Degraded, old.Settling
-	rec.Resumes = append(slices.Clone(old.Resumes), Resumed{At: now, Fence: rec.Fence, Executor: e.Executor})
+	attempt := Resumed{At: now, Fence: rec.Fence, Executor: e.Executor}
+	if !maps.Equal(old.Policies, rec.Policies) {
+		attempt.PreviousPolicies = old.Policies
+	}
+	rec.Resumes = append(slices.Clone(old.Resumes), attempt)
 	rec.Plans = old.Plans
 	keepNodes(rec, old)
 	// The stages of the resumed run's plan stay recorded until the plan hook's new answer, which

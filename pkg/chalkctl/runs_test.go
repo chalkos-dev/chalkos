@@ -73,6 +73,7 @@ func TestRunRecordOnTheCommandLine(t *testing.T) {
 	for _, want := range []string{
 		"run " + rerun.ID + " (upgrade by " + l.ta.app.executor + ", fence " + rerun.Fence.String() + "): succeeded\n",
 		"command: chalkctl ",
+		"orchestration policy (", "target (no descriptor)",
 		"NODE  ROLE    STATE  STEP\nw1    member  Done   -\n",
 		"trail:\n",
 		"  w1: runs " + shortOf(t, img) + ", found healthy\n",
@@ -92,7 +93,7 @@ func TestRunRecordOnTheCommandLine(t *testing.T) {
 		Record engine.Record       `json:"record"`
 		Trail  []engine.TrailEntry `json:"trail"`
 	}
-	if err := json.Unmarshal(l.ta.stdout.Bytes(), &got); err != nil || got.Record.ID != rerun.ID || got.Record.State != engine.Succeeded || len(got.Trail) != got.Record.Trail.Entries || got.Trail[len(got.Trail)-1].Line != got.Record.Trail.Last {
+	if err := json.Unmarshal(l.ta.stdout.Bytes(), &got); err != nil || got.Record.ID != rerun.ID || len(got.Record.Policies) == 0 || got.Record.State != engine.Succeeded || len(got.Trail) != got.Record.Trail.Entries || got.Trail[len(got.Trail)-1].Line != got.Record.Trail.Last {
 		t.Errorf("runs describe -o json: %+v, %v", got, err)
 	}
 	if err := l.describe("--cluster", "prod"); err == nil || !strings.Contains(err.Error(), "no run of prod in ") {

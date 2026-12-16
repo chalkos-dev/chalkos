@@ -24,6 +24,10 @@ func TestFromRecord(t *testing.T) {
 	if rec == nil || rec.State != engine.Running {
 		t.Fatalf("the crashed run's record: %+v", rec)
 	}
+	policy := rec.Policies["acmedb"]
+	if policy.Source != "target" || policy.Digest == "" || policy.APIVersion == "" {
+		t.Fatalf("missing upgrade policy: %+v", rec.Policies)
+	}
 	data, err := json.Marshal(rec)
 	if err != nil {
 		t.Fatal(err)
@@ -43,6 +47,9 @@ func TestFromRecord(t *testing.T) {
 		Rebooted("db-2", "db-3"),
 		Order("resume lab", "reboot db-3"),
 	)
+	if got := r.Record("again").Policies["acmedb"]; got != policy {
+		t.Errorf("resumed policy %v, want %v", got, policy)
+	}
 	if !strings.Contains(r.Trail("again"), "db-1: runs acmedb-2") {
 		t.Errorf("db-1 did not run the new image already:\n%s", r.Trail("again"))
 	}
