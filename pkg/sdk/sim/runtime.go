@@ -538,6 +538,16 @@ type runCtl struct {
 	interruptions *interruptions
 }
 
+// saved returns this run's last persisted snapshot with the runtime lock held.
+func (ctl *runCtl) saved() *engine.Record {
+	if ctl == nil || ctl.rec == nil {
+		return nil
+	}
+	ctl.rec.mu.Lock()
+	defer ctl.rec.mu.Unlock()
+	return ctl.rec.last
+}
+
 // lease is a run's lease, which a trigger lets lapse.
 type lease struct{ lapsed atomic.Bool }
 

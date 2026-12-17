@@ -212,6 +212,11 @@ order of goroutines does not change it. An exploration checks invariants, not ex
 | `healthFlap: {rate, lasting}` | virtual minute | Every cluster health hook answers `DENIED` for a drawn time. |
 | `crash: {rate, resumeAfter}` | side effect | The executor crashes, and its run is resumed after a drawn wait. |
 
+A crash sweep checks that the generated resume recorded a new attempt on the crashed run's
+record. A missing or replaced record fails the sweep, even if another run finished successfully.
+For an intentional takeover, script the crash and the replacement run and assert their outcomes
+with `expect`. Use a separate outcome check when recovery must also succeed.
+
 A failing seed shrinks: chalksim reruns it with fewer of the faults that fired and fewer nodes in
 the groups while the same invariant still breaks, and writes the result to
 `testdata/failures/<name>-<seed>.yaml`, a scenario of that seed whose `only` names the faults
