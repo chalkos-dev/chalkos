@@ -58,6 +58,11 @@ strings, making that field nullable preserves its existing pattern and format. T
 rule applies to required members of the sole object alternative. For example, adding a
 required member to a nullable object breaks compatibility even though null remains valid.
 
+When several object alternatives define the same field, losing null acceptance in all
+alternatives blocks the change if any previously accepted null. Review changes that leave
+some alternatives nullable. A branch type change can also make an unchanged restriction
+apply to new values, such as a minimum that starts applying to numbers.
+
 Review overlapping alternatives separately. Changes inside `allOf` or `oneOf` are reported for review and can pass
 `--check` even if a nested pattern rejects previously valid strings. Supply examples that
 exercise these constraints.

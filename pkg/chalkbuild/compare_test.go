@@ -92,3 +92,36 @@ func TestCompareUnionsWithoutExamples(t *testing.T) {
 		})
 	}
 }
+
+func TestCompareIndependentNullableFields(t *testing.T) {
+	const alternatives = `{"anyOf":[
+		{"type":"object","required":["tag"],"properties":{"tag":{"const":"a"},"value":FIRST}},
+		{"type":"object","required":["tag"],"properties":{"tag":{"const":"b"},"value":SECOND}}
+	]}`
+	const text = `{"type":"string"}`
+	const nullable = `{"type":["string","null"]}`
+	const nested = `{"anyOf":[{"type":"string"},{"type":"null"}]}`
+	const restricted = `{"type":"string","anyOf":[{"type":"string"},{"type":"null"}]}`
+	image := func(t *testing.T, first, second string) string {
+		t.Helper()
+		return comparisonImage(t, strings.NewReplacer("FIRST", first, "SECOND", second).Replace(alternatives))
+	}
+	for _, tc := range []struct {
+		name, first, second, nextFirst, nextSecond string
+		want                                       int
+	}{
+		{"first loses null", nullable, text, text, text, 1},
+		{"second loses null", text, nullable, text, text, 1},
+		{"both lose null", nullable, nullable, text, text, 1},
+		{"nested loses null", nested, text, restricted, text, 1},
+		{"nested null excluded by parent", restricted, text, text, text, 0},
+		{"another alternative still accepts null", nullable, nullable, text, nullable, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			status, out, stderr := run("compare", "--check", image(t, tc.first, tc.second), image(t, tc.nextFirst, tc.nextSecond))
+			if status != tc.want || strings.Count(out, "breaking app.example.org/App spec.key.value null no longer accepted") != tc.want {
+				t.Fatalf("status %d, want %d: %s %s", status, tc.want, out, stderr)
+			}
+		})
+	}
+}

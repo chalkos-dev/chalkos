@@ -209,3 +209,12 @@ func TestUnionOrder(t *testing.T) {
 		t.Fatalf("reordered branches: %+v, %v", changes, err)
 	}
 }
+
+func TestUnionConstraintChangesType(t *testing.T) {
+	a := contract(t, "App", "v1", `"v":{"anyOf":[{"type":"string","minimum":1},{"type":"number"}]}`)
+	b := contract(t, "App", "v1", `"v":{"anyOf":[{"type":"number","minimum":1},{"type":"string"}]}`)
+	changes, err := Compare(a, b)
+	if err != nil || len(changes) != 1 || changes[0].Path != "spec.v" || changes[0].Severity != review {
+		t.Fatalf("want review when minimum starts applying to numbers, got %+v, %v", changes, err)
+	}
+}

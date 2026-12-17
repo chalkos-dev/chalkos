@@ -117,7 +117,7 @@ func lookup(fields map[string][]map[string]any, path string) []map[string]any {
 			if len(ancestors) == 0 {
 				return nil
 			}
-			if singleSchema(ancestors) && !admitsChild(ancestors[0], step) {
+			if summarize(ancestors).single && !admitsChild(ancestors[0], step) {
 				return []map[string]any{{"forbidden": true}}
 			}
 			return []map[string]any{{"accepts null": true}}
@@ -191,9 +191,10 @@ func compareField(path string, old, next []map[string]any, emit func(string, str
 		emit(path, Breaking, "field removed", migrate)
 		return
 	}
-	sameField := singleSchema(old) && singleSchema(next)
+	before, after := summarize(old), summarize(next)
+	sameField := before.single && after.single
 	multiple := len(old) > 1 || len(next) > 1
-	lostNull := sameField && multiple && old[0]["accepts null"] == true && next[0]["accepts null"] != true
+	lostNull := multiple && before.nullable && !after.nullable
 	if len(old) == 0 {
 		emit(path, review, "field added", inspect)
 	} else if len(old) == 1 && old[0]["forbidden"] == true {
@@ -202,8 +203,6 @@ func compareField(path string, old, next []map[string]any, emit func(string, str
 		}
 		return
 	} else if lostNull {
-		// A nullable anyOf and its branches share a path. Test the parent
-		// separately so reordering or dropping branches cannot hide lost nulls.
 		emit(path, Breaking, "null no longer accepted", migrate)
 	}
 	for i, b := range next {
@@ -265,7 +264,7 @@ func compareField(path string, old, next []map[string]any, emit func(string, str
 					}
 					continue
 				}
-				if key == "type" && sameField && (!root || lostNull) {
+				if key == "type" && sameField && (lostNull || !root && bareType(a) && bareType(b)) {
 					continue
 				}
 				if has && (!multiple || root && key == "type") && tightens(key, x, y) {

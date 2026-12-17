@@ -5,25 +5,45 @@ import (
 	"slices"
 )
 
-// WalkSchema visits an anyOf before its alternatives, including nested
-// unions. A path may also contain several independent schemas when two
-// object alternatives define the same property. Keep those ambiguous.
-func singleSchema(nodes []map[string]any) bool {
-	pending := 1
+type fieldSummary struct {
+	single   bool
+	nullable bool
+}
+
+// WalkSchema visits an anyOf before its alternatives. When no branches
+// remain, the next node starts an independent schema at the same path.
+// Only the roots account for all restrictions on their nested branches.
+func summarize(nodes []map[string]any) fieldSummary {
+	var roots, pending int
+	var nullable bool
 	for _, node := range nodes {
 		if pending == 0 {
-			return false
+			roots++
+			nullable = nullable || node["accepts null"] == true
+		} else {
+			pending--
 		}
 		branches, _ := node["anyOf"].(int)
-		pending += branches - 1
+		pending += branches
 	}
-	return pending == 0
+	return fieldSummary{single: roots == 1 && pending == 0, nullable: nullable}
+}
+
+// Only bare type alternatives can change position without changing
+// which values a branch's other keywords constrain.
+func bareType(node map[string]any) bool {
+	for key := range node {
+		if key != "type" && key != "accepts null" {
+			return false
+		}
+	}
+	return true
 }
 
 // Normalize from leaves to root. Each completed subtree occupies one
 // stack entry, so siblings stay separate even when their depths differ.
 func normalizeUnion(nodes []map[string]any) {
-	if len(nodes) < 2 || !singleSchema(nodes) {
+	if len(nodes) < 2 || !summarize(nodes).single {
 		return
 	}
 	var stack []map[string]any
