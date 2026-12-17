@@ -158,6 +158,13 @@ func TestEffectiveDecimal(t *testing.T) {
 
 func TestCollectionAndStringConstraints(t *testing.T) {
 	for _, tc := range []struct{ before, after, want string }{
+		{`{"anyOf":[{"type":"string"},{"type":"integer"}]}`, `{"anyOf":[{"type":"null"},{"type":"string"}]}`, Breaking},
+		{`{"anyOf":[{"type":"object"},{"type":"null"}]}`, `{"anyOf":[{"type":"object","required":["a"]},{"type":"object"},{"type":"null"}]}`, ""},
+		{`{"type":"string"}`, `{"anyOf":[{"type":"object","required":["a"]},{"type":"string"}]}`, ""},
+		{`{"anyOf":[{"type":"integer"},{"type":"null"}]}`, `{"anyOf":[{"type":"integer"},{"type":"null"},{"type":"string","format":"ip"}]}`, ""},
+		{`{"type":"string","pattern":"^a"}`, `{"anyOf":[{"type":["string"],"pattern":"^ab"},{"type":"null"}]}`, Unverified},
+		{`{"anyOf":[{"type":["object","array"]},{"type":"null"}]}`, `{"anyOf":[{"type":"null"},{"type":["array","object"],"required":["x"]}]}`, Breaking},
+		{`{"anyOf":[{"type":"array"},{"type":"object"}]}`, `{"anyOf":[{"type":"object"},{"type":"array","items":false}]}`, Breaking},
 		{`{"anyOf":[{"type":"string"},{"type":"null"}]}`, `{"enum":["x"]}`, Breaking},
 		{`{"anyOf":[{"type":"string"},{"type":"null"}]}`, `false`, Breaking},
 		{`{"anyOf":[{"type":"string"},{"type":"null"}]}`, `{"enum":["x",null]}`, ""},
@@ -191,5 +198,23 @@ func TestCollectionAndStringConstraints(t *testing.T) {
 				t.Errorf("%s to %s: %+v", tc.before, tc.after, changes)
 			}
 		})
+	}
+}
+
+func TestUnionOrder(t *testing.T) {
+	a := contract(t, "App", "v1", `"v":{"anyOf":[{"type":"string","format":"ip"},{"type":"integer"},{"type":"null"}]}`)
+	b := contract(t, "App", "v1", `"v":{"anyOf":[{"type":["null"]},{"type":["integer"]},{"type":["string"],"format":"ip"}]}`)
+	changes, err := Compare(a, b)
+	if err != nil || len(changes) != 0 {
+		t.Fatalf("reordered branches: %+v, %v", changes, err)
+	}
+}
+
+func TestUnionConstraintChangesType(t *testing.T) {
+	a := contract(t, "App", "v1", `"v":{"anyOf":[{"type":"string","minimum":1},{"type":"number"}]}`)
+	b := contract(t, "App", "v1", `"v":{"anyOf":[{"type":"number","minimum":1},{"type":"string"}]}`)
+	changes, err := Compare(a, b)
+	if err != nil || len(changes) != 1 || changes[0].Path != "spec.v" || changes[0].Severity != review {
+		t.Fatalf("want review when minimum starts applying to numbers, got %+v, %v", changes, err)
 	}
 }
