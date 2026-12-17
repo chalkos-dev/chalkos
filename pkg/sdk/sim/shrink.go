@@ -252,7 +252,8 @@ func resumeProblem(run, resume string, before, after *engine.Record) string {
 		return fmt.Sprintf("%s: no record saved for crashed run %s", resume, before.ID)
 	case after.ID != before.ID:
 		return fmt.Sprintf("%s: found record %s instead of crashed record %s", resume, after.ID, before.ID)
-	case len(after.Resumes) <= len(before.Resumes):
+	// Take saves a new fence before Resume appends its own attempt.
+	case len(after.Resumes) <= len(before.Resumes) || after.Resumes[len(after.Resumes)-1].Fence != after.Fence:
 		return fmt.Sprintf("%s: no new resume attempt for crashed record %s", resume, before.ID)
 	}
 	return ""
