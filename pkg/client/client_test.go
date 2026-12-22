@@ -24,6 +24,7 @@ import (
 	nodev1 "github.com/chalkos-dev/chalkos/pkg/api/node/v1"
 	"github.com/chalkos-dev/chalkos/pkg/api/node/v1/nodev1connect"
 	"github.com/chalkos-dev/chalkos/pkg/pki"
+	"github.com/chalkos-dev/chalkos/pkg/testwait"
 )
 
 type infoHandler struct {
@@ -273,6 +274,12 @@ func TestPeerCertificatesNeedTheKey(t *testing.T) {
 		}
 		return &tls.Config{Certificates: []tls.Certificate{cert}, NextProtos: []string{"h2", "http/1.1"}}, nil
 	}}
+	var closed atomic.Bool
+	srv.Config.ConnState = func(_ net.Conn, state http.ConnState) {
+		if state == http.StateClosed {
+			closed.Store(true)
+		}
+	}
 	srv.StartTLS()
 	t.Cleanup(srv.Close)
 
@@ -287,7 +294,12 @@ func TestPeerCertificatesNeedTheKey(t *testing.T) {
 	if len(c.PeerCertificates()) == 0 {
 		t.Fatal("no chain kept from the genuine node")
 	}
-	c.transport.CloseIdleConnections()
+	// The connection may not be idle yet when the call returns, and the next call would then use it
+	// again without a handshake.
+	testwait.Eventually(t, "the first connection is closed", func() bool {
+		c.transport.CloseIdleConnections()
+		return closed.Load()
+	})
 	if err := info(c); err == nil || !strings.Contains(err.Error(), "invalid signature") {
 		t.Fatalf("the node without the key: %v, want its signature refused", err)
 	}
