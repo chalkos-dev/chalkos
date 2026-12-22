@@ -93,7 +93,7 @@ func TestReadRefuses(t *testing.T) {
 		host + "/other/ctr":        "no image reference with a registry and a tag or digest",
 		host + "/other/ctr:v1":     "it is no chalkos image",
 		host + "/other/plain:v1":   "it is no chalkos image: its manifest names no chalkos artifact type or dev.chalkos.image.format annotation",
-		host + "/other/idx:v1":     "not an image manifest",
+		host + "/other/idx:v1":     "its index holds no image for an architecture chalkos supports",
 		host + "/other/none:v1":    "NAME_UNKNOWN",
 		host + "/chalkos/other:v1": `the contract layer's metadata.json names the root hash "abab`,
 	} {

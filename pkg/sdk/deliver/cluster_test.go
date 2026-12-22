@@ -22,7 +22,9 @@ func TestImageContractIsReadOnce(t *testing.T) {
 	fc := delivertest.Load(t, delivertest.Lab(t, "n1", "n2"))
 	c := deliver.NewCluster(fc, nil, nil)
 	var read []string
-	c.Read = func(src fleet.ImageSource, _ sdk.Contract) { read = append(read, filepath.Base(src.Directory)) }
+	c.Read = func(src fleet.ImageSource, _ string, _ sdk.Contract) {
+		read = append(read, filepath.Base(src.Directory))
+	}
 	for _, name := range []string{"n1", "n2", "n1"} {
 		ct, err := c.ImageContract(name)
 		if err != nil || ct.Platform != "metal" {

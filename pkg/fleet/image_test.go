@@ -3,11 +3,13 @@ package fleet
 import (
 	"context"
 	"net"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/chalkos-dev/chalkos/pkg/arch"
 	"github.com/chalkos-dev/chalkos/pkg/ociimage"
 	"github.com/chalkos-dev/chalkos/pkg/ociimage/ocitest"
 )
@@ -273,7 +275,7 @@ func TestOCIImageReadEnds(t *testing.T) {
 			}
 			done := make(chan error, 1)
 			go func() {
-				_, err := s.artifact(ref, nil)
+				_, err := s.artifact(artifactKey{ref: ref, architecture: arch.Default}, nil)
 				done <- err
 			}()
 			select {
@@ -288,5 +290,64 @@ func TestOCIImageReadEnds(t *testing.T) {
 				t.Fatal("Artifact still waits for a registry that never answers")
 			}
 		})
+	}
+}
+
+// TestImageOfTheNodesArchitecture gives the nodes of one pool the images of their architectures
+// from one index: the machine's own architecture, else its pool's, else x86-64.
+func TestImageOfTheNodesArchitecture(t *testing.T) {
+	host := ocitest.Registry(t)
+	ref := host + "/lab/node-metal:v1"
+	pinned := map[string]string{}
+	for a, root := range map[string]string{"x86-64": strings.Repeat("ab", 32), "arm64": strings.Repeat("cd", 32)} {
+		h, c := ocitest.Header(), ocitest.Contract()
+		h.Architecture, h.RootHash = a, root
+		c.Metadata = ocitest.Metadata("node-metal", h)
+		pinned[a] = ocitest.Push(t, ocitest.Image(t, h, c), ref+"-"+a)
+	}
+	index, err := ociimage.PushIndex(t.Context(), ref, []string{pinned["x86-64"], pinned["arm64"]}, ocitest.Source(t, ref))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, tc := range map[string]struct{ pool, w3, w4 string }{
+		"none":    {"", "x86-64", "arm64"},
+		"default": {"architecture: arm64, ", "arm64", "arm64"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			ociCluster(t, dir, ref, insecureRegistry(host))
+			file := filepath.Join(dir, "chalkos.yaml")
+			docs, err := os.ReadFile(file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			write(t, dir, "chalkos.yaml", strings.Replace(string(docs), "machines: {w3: {}, w4: {}}", tc.pool+"machines: {w3: {}, w4: {architecture: arm64}}", 1))
+			c := homelabCluster(t, dir)
+			for node, want := range map[string]string{"w3": tc.w3, "w4": tc.w4} {
+				nc, err := c.Node(node)
+				if err != nil {
+					t.Fatal(err)
+				}
+				a, err := nc.Artifact()
+				if err != nil {
+					t.Fatal(err)
+				}
+				if c.Architecture(node) != want || a.Reference != pinned[want] || a.Index != index {
+					t.Errorf("%s of %s gets %s of %s, want %s of %s", node, c.Architecture(node), a.Reference, a.Index, pinned[want], index)
+				}
+			}
+			if got := c.ImageArchitecture(ref); got != tc.w3 {
+				t.Errorf("ImageArchitecture = %s, want that of w3, %s", got, tc.w3)
+			}
+		})
+	}
+}
+
+// TestUnknownArchitecture refuses a machine of an architecture chalkos builds no images for.
+func TestUnknownArchitecture(t *testing.T) {
+	dir := t.TempDir()
+	write(t, dir, "chalkos.yaml", strings.Replace(imagesCluster, "machines: {w3: {}}", "machines: {w3: {architecture: amd64}}", 1))
+	if _, err := Load(t.Context(), filepath.Join(dir, "chalkos.yaml"), Options{}); err == nil || !strings.Contains(err.Error(), "architecture") {
+		t.Errorf("Load = %v, want an error about the architecture", err)
 	}
 }

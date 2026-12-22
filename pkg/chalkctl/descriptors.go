@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/chalkos-dev/chalkos/pkg/arch"
 	"github.com/chalkos-dev/chalkos/pkg/atomicfile"
 	"github.com/chalkos-dev/chalkos/pkg/fleet"
 	"github.com/chalkos-dev/chalkos/pkg/hook"
@@ -102,25 +103,32 @@ func (c descriptorCache) image(key string) (string, bool) {
 }
 
 // remember keeps the descriptor of the contract of the image src names, or that it has none.
-func (c descriptorCache) remember(src fleet.ImageSource, ct sdk.Contract) {
+func (c descriptorCache) remember(src fleet.ImageSource, architecture string, ct sdk.Contract) {
 	if ct.DescriptorDigest == "" {
-		_ = c.putImage(imageKey(src), noDescriptor)
+		_ = c.putImage(imageKey(src, architecture), noDescriptor)
 		return
 	}
 	// The cache only saves reading images again; a cache that cannot be written is no error.
 	if c.put(ct.DescriptorDigest, ct.Orchestration, ct.Hooks) == nil {
-		_ = c.putImage(imageKey(src), ct.DescriptorDigest)
+		_ = c.putImage(imageKey(src, architecture), ct.DescriptorDigest)
 	}
 }
 
 // imageKey is the name of the image src names in the cache's images/: sha256-<hex> of the digest
 // an OCI reference pins, else ref- or dir- and the SHA-256 of the reference or the directory.
-func imageKey(src fleet.ImageSource) string {
+//
+// An OCI reference may name an index, whose images have different descriptors, so the key ends in
+// the architecture unless it is the default.
+func imageKey(src fleet.ImageSource, architecture string) string {
 	if src.OCI != "" {
+		key := "ref-" + hexSum(src.OCI)
 		if _, digest, ok := strings.Cut(src.OCI, "@sha256:"); ok {
-			return "sha256-" + digest
+			key = "sha256-" + digest
 		}
-		return "ref-" + hexSum(src.OCI)
+		if architecture != arch.Default {
+			key += "-" + architecture
+		}
+		return key
 	}
 	return "dir-" + hexSum(src.Directory)
 }

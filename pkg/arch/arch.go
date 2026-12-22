@@ -80,6 +80,18 @@ func ByRepartType(typ string) (a Arch, verity, ok bool) {
 	return a, verity && ok, ok
 }
 
+// Default is the name of the architecture a node has when its cluster files name none.
+const Default = "x86-64"
+
+// Names are the names of all architectures, in the order of All.
+func Names() []string {
+	names := make([]string, 0, len(All))
+	for _, a := range All {
+		names = append(names, a.Name)
+	}
+	return names
+}
+
 // Native is the architecture the running program is built for, and the zero Arch when chalkos
 // builds no images for it.
 func Native() Arch {

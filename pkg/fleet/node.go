@@ -11,6 +11,7 @@ import (
 
 	"github.com/google/go-containerregistry/pkg/authn"
 
+	"github.com/chalkos-dev/chalkos/pkg/arch"
 	"github.com/chalkos-dev/chalkos/pkg/config"
 	"github.com/chalkos-dev/chalkos/pkg/ociimage"
 	"github.com/chalkos-dev/chalkos/pkg/schema"
@@ -29,6 +30,8 @@ type NodeConfig struct {
 	// directory, absolute, or ImageOCI its reference in a registry, as its source names one of
 	// them.
 	ImageName, ImageDir, ImageOCI string
+	// Architecture is the node's architecture, as Cluster.Architecture gives it.
+	Architecture string
 	// Image is the image's metadata.json, of its directory or its contract layer, once Resolve
 	// read it. It stays on the operator's machine: the documents chalkctl delivers carry no root
 	// hash.
@@ -43,6 +46,9 @@ type NodeConfig struct {
 // readTimeout bounds each read of an image in a registry, so that a registry that accepts a
 // connection and never answers stops the command instead of hanging it.
 var readTimeout = 2 * time.Minute
+
+// artifactKey names an OCI image: an index has another image for each architecture.
+type artifactKey struct{ ref, architecture string }
 
 // artifactRead is an OCI image as Documents.Artifact read it, or why it could not.
 type artifactRead struct {
@@ -161,7 +167,7 @@ func (c *Cluster) Node(name string) (*NodeConfig, error) {
 	source := c.Spec.Images[p.Spec.ImageName].Source
 	nc := &NodeConfig{
 		Name: name, Cluster: c.name, Pool: p.Name, ImageName: p.Spec.ImageName,
-		ImageDir: source.Directory, ImageOCI: source.OCI, docs: s, documentPaths: paths,
+		ImageDir: source.Directory, ImageOCI: source.OCI, Architecture: c.Architecture(name), docs: s, documentPaths: paths,
 	}
 	for _, filter := range s.filters {
 		docs = filter(docs)
@@ -218,7 +224,7 @@ func (c *NodeConfig) Artifact() (*ociimage.Artifact, error) {
 	if c.ImageOCI == "" || c.docs == nil {
 		return nil, fmt.Errorf("the image %s of node %s comes from no registry", c.ImageName, c.Name)
 	}
-	a, err := c.docs.artifact(c.ImageOCI, c.Documents)
+	a, err := c.docs.artifact(artifactKey{c.ImageOCI, c.Architecture}, c.Documents)
 	if err != nil {
 		return nil, fmt.Errorf("the image %s of node %s: %w", c.ImageName, c.Name, err)
 	}
@@ -270,16 +276,17 @@ func (c *NodeConfig) Resolve() (schema.Metadata, error) {
 	return md, nil
 }
 
-// artifact reads the OCI image ref names once per load of the documents, and so once per command,
+// artifact reads the OCI image key names once per load of the documents, and so once per command,
 // through the Mirror and Registry documents among docs; later calls return the first call's
 // result, whatever their documents. A read runs under the context the documents were read with,
 // for readTimeout at most.
-func (s *Documents) artifact(ref string, docs []config.Document) (*ociimage.Artifact, error) {
+func (s *Documents) artifact(key artifactKey, docs []config.Document) (*ociimage.Artifact, error) {
+	ref := key.ref
 	// The lock is held across the read, so reads of different references wait for each other;
 	// a cluster's nodes name few images, and every node waits for its image anyway.
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if r, ok := s.artifacts[ref]; ok {
+	if r, ok := s.artifacts[key]; ok {
 		return r.artifact, r.err
 	}
 	parent := s.ctx
@@ -291,7 +298,7 @@ func (s *Documents) artifact(ref string, docs []config.Document) (*ociimage.Arti
 	sources, err := s.sources(ref, docs)
 	var a *ociimage.Artifact
 	if err == nil {
-		a, err = ociimage.Read(ctx, ref, sources)
+		a, err = ociimage.ReadFor(ctx, ref, key.architecture, sources)
 	}
 	if err != nil && parent.Err() == nil && errors.Is(ctx.Err(), context.DeadlineExceeded) {
 		err = fmt.Errorf("the registry of %s did not answer within %s: %w", ref, readTimeout, err)
@@ -302,9 +309,9 @@ func (s *Documents) artifact(ref string, docs []config.Document) (*ociimage.Arti
 		}
 	}
 	if s.artifacts == nil {
-		s.artifacts = map[string]artifactRead{}
+		s.artifacts = map[artifactKey]artifactRead{}
 	}
-	s.artifacts[ref] = artifactRead{a, err}
+	s.artifacts[key] = artifactRead{a, err}
 	return a, err
 }
 
@@ -335,8 +342,25 @@ func (s *Documents) sources(ref string, docs []config.Document) ([]ociimage.Sour
 
 // Artifact reads the OCI image ref names once per load of the cluster's documents, as
 // NodeConfig.Artifact does, through the Mirror and Registry documents of the first node, by name,
-// that runs it; through the registry alone when no node does.
+// that runs it; through the registry alone when no node does. For an index it reads the image for
+// that node's architecture, else for arch.Default.
 func (c *Cluster) Artifact(ref string) (*ociimage.Artifact, error) {
+	if nc := c.nodeOf(ref); nc != nil {
+		return c.docs.artifact(artifactKey{ref, nc.Architecture}, nc.Documents)
+	}
+	return c.docs.artifact(artifactKey{ref, arch.Default}, nil)
+}
+
+// ImageArchitecture is the architecture for which Artifact reads the image ref names.
+func (c *Cluster) ImageArchitecture(ref string) string {
+	if nc := c.nodeOf(ref); nc != nil {
+		return nc.Architecture
+	}
+	return arch.Default
+}
+
+// nodeOf is the first node, by name, that runs the OCI image ref names; nil when no node does.
+func (c *Cluster) nodeOf(ref string) *NodeConfig {
 	for _, name := range c.NodeNames() {
 		p := c.Pool(name)
 		if c.Spec.Images[p.Spec.ImageName].Source.OCI != ref {
@@ -344,10 +368,10 @@ func (c *Cluster) Artifact(ref string) (*ociimage.Artifact, error) {
 		}
 		// A node that does not build reads its image nowhere; the next one may.
 		if nc, err := c.Node(name); err == nil {
-			return c.docs.artifact(ref, nc.Documents)
+			return nc
 		}
 	}
-	return c.docs.artifact(ref, nil)
+	return nil
 }
 
 // read parses a config file of the documents once; nodes that read it side by side may

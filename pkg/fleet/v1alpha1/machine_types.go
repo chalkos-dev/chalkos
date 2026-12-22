@@ -5,6 +5,10 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
+// Architecture is the architecture of a machine and its images.
+// +kubebuilder:validation:Enum=x86-64;arm64
+type Architecture string
+
 // MachineSettings are what a machine has of its own, inline in a pool or in a Machine.
 type MachineSettings struct {
 	// Address is where the node's chalkd answers: a host or host:port. Empty until known.
@@ -31,6 +35,11 @@ type MachineSettings struct {
 	// node still includes it.
 	// +optional
 	Locked bool `json:"locked,omitempty"`
+	// Architecture is the machine's architecture: x86-64 or arm64. Empty takes the pool's. When
+	// the image's reference names an index of several architectures, it selects the image the
+	// machine gets.
+	// +optional
+	Architecture Architecture `json:"architecture,omitempty"`
 	// Fingerprint is the fingerprint of the certificate the node presents in maintenance mode,
 	// as its console shows it, with or without "sha256:" and colons. When it is set, the
 	// controller installs the node only if its certificate has this fingerprint. Without it, the

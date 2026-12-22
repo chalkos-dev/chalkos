@@ -20,6 +20,7 @@ import (
 	v1 "github.com/google/go-containerregistry/pkg/v1"
 	"github.com/google/go-containerregistry/pkg/v1/mutate"
 
+	"github.com/chalkos-dev/chalkos/pkg/arch"
 	"github.com/chalkos-dev/chalkos/pkg/fatfs"
 	"github.com/chalkos-dev/chalkos/pkg/image"
 	"github.com/chalkos-dev/chalkos/pkg/image/imagetest"
@@ -68,7 +69,7 @@ func TestDirectoryRoundTrip(t *testing.T) {
 	pinned := ocitest.PushDirectory(t, built, ref)
 	out := filepath.Join(t.TempDir(), "node-metal")
 
-	p, err := imagepull.Directory(context.Background(), ref, out, ocitest.Source(t, ref))
+	p, err := imagepull.Directory(context.Background(), ref, arch.Default, out, ocitest.Source(t, ref))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -165,7 +166,7 @@ func TestDirectoryKeepsTheWholeContract(t *testing.T) {
 	ref := ocitest.Registry(t) + "/lab/node-metal:v1"
 	ocitest.PushDirectory(t, built, ref)
 	out := filepath.Join(t.TempDir(), "node-metal")
-	if _, err := imagepull.Directory(context.Background(), ref, out, ocitest.Source(t, ref)); err != nil {
+	if _, err := imagepull.Directory(context.Background(), ref, arch.Default, out, ocitest.Source(t, ref)); err != nil {
 		t.Fatal(err)
 	}
 	got, err := ociimage.ReadContractDir(out)
@@ -179,7 +180,7 @@ func TestDirectoryKeepsTheWholeContract(t *testing.T) {
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("the pulled contract is %+v, want %+v", got, want)
 	}
-	if p, err := imagepull.Directory(context.Background(), ref, out, ocitest.Source(t, ref)); err != nil || !p.Present {
+	if p, err := imagepull.Directory(context.Background(), ref, arch.Default, out, ocitest.Source(t, ref)); err != nil || !p.Present {
 		t.Errorf("pulling the same image again: %+v, %v, want it left as present", p, err)
 	}
 }
@@ -194,7 +195,7 @@ func TestDirectoryIsReproducible(t *testing.T) {
 	var raw string
 	for i := range sums {
 		out := filepath.Join(t.TempDir(), "node-metal")
-		if _, err := imagepull.Directory(context.Background(), ref, out, ocitest.Source(t, ref)); err != nil {
+		if _, err := imagepull.Directory(context.Background(), ref, arch.Default, out, ocitest.Source(t, ref)); err != nil {
 			t.Fatal(err)
 		}
 		raw = filepath.Join(out, "chalkos.raw")
@@ -240,7 +241,7 @@ func TestLayoutKeepsTheDigest(t *testing.T) {
 	pinned := ocitest.PushDirectory(t, buildImage(t, "a"), host+"/lab/node-metal:v1")
 	out := filepath.Join(t.TempDir(), "node-metal")
 
-	p, err := imagepull.Layout(context.Background(), host+"/lab/node-metal:v1", out, ocitest.Source(t, host+"/lab/node-metal:v1"))
+	p, err := imagepull.Layout(context.Background(), host+"/lab/node-metal:v1", arch.Default, out, ocitest.Source(t, host+"/lab/node-metal:v1"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -288,9 +289,9 @@ func TestPullRefusesACorruptedLayer(t *testing.T) {
 	})
 	ref := host + "/lab/node-metal:v1"
 	ocitest.Push(t, img, ref)
-	for name, pull := range map[string]func(context.Context, string, string, ociimage.Source) (imagepull.Pulled, error){"directory": imagepull.Directory, "layout": imagepull.Layout} {
+	for name, pull := range map[string]func(context.Context, string, string, string, ociimage.Source) (imagepull.Pulled, error){"directory": imagepull.Directory, "layout": imagepull.Layout} {
 		parent := t.TempDir()
-		_, err := pull(context.Background(), ref, filepath.Join(parent, "out"), ocitest.Source(t, ref))
+		_, err := pull(context.Background(), ref, arch.Default, filepath.Join(parent, "out"), ocitest.Source(t, ref))
 		if err == nil || !strings.Contains(err.Error(), digest.Hex) {
 			t.Errorf("%s: err = %v, want the store's digest refused", name, err)
 		}
@@ -320,9 +321,9 @@ func TestPullRefusesAStoreUnlikeItsHashTree(t *testing.T) {
 	}
 	ref := ocitest.Registry(t) + "/lab/node-metal:v1"
 	ocitest.Push(t, tampered, ref)
-	for name, pull := range map[string]func(context.Context, string, string, ociimage.Source) (imagepull.Pulled, error){"directory": imagepull.Directory, "layout": imagepull.Layout} {
+	for name, pull := range map[string]func(context.Context, string, string, string, ociimage.Source) (imagepull.Pulled, error){"directory": imagepull.Directory, "layout": imagepull.Layout} {
 		parent := t.TempDir()
-		_, err := pull(context.Background(), ref, filepath.Join(parent, "out"), ocitest.Source(t, ref))
+		_, err := pull(context.Background(), ref, arch.Default, filepath.Join(parent, "out"), ocitest.Source(t, ref))
 		if err == nil || !strings.Contains(err.Error(), "its store does not match its hash tree") {
 			t.Errorf("%s: err = %v, want the store refused", name, err)
 		}
@@ -339,19 +340,19 @@ func TestPullOverwritesNothing(t *testing.T) {
 	other := ocitest.PushDirectory(t, buildImage(t, "b"), host+"/lab/node-metal:v2")
 	ctx := context.Background()
 
-	for name, pull := range map[string]func(context.Context, string, string, ociimage.Source) (imagepull.Pulled, error){"directory": imagepull.Directory, "layout": imagepull.Layout} {
+	for name, pull := range map[string]func(context.Context, string, string, string, ociimage.Source) (imagepull.Pulled, error){"directory": imagepull.Directory, "layout": imagepull.Layout} {
 		out := filepath.Join(t.TempDir(), "out")
 		if err := os.Mkdir(out, 0o755); err != nil {
 			t.Fatal(err)
 		}
-		if p, err := pull(ctx, ref, out, ocitest.Source(t, ref)); err != nil || p.Present {
+		if p, err := pull(ctx, ref, arch.Default, out, ocitest.Source(t, ref)); err != nil || p.Present {
 			t.Fatalf("%s: pulling into an empty directory: %+v, %v", name, p, err)
 		}
-		if p, err := pull(ctx, ref, out, ocitest.Source(t, ref)); err != nil || !p.Present {
+		if p, err := pull(ctx, ref, arch.Default, out, ocitest.Source(t, ref)); err != nil || !p.Present {
 			t.Errorf("%s: pulling the same image again: %+v, %v, want it left as present", name, p, err)
 		}
 		_, digest, _ := strings.Cut(other, "@")
-		if _, err := pull(ctx, host+"/lab/node-metal:v2", out, ocitest.Source(t, host+"/lab/node-metal:v2")); err == nil || !strings.Contains(err.Error(), "not "+digest) {
+		if _, err := pull(ctx, host+"/lab/node-metal:v2", arch.Default, out, ocitest.Source(t, host+"/lab/node-metal:v2")); err == nil || !strings.Contains(err.Error(), "not "+digest) {
 			t.Errorf("%s: pulling another image over it: %v", name, err)
 		}
 
@@ -362,7 +363,7 @@ func TestPullOverwritesNothing(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(busy, "notes.txt"), []byte("mine"), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := pull(ctx, ref, busy, ocitest.Source(t, ref)); err == nil || !strings.Contains(err.Error(), "is not empty and holds no image") {
+		if _, err := pull(ctx, ref, arch.Default, busy, ocitest.Source(t, ref)); err == nil || !strings.Contains(err.Error(), "is not empty and holds no image") {
 			t.Errorf("%s: pulling into a directory of other files: %v", name, err)
 		}
 		if data, err := os.ReadFile(filepath.Join(busy, "notes.txt")); err != nil || !bytes.Equal(data, []byte("mine")) {
@@ -392,7 +393,7 @@ func TestDirectoryEveryFormat(t *testing.T) {
 			ref := ocitest.Registry(t) + "/x/" + fi.Format.Name() + ":v1"
 			pinned := ocitest.PushManifests(t, fi.Image, ref)
 			dir := filepath.Join(t.TempDir(), "pulled")
-			p, err := imagepull.Directory(context.Background(), ref, dir, ocitest.Source(t, ref))
+			p, err := imagepull.Directory(context.Background(), ref, arch.Default, dir, ocitest.Source(t, ref))
 			if err != nil || p.Reference != pinned[0] || p.Header != fi.Image.Header || p.Present {
 				t.Fatalf("Directory = %+v, %v", p, err)
 			}
@@ -403,7 +404,7 @@ func TestDirectoryEveryFormat(t *testing.T) {
 			if _, err := os.Stat(filepath.Join(dir, "chalkos.raw")); (err == nil) != (fi.Format == ociimage.DiskFormat) {
 				t.Errorf("the pull of an image of the %s format wrote chalkos.raw: %v", fi.Format.Name(), err == nil)
 			}
-			if p, err := imagepull.Directory(context.Background(), ref, dir, ocitest.Source(t, ref)); err != nil || !p.Present {
+			if p, err := imagepull.Directory(context.Background(), ref, arch.Default, dir, ocitest.Source(t, ref)); err != nil || !p.Present {
 				t.Errorf("second Directory = %+v, %v", p, err)
 			}
 		})
@@ -418,7 +419,7 @@ func TestLayoutEveryFormat(t *testing.T) {
 			ref := ocitest.Registry(t) + "/x/" + fi.Format.Name() + ":v1"
 			ocitest.PushManifests(t, fi.Image, ref)
 			dir := filepath.Join(t.TempDir(), "pulled")
-			if _, err := imagepull.Layout(context.Background(), ref, dir, ocitest.Source(t, ref)); err != nil {
+			if _, err := imagepull.Layout(context.Background(), ref, arch.Default, dir, ocitest.Source(t, ref)); err != nil {
 				t.Fatal(err)
 			}
 			got := ocitest.ReadLayout(t, dir)
@@ -427,7 +428,7 @@ func TestLayoutEveryFormat(t *testing.T) {
 			if got.Format != fi.Format || !reflect.DeepEqual(gd, wd) {
 				t.Errorf("layout = the %s format, %v; want %v", got.Format.Name(), gd, wd)
 			}
-			if p, err := imagepull.Layout(context.Background(), ref, dir, ocitest.Source(t, ref)); err != nil || !p.Present {
+			if p, err := imagepull.Layout(context.Background(), ref, arch.Default, dir, ocitest.Source(t, ref)); err != nil || !p.Present {
 				t.Errorf("second Layout = %+v, %v", p, err)
 			}
 		})
@@ -462,7 +463,7 @@ func TestDirectoryOfAContractOfAnotherTar(t *testing.T) {
 	ocitest.PushImages(t, ref, runnable, contract)
 	dir := filepath.Join(t.TempDir(), "pulled")
 	for i, present := range []bool{false, true} {
-		if p, err := imagepull.Directory(context.Background(), ref, dir, ocitest.Source(t, ref)); err != nil || p.Present != present {
+		if p, err := imagepull.Directory(context.Background(), ref, arch.Default, dir, ocitest.Source(t, ref)); err != nil || p.Present != present {
 			t.Errorf("pull %d = %+v, %v", i+1, p, err)
 		}
 	}

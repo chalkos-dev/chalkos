@@ -118,6 +118,31 @@ type they do not recognise until an operator allow-lists `application/vnd.chalko
 layout is a standard OCI image layout, so any tool that copies one, such as skopeo or oras, can
 push it too.
 
+### Offer several architectures under one tag
+
+Cluster files can name one reference for x86-64 and arm64 machines. Push the image of each
+architecture under a tag of its own, then join them with
+[`chalkbuild index`](../reference/cli/chalkbuild_index.md):
+
+```sh
+chalkbuild push oci/node-metal-x86-64 ghcr.io/example/node-metal:v1.5.0-x86-64
+chalkbuild push oci/node-metal-arm64 ghcr.io/example/node-metal:v1.5.0-arm64
+chalkbuild index ghcr.io/example/node-metal:v1.5.0 \
+  ghcr.io/example/node-metal:v1.5.0-x86-64 ghcr.io/example/node-metal:v1.5.0-arm64
+```
+
+The images must be built from the same revision. They keep their digests, so their signatures stay
+valid. The command prints the digest of the index, which you can pin in the cluster files.
+
+Set `architecture: arm64` on the arm64 machines or their pool, as
+[Cluster files](../reference/cluster-files.md#architecture) describes. A machine without it gets
+the x86-64 image.
+
+!!! warning
+
+    Older versions of chalkctl, chalkbuild and the chalkos controller refuse an index. Upgrade them
+    before you move a tag they use to one.
+
 ### Push to a cluster's registry or a registry of a private CA
 
 A registry that asks for a client certificate needs `--client-file`, a client file that

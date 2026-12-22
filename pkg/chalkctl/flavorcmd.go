@@ -273,7 +273,7 @@ const noDescriptor = "none"
 // pins is read when the cache lacks it. An image a digest pins is never read again, also when it
 // has no descriptor. The error is a read that failed with no cache to fall back to.
 func imageBundle(c *fleet.Cluster, src fleet.ImageSource, cache descriptorCache, registry bool) (*orchestration.Bundle, error) {
-	key := imageKey(src)
+	key := imageKey(src, c.ImageArchitecture(src.OCI))
 	cached := func() (*orchestration.Bundle, bool) {
 		digest, ok := cache.image(key)
 		if !ok {
