@@ -38,10 +38,20 @@ in
 // (
   if system == "aarch64-linux" then
     let
+      # Plain images without a flavor or a Bootstrap CA, and the installers.
       images = self.lib.mkImages {
         inherit system;
         revision = self.rev or self.dirtyRev or null;
         images = [
+          {
+            name = "metal";
+            platform = "metal";
+          }
+          {
+            name = "kvm";
+            platform = "kvm";
+          }
+          # Experimental: CI builds and publishes it, and nothing tests it.
           {
             name = "raspberry-pi-4";
             platform = "raspberry-pi-4";

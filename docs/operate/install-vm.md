@@ -116,7 +116,7 @@ Every hypervisor below gives the VM the same settings:
 | TPM | TPM 2.0, emulated by swtpm | chalkos seals the disk keys to it, so its state must persist with the VM. |
 | Disk | virtio block, made from `node.raw` | The node's system disk, `/dev/vda` in the guest. |
 | Network | virtio-net, with the MAC address the node's `Network` matches | chalkctl reaches the node at the address of that network. |
-| Serial port | the first one, `ttyS0` | The `kvm` image's console, where chalkd prints its fingerprint. |
+| Serial port | the first one, `ttyS0`, or `ttyAMA0` on arm64 | The `kvm` image's console, where chalkd prints its fingerprint. |
 | Guest agent channel | virtio-serial port `org.qemu.guest_agent.0` | Optional. The host can then shut the VM down cleanly and read its addresses. |
 
 The guest agent runs no commands for the host, as
@@ -336,7 +336,7 @@ On Proxmox, the VM's summary shows those addresses.
 | Message or symptom | Cause and fix |
 | --- | --- |
 | The VM's firmware reports `Access Denied` and boots nothing | The image is unsigned or signed with a key whose certificate is not in the VM's db. Sign the image, or enrol `db.crt`. |
-| Nothing appears on a VM's console after the firmware | The VM has no serial port, or the console shows the screen. The `kvm` image writes to `ttyS0` only. |
+| Nothing appears on a VM's console after the firmware | The VM has no serial port, or the console shows the screen. The `kvm` image writes to the first serial port only. |
 | `the config places the system on /dev/sda (model "...", size ...), but the node runs from /dev/vda (model "...", size ...); install it with the installer instead` | The node's `SystemDisk` names another disk than the one the VM booted from. Fix `spec.disk` in the node's file. |
 | `vm1 runs an image built for metal, but its image node-kvm is built for kvm; changing a node's platform is a reinstall` | The VM booted the `metal` image. Make its disk from the signed `images/node-kvm-signed`. |
 | A VM's boot after a hypervisor change asks for a recovery key | The VM's UEFI variables or TPM state were replaced. Type the key that `chalkctl recovery-key vm1` prints. |

@@ -188,8 +188,9 @@ image can use any NixOS module and any package of nixpkgs. Only the images need 
 reads the YAML files and the image directories a build produced, so the machine that installs and
 operates the nodes needs no Nix, an air-gapped one included.
 
-chalkos is a poor fit where a node needs hand changes or interactive logins. The
-[Raspberry Pi 4 image](../build/raspberry-pi.md) is experimental. Debugging goes
+chalkos is a poor fit where a node needs hand changes or interactive logins. No
+test boots its arm64 images yet, and the [Raspberry Pi 4 image](../build/raspberry-pi.md) is
+experimental. Debugging goes
 through the node API: its status, logs and the diagnostics an image declares.
 
 ## Compared with Talos
@@ -206,7 +207,7 @@ upgrades. Talos is a distribution for Kubernetes; chalkos builds distributions. 
 | Images | One image for every node, extended with signed system extensions. | One image per kind of node and platform, built from NixOS modules, so a GPU image carries the GPU drivers and the others do not. The kernel is nixpkgs's, with its modules filtered per image, so the binary cache keeps working. |
 | Node certificates | Control planes hold the root CA's key. | Each cluster has a node issuer, an intermediate that may issue only server and client certificates. The cluster CA's key stays in the secrets file and never reaches a node. |
 | Upgrades | The node pulls an installer image from a registry. | chalkctl streams an image Nix built to chalkd, or chalkd pulls it from a registry by the digest chalkctl names, and writes it into the inactive slot. |
-| Maturity | Released, with images for many clouds, hypervisors and boards. | Before 1.0, with x86-64 bare metal and KVM and an experimental Raspberry Pi 4 image. |
+| Maturity | Released, with images for many clouds, hypervisors and boards. | Before 1.0, with bare metal and KVM on x86-64 and, not yet boot-tested, arm64, and an experimental Raspberry Pi 4 image. |
 
 ## Compared with NixOS
 

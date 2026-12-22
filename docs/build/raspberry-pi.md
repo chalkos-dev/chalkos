@@ -9,8 +9,16 @@ The experimental `raspberry-pi-4` platform boots a Pi 4B through UEFI. The insta
 starts on a temporary USB stick. It writes the node image and the board's boot files to
 the microSD card. The Pi can then start without the installer.
 
-Installation, standalone boot and reboot were tested on one Pi 4B. The Raspberry Pi 5 is
-not supported, because its UEFI firmware is no longer maintained.
+Installation, standalone boot and reboot were tested by hand on a Pi 4B. CI builds the images and
+tests nothing on them. The Raspberry Pi 5 is not supported, because its UEFI firmware is no
+longer maintained.
+
+!!! warning "Fewer protections than other platforms"
+
+    A Pi 4 has no TPM of its own, and without one the guide turns encryption off: anyone with the
+    disk can read the node's keys and data. Its firmware loads from the ESP, which nothing verifies, and UEFI keeps
+    its settings there too. Someone who can write to the disk can so replace the firmware and every
+    check it makes, Secure Boot's included. Do not keep secrets on it that matter elsewhere.
 
 Use wired Ethernet, a display and a keyboard for the first boot. Allow at least 1 GiB
 for the installer and 16 GiB for the system disk. Writing the installer erases its
@@ -33,11 +41,11 @@ EFI binaries and the store against its hash tree. It compares the installer's fi
 with the pinned release. It also checks the node image's A/B partition definitions and
 the default TPM policy.
 
-The package `installer` is the arm64 installer for machines with UEFI of their own. A
-Pi 4 does not start from it.
+The package `installer` is the arm64 installer for machines with UEFI of their own. It lacks the
+Pi's drivers and firmware, and a Pi 4 does not start from it.
 
 Alternatively, download the artifact `chalkos-raspberry-pi-<commit>` of a
-[CI run](../contribute/ci.md#raspberry-pi) on a revision you trust. Its file
+[run of the workflow](../contribute/ci.md#raspberry-pi) on a revision you trust. Its file
 `chalkos-raspberry-pi-4-installer.raw.zst` is the installer, ready to write to a USB
 stick. Unpack the node image on Linux. From the artifact's directory run
 
@@ -110,7 +118,8 @@ then a wired USB adapter if necessary.
 Boot the installer. Follow [Install a node](../operate/install.md) to verify the
 maintenance fingerprint, select the target and install with chalkctl.
 Set the fleet image's `source.directory` to the complete folder
-`images/raspberry-pi-4`. Identify the whole target by serial or a verified
+`images/raspberry-pi-4`, or to the signed image's folder where Secure Boot is
+enforced. Identify the whole target by serial or a verified
 device path. Never select the installer marked `boot`. The microSD device number
 varies between machines.
 
@@ -135,8 +144,8 @@ Check the UEFI settings on the new disk. The fallback loader is
 ## Verify standalone boot
 
 Check that the console shows normal mode. Use `chalkctl status` to verify the
-platform, the image root hash and the mount of VAR. Use `chalkctl disks` to
-confirm that the installed disk is marked `boot`. Reboot with `chalkctl node reboot`
+platform, the image root hash and the mount of VAR. Use `chalkctl disks <node>` to
+confirm that the installed disk is marked `boot`. Reboot with `chalkctl node reboot <node>`
 and check the same values again.
 
 To test [upgrade and rollback](../operate/upgrade.md), use a second image of the

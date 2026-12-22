@@ -94,13 +94,13 @@ let
         "hv_storvsc"
         "hyperv_keyboard"
         "qemu_fw_cfg"
+        "ptp_kvm"
         # AWS's ENA and Google's gVNIC.
         "ena"
         "gve"
       ]
       ++ lib.optionals isx86_64 [
         "vmw_pvscsi"
-        "ptp_kvm"
         # VMware's memory balloon and its guest clock.
         "vmw_balloon"
         "ptp_vmw"
@@ -344,5 +344,8 @@ in
     chalkos.imageDirectory.checks = lib.mkIf (!config.boot.isContainer) [ check ];
     system.build.chalkosKernelModules = tree;
     system.build.chalkosKernelModulesCheck = check;
+    # UEFI describes the hardware. NixOS links the device trees of the arm64 kernel into the system,
+    # which would bring the kernel package back that the UKI on the ESP replaces.
+    hardware.deviceTree.enable = lib.mkDefault false;
   };
 }

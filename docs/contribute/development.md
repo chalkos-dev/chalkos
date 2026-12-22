@@ -125,7 +125,7 @@ and third steps, as [Dependency updates](dependencies.md#the-fixup-workflow) des
 | `examples/extensions/` | An example of extension kinds: a flake that builds an image with the `Rack` and `Hardware` extensions, cluster files and its node's YAML, which the `example-extensions` check builds and validates. |
 | `test/e2e/` | The end-to-end tests, which boot virtual machines. |
 | `test/nix/` | The Nix evaluation tests. |
-| `test/bootmedia/` | The Raspberry Pi media check's reader of EFI binaries and verified stores. |
+| `test/bootmedia/` | The arm64 checks' reader of EFI binaries and verified stores. |
 | `test/veritysize/` | A helper of the `image-size` check that reads an image's store and hash tree sizes with `pkg/verity`. |
 | `test/fixtures/` | Static test data: the e2e clusters' YAML, kind schemas and config documents. |
 | `docs/` | The documentation site's pages. |
@@ -160,8 +160,8 @@ a lab run it there.
 
 ## Build images
 
-For arm64, see [Boot a Raspberry Pi 4](../build/raspberry-pi.md). The development shell
-and chalklab run on x86-64 Linux.
+On an arm64 builder, the flake's packages `metal` and `kvm` are plain arm64 images and `installer`
+the arm64 installer. The development shell and chalklab run on x86-64 Linux.
 
 A cluster's flake builds its images with `chalkos.lib.mkImages`, which returns each image by its
 name, and exposes them as packages. The repository's own flake exposes its test images, which

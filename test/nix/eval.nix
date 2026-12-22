@@ -1913,8 +1913,65 @@ in
       };
     };
   };
-  # The arm64 installer needs the board's early drivers too. It must leave its own medium
-  # alone even on a board without a TPM.
+  # The arm64 images: the serial port of the architecture, the KVM clock and no device trees, whose
+  # package is the kernel's, which no image's system may hold. The generic installer is free of the
+  # Raspberry Pi's drivers.
+  testArm64 =
+    let
+      images = mkImages {
+        system = "aarch64-linux";
+        images = [
+          {
+            name = "node-metal";
+            platform = "metal";
+          }
+          {
+            name = "node-kvm";
+            platform = "kvm";
+          }
+          {
+            name = "node-own";
+            platform = "own";
+          }
+        ];
+      };
+      of = f: lib.mapAttrs (_: i: f i.nixos.config) images;
+    in
+    {
+      expr = {
+        consoles = of (c: c.chalkos.consoles);
+        deviceTree = of (c: c.hardware.deviceTree.enable);
+        clock = of (c: lib.elem "ptp_kvm" c.system.build.chalkosKernelModules.names);
+        installerDrivers = lib.intersectLists [
+          "genet"
+          "pcie_brcmstb"
+          "sdhci_brcmstb"
+        ] images.installer.nixos.config.boot.initrd.availableKernelModules;
+      };
+      expected =
+        let
+          screenLast = [
+            "ttyAMA0,115200"
+            "tty0"
+          ];
+          every = lib.genAttrs [
+            "installer"
+            "node-kvm"
+            "node-metal"
+            "node-own"
+          ];
+        in
+        {
+          consoles = every (_: screenLast) // {
+            node-kvm = [ "ttyAMA0,115200" ];
+          };
+          deviceTree = every (_: false);
+          clock = every (_: true);
+          installerDrivers = [ ];
+        };
+    };
+  # The Raspberry Pi 4's own installer needs the board's early drivers too. It must leave its own
+  # medium alone even on a board without a TPM.
   testRaspberryPi =
     let
       images = mkImages {
@@ -1927,7 +1984,7 @@ in
         ];
       };
       node = images.raspberry-pi-4.nixos.config;
-      install = images.installer.nixos.config;
+      install = images.installer.raspberryPi4.nixos.config;
       parts = node.systemd.repart.partitions;
       hasDrivers =
         c:

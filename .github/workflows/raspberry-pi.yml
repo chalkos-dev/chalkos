@@ -1,70 +1,44 @@
-# Builds the arm64 installer, the Raspberry Pi 4 installer and the Raspberry Pi 4 image on an arm64
-# runner and verifies them.
-# The workflow ci calls it on every ready pull request, every push to main and in the nightly run,
-# and its result counts there. A push to another branch that touches the paths below, such as one
-# in a fork before its pull request, runs it alone.
-name: Raspberry Pi boot media
+# Builds the experimental Raspberry Pi 4 installer and image on an arm64 runner and keeps them as an
+# artifact, on every push to main and by hand. It tests nothing, and no pull request runs or waits
+# for it.
+name: Raspberry Pi images
 
 on:
-  workflow_call:
-  workflow_dispatch:
   push:
-    branches-ignore: [main]
-    paths:
-      - .github/workflows/raspberry-pi.yml
-      - flake.nix
-      - flake.lock
-      - lib/images.nix
-      - modules/platforms/raspberry-pi.nix
-      - modules/installer/**
-      - modules/node/kernel.nix
-      - nix/outputs/packages.nix
-      - nix/checks/raspberry-pi.nix
-      - nix/overlay/raspberry-pi-4-installer.nix
-      - nix/packages/raspberry-pi-4-firmware.nix
-      - pkg/install/**
-      - test/bootmedia/**
+    branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
 
+concurrency:
+  group: raspberry-pi-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  media:
+  images:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
-      - name: Build and verify the raw images
+      - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
+      # systemd-repart builds the images in a user namespace, which Ubuntu's AppArmor restricts.
+      - name: Allow user namespaces
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: Build and pack the installer and the image directory
         run: |
-          test "$(uname -m)" = aarch64
-          # Like the x86-64 image builds, systemd-repart needs a user namespace.
-          # Restore Ubuntu's setting before packaging or uploading artifacts.
-          key=kernel.apparmor_restrict_unprivileged_userns
-          if [[ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]]; then
-            previous=$(sysctl -n "$key")
-            trap 'sudo sysctl -w "$key=$previous"' EXIT
-            sudo sysctl -w "$key=0"
-          fi
-          nix build --no-update-lock-file --no-link -L --max-jobs 2 --cores 2 .#checks.aarch64-linux.raspberry-pi
-      # The artifact holds hundreds of MiB, so a pull request's runs keep none.
-      - name: Pack the installers and the complete image directory
-        if: github.event_name != 'pull_request'
-        run: |
-          for name in installer raspberry-pi-4; do
-            nix build --no-update-lock-file -o "$name" ".#packages.aarch64-linux.$name"
-            tar --dereference --sparse --zstd -cf "$name.tar.zst" "$name"
-          done
+          name=raspberry-pi-4
+          nix build --print-build-logs -o "$name" ".#packages.aarch64-linux.$name"
+          tar --dereference --sparse --zstd -cf "$name.tar.zst" "$name"
           # One compressed file, which Raspberry Pi Imager writes as it is, so nobody has to unpack
           # a sparse image first.
           name=raspberry-pi-4-installer
-          nix build --no-update-lock-file -o "$name" ".#packages.aarch64-linux.$name"
+          nix build --print-build-logs -o "$name" ".#packages.aarch64-linux.$name"
           zstd -T0 "$name/chalkos-$name.raw" -o "chalkos-$name.raw.zst"
           sha256sum ./*.zst > SHA256SUMS
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: github.event_name != 'pull_request'
         with:
           name: chalkos-raspberry-pi-${{ github.sha }}
           path: |

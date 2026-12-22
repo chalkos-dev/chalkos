@@ -221,9 +221,10 @@ Prefer this level for anything about partitions, file systems or interfaces.
 
 ## Evaluation tests and build checks
 
-The x86-64 `eval` check also evaluates the Raspberry Pi 4 configuration and the arm64
-installer. On an arm64 builder, run `nix build --no-link -L .#checks.aarch64-linux.raspberry-pi`
-to verify the raw disks and the Pi 4 installer's firmware.
+The x86-64 `eval` check also evaluates the arm64 images and installers. On an arm64 builder, run
+`nix build --no-link -L .#checks.aarch64-linux.arm64-images` to build the arm64 installer and the
+images of `metal` and `kvm` and verify their raw disks. CI runs it too. The check `raspberry-pi`
+does the same for the Raspberry Pi 4's image and installer and its firmware, and CI does not run it.
 [Boot a Raspberry Pi 4](../build/raspberry-pi.md) describes the separate hardware checks.
 
 `test/nix/eval.nix` holds evaluation tests in the form of `lib.runTests`: each `test*`

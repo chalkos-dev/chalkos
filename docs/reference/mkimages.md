@@ -110,7 +110,7 @@ first and `lib.mkAfter` puts one last.
 
 The installer is a system of its own, built from chalkos's node modules, its installer modules and
 `installer.modules`, without [`modules`](#modules). It belongs to no platform. One installer
-writes images of its own architecture. The arm64 installer includes the Raspberry Pi 4 drivers.
+writes images of its own architecture. The Raspberry Pi 4 has an installer of its own.
 
 ## mkImage and mkInstaller { #mkimage }
 
@@ -170,7 +170,7 @@ mkImage returns the image directory, built only when asked for, with these attri
 
 mkInstaller returns the installer, a raw image and a hybrid ISO in one directory, which installs
 images of every platform, with its evaluated NixOS system as `nixos`. For `aarch64-linux` it also
-has `raspberryPi4`, the same installer as a raw image alone, with the
+has `raspberryPi4`, an installer as a raw image alone, with the board's drivers and the
 [UEFI firmware a Raspberry Pi 4 boots from](../build/raspberry-pi.md#firmware).
 
 mkImages returns each image of its `images` by its name, and the installer as `installer`.
