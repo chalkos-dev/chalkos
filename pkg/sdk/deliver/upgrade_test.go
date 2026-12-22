@@ -19,7 +19,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/sdk/simnode"
 )
 
-// fakeImage is an image an upgrade's Open gives.
+// fakeImage is an image that an upgrade's Open returns.
 type fakeImage struct{ name string }
 
 func (f fakeImage) Name() string                         { return f.name }
@@ -34,8 +34,8 @@ func (fakeImage) Contract() sdk.Contract                 { return sdk.Contract{}
 func (f fakeImage) Label() string                        { return f.name }
 func (fakeImage) Close() error                           { return nil }
 
-// upgradeOf is an Upgrade of the cluster lab with the nodes named, each simulated, which opens
-// the image directory through open.
+// upgradeOf returns an Upgrade of the cluster lab with the given simulated nodes. It opens image
+// directories with open.
 func upgradeOf(t *testing.T, open func(ctx context.Context, node, dir string) (deliver.Image, error), nodes ...string) (*deliver.Upgrade, *out) {
 	t.Helper()
 	o := &out{}
@@ -44,8 +44,8 @@ func upgradeOf(t *testing.T, open func(ctx context.Context, node, dir string) (d
 	return u, o
 }
 
-// upgradeOn is an Upgrade of the cluster with the nodes named, each simulated, as a controller
-// builds one: it opens no image directory and says nothing.
+// upgradeOn returns an Upgrade of the cluster with the given simulated nodes, as a controller
+// builds one. It opens no image directories and has no output.
 func upgradeOn(cluster *deliver.Cluster, nodes ...string) *deliver.Upgrade {
 	var sims []*simnode.Node
 	for _, n := range nodes {
@@ -57,8 +57,8 @@ func upgradeOn(cluster *deliver.Cluster, nodes ...string) *deliver.Upgrade {
 	return u
 }
 
-// TestFindGroupsNodesByTheirPoolsImage checks that the nodes of a pool get its image, opened once
-// from its directory for the first of them.
+// TestFindGroupsNodesByTheirPoolsImage proves that the nodes of a pool get its image, and that the
+// image's directory is opened once.
 func TestFindGroupsNodesByTheirPoolsImage(t *testing.T) {
 	var opened []string
 	u, o := upgradeOf(t, func(_ context.Context, node, dir string) (deliver.Image, error) {
@@ -84,8 +84,8 @@ func TestFindGroupsNodesByTheirPoolsImage(t *testing.T) {
 	}
 }
 
-// TestFindRefusesDirectoryImagesWithoutOpen checks that a caller that opens no image directory,
-// as a controller, is told to push the image.
+// TestFindRefusesDirectoryImagesWithoutOpen proves that a caller without Open, such as a
+// controller, is told to push the image to a registry.
 func TestFindRefusesDirectoryImagesWithoutOpen(t *testing.T) {
 	u, _ := upgradeOf(t, nil, "n1")
 	if _, _, err := u.Find(t.Context(), nil, []string{"n1"}); err == nil || !strings.Contains(err.Error(), "push it to a registry") {
@@ -93,7 +93,8 @@ func TestFindRefusesDirectoryImagesWithoutOpen(t *testing.T) {
 	}
 }
 
-// TestFindRefusesANodeTheClusterLacks names the cluster's nodes before it asks any node.
+// TestFindRefusesANodeTheClusterLacks proves that the refusal lists the cluster's nodes and comes
+// before any node is asked.
 func TestFindRefusesANodeTheClusterLacks(t *testing.T) {
 	u, _ := upgradeOf(t, nil, "n1")
 	if _, _, err := u.Find(t.Context(), []string{"n9"}, []string{"n9"}); err == nil || err.Error() != "the cluster lab has no node n9; its nodes are n1" {
@@ -101,7 +102,7 @@ func TestFindRefusesANodeTheClusterLacks(t *testing.T) {
 	}
 }
 
-// fakeGiven is an image a caller gives, built for platform.
+// fakeGiven is an image chosen by the caller, built for platform.
 type fakeGiven struct {
 	fakeImage
 	platform string
@@ -110,9 +111,9 @@ type fakeGiven struct {
 func (f fakeGiven) ImageName() string { return f.name }
 func (f fakeGiven) Platform() string  { return f.platform }
 
-// TestFindSkipsANodeOfAnotherPlatformThanItsPoolsImage checks that, with an image of Pools and no
-// Given, a node of another platform than that image is skipped and named with the image's
-// platform.
+// TestFindSkipsANodeOfAnotherPlatformThanItsPoolsImage proves that a node is skipped when the image
+// in Pools is for another platform and there is no Given. The message names the node and the
+// image's platform.
 func TestFindSkipsANodeOfAnotherPlatformThanItsPoolsImage(t *testing.T) {
 	u, o := upgradeOf(t, nil, "n1")
 	u.Pools = map[string]deliver.Given{"lab": fakeGiven{fakeImage{name: "test-kvm"}, "kvm"}}
@@ -124,8 +125,8 @@ func TestFindSkipsANodeOfAnotherPlatformThanItsPoolsImage(t *testing.T) {
 	}
 }
 
-// TestFindTwiceStartsOver checks that a second Find chooses the nodes afresh rather than adding
-// to the groups of the first, and closes the images the first opened.
+// TestFindTwiceStartsOver proves that a second Find does not add to the groups of the first, and
+// closes the images that the first opened.
 func TestFindTwiceStartsOver(t *testing.T) {
 	var opened, closed int
 	u, _ := upgradeOf(t, func(context.Context, string, string) (deliver.Image, error) {
@@ -154,9 +155,9 @@ type closingImage struct {
 
 func (c closingImage) Close() error { *c.closed++; return nil }
 
-// TestUpgradeFromRegistry runs the front end of an upgrade as a controller does: the pool's
-// image is in a registry, nothing opens image directories, and nothing hears what it says. The
-// image is the pool's, given as an image of Pools, or given in place of the pool's.
+// TestUpgradeFromRegistry runs the front end of an upgrade as a controller does. The image is in a
+// registry, and there is no Open and no output. The image is used as the pool's own, through Pools,
+// and as Given.
 func TestUpgradeFromRegistry(t *testing.T) {
 	path, ref := registryLab(t, "n1", "n2")
 	nodes := []string{"n1", "n2"}
@@ -169,7 +170,7 @@ func TestUpgradeFromRegistry(t *testing.T) {
 		{name: "pools", give: func(u *deliver.Upgrade, img *deliver.RegistryImage) {
 			u.Pools = map[string]deliver.Given{"lab": img}
 		}},
-		// A node runs no image of the given name, so the nodes are named.
+		// No node runs an image with Given's name, so the nodes must be named.
 		{name: "given", named: nodes, give: func(u *deliver.Upgrade, img *deliver.RegistryImage) { u.Given = img }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -177,7 +178,7 @@ func TestUpgradeFromRegistry(t *testing.T) {
 			cluster := deliver.NewCluster(fc, nil, nil)
 			u := upgradeOn(cluster, nodes...)
 			u.Role = pki.RoleAdmin
-			// The lab's config adds an encrypted volume, whose fallback secret the run gets.
+			// The lab's config adds an encrypted volume, so the run needs a fallback secret.
 			var asked []string
 			u.Fallback = func(_ context.Context, node, _ string) (string, error) {
 				asked = append(asked, node)
@@ -228,7 +229,7 @@ func TestUpgradeFromRegistry(t *testing.T) {
 	}
 }
 
-// TestRoleLabel names a client file's role that names none.
+// TestRoleLabel proves that a missing role is labelled as the client file's.
 func TestRoleLabel(t *testing.T) {
 	if deliver.RoleLabel("") != "client file's" || deliver.RoleLabel("operator") != "operator" {
 		t.Error("RoleLabel")

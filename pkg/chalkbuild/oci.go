@@ -47,8 +47,8 @@ func ociCommand() *cobra.Command {
 	return cmd
 }
 
-// writeOCI writes the OCI image layout of the build b to out, in the format of the platform its
-// metadata.json names, and prints its root manifest's digest and each referrer's.
+// writeOCI writes the OCI image layout of the build b to out and prints the digests of its root
+// manifest and of each referrer. The platform in the build's metadata.json decides the format.
 func writeOCI(ctx context.Context, stdout io.Writer, b ociimage.Build, out string) error {
 	if err := os.MkdirAll(filepath.Dir(out), 0o755); err != nil {
 		return err
@@ -81,8 +81,8 @@ func pushCommand() *cobra.Command {
 	return cmd
 }
 
-// push pushes the image of the layout dir to ref, every manifest of its format, and prints the
-// root manifest's reference by digest; stderr names each referrer it attached.
+// push pushes every manifest of the image in the layout dir to ref. It prints the root manifest's
+// reference by digest to stdout, and each attached referrer to stderr.
 func push(ctx context.Context, stdout, stderr io.Writer, reg Registry, dir, ref string) error {
 	ms, err := ociimage.ReadLayout(ctx, dir)
 	if err != nil {
@@ -151,7 +151,8 @@ func pullCommand() *cobra.Command {
 	return cmd
 }
 
-// pull pulls the image ref names into dir and prints the reference by digest it resolved.
+// pull pulls the image ref into dir and prints the reference it resolved to, by digest. If ref is an
+// index, it pulls the image for architecture.
 func pull(ctx context.Context, stdout io.Writer, reg Registry, ref, architecture, dir string, layout bool) error {
 	if err := os.MkdirAll(filepath.Dir(dir), 0o755); err != nil {
 		return err

@@ -18,10 +18,10 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/statusview"
 )
 
-// Plan reads the nodes the request names and plans the run: their roles, the coordinators, the
-// waves and, for a rollback, the image the nodes vote for. It changes nothing; Start saves the
-// record it returns. An upgrade's images are checked against the constraints, unless it recovers
-// its nodes.
+// Plan reads the nodes that the request selects and plans the run: their roles, the coordinators,
+// the waves and, for a rollback, the image the nodes vote for. An upgrade's images are checked
+// against the constraints, unless the run recovers its nodes. Plan changes nothing. Start saves the
+// record that it returns.
 func (e *Engine) Plan(ctx context.Context, req Request) (*Record, error) {
 	if err := e.check(req); err != nil {
 		return nil, err
@@ -33,7 +33,8 @@ func (e *Engine) Plan(ctx context.Context, req Request) (*Record, error) {
 		}
 	}
 	e.req, e.nodes, e.ordered, e.coordinators, e.descriptorWaves = req, map[string]*node{}, map[string]bool{}, nil, nil
-	// A resume withholds config where the run withheld it, whatever the credentials now allow.
+	// A resume withholds config if the original run did, even if the credentials now allow the
+	// config.
 	if req.Resume != nil && req.Resume.Inputs.ConfigWithheld {
 		e.Withhold("config not delivered: run %s withheld it; each node gives the image its pending config, else carries its own over", req.Resume.ID)
 	}
@@ -65,7 +66,8 @@ func (e *Engine) Plan(ctx context.Context, req Request) (*Record, error) {
 	return e.record(), nil
 }
 
-// untils are the Untils a run of each kind stops at; the zero Until is its default.
+// untils lists the Until values that each kind of run accepts. The zero Until is the kind's
+// default.
 var untils = map[Kind][]Until{
 	KindUpgrade:  {UntilStage, UntilActivate, UntilReboot},
 	KindRollback: {UntilActivate, UntilReboot},
@@ -74,7 +76,7 @@ var untils = map[Kind][]Until{
 	KindDeliver:  {UntilDeliver, UntilConfirm},
 }
 
-// check refuses a request the engine cannot run as it is set up.
+// check refuses a request that the engine cannot run.
 func (e *Engine) check(req Request) error {
 	if allowed, ok := untils[req.Kind]; ok && req.Until != "" && !slices.Contains(allowed, req.Until) {
 		var names []string
@@ -90,7 +92,7 @@ func (e *Engine) check(req Request) error {
 				return fmt.Errorf("an upgrade needs an image for %s", name)
 			}
 		}
-		// The record keeps the images by name.
+		// The record identifies images by name, so names must be unique.
 		named := map[string]string{}
 		for _, node := range slices.Sorted(maps.Keys(req.Images)) {
 			img := req.Images[node]
@@ -122,7 +124,7 @@ func (e *Engine) check(req Request) error {
 	return nil
 }
 
-// record is the run's record as planned.
+// record returns the run's record as planned.
 func (e *Engine) record() *Record {
 	r := e.req
 	in := Inputs{
@@ -165,7 +167,7 @@ func (e *Engine) record() *Record {
 	return &Record{APIVersion: APIVersion, Cluster: e.Nodes.Cluster().Name(), Kind: r.Kind, Executor: e.Executor, Inputs: in, Policies: e.selected, Plan: []Stage{stage}, Degraded: e.degradedStart}
 }
 
-// newNodeRecord is the record of a node the run has not changed yet, with its role.
+// newNodeRecord returns the record of a node, with its role, that the run has not changed yet.
 func (e *Engine) newNodeRecord(n *node) *NodeRecord {
 	nr := &NodeRecord{State: Pending}
 	switch {
@@ -177,7 +179,8 @@ func (e *Engine) newNodeRecord(n *node) *NodeRecord {
 	return nr
 }
 
-// observed is what the front end read of name, or else what Observe reads now.
+// observed returns what the front end read of the node called name. If it read nothing, Observe
+// reads the node now.
 func (e *Engine) observed(ctx context.Context, name string) (Observation, error) {
 	if o, ok := e.req.Observed[name]; ok {
 		if !e.req.Recover {
@@ -188,8 +191,8 @@ func (e *Engine) observed(ctx context.Context, name string) (Observation, error)
 	return e.Observe(ctx, name, !e.req.Recover)
 }
 
-// newNode is the run's node of the observation, with its role as its flavor's descriptor names it,
-// else as its flavor's Go roles read it.
+// newNode returns the run's node for the observation. Its role comes from its flavor's descriptor,
+// or from the flavor's Go roles if there is no descriptor.
 func (e *Engine) newNode(name string, o Observation) (*node, error) {
 	n := &node{name: name, flavor: o.Info.GetFlavor(), platform: o.Info.GetPlatform(), status: o.Status}
 	if p, ok := e.policies[n.flavor].(*descriptorPolicy); ok {
@@ -206,7 +209,7 @@ func (e *Engine) newNode(name string, o Observation) (*node, error) {
 	return n, nil
 }
 
-// planUpgrade plans the upgrade of the nodes the front end chose, each to its image.
+// planUpgrade plans the upgrade of each chosen node to its image.
 func (e *Engine) planUpgrade(ctx context.Context) error {
 	obs := map[string]Observation{}
 	for _, name := range e.req.Nodes {
@@ -232,8 +235,8 @@ func (e *Engine) planUpgrade(ctx context.Context) error {
 	return e.coordinate(ctx, probed)
 }
 
-// coordinate names the cluster's coordinators, as findCoordinators does; a run that reboots its
-// nodes holds each of them, so it stops when one needs a coordinator the cluster lacks.
+// coordinate finds the cluster's coordinators with findCoordinators. A run that reboots its nodes
+// holds each of them. It therefore stops if a node needs a coordinator and the cluster has none.
 func (e *Engine) coordinate(ctx context.Context, probed map[string]bool) error {
 	if e.req.Recover {
 		return nil
@@ -247,10 +250,11 @@ func (e *Engine) coordinate(ctx context.Context, probed map[string]bool) error {
 	return e.findCoordinators(ctx, probed, held)
 }
 
-// findCoordinators collects the nodes that act for the others: probed nodes that report the role
-// and those the cluster's documents declare, so every node's role is read, also of nodes the run
-// leaves alone: as the front end observed them with their roles, else, on a partial cluster,
-// probed. With no coordinator, a held member that its flavor holds through one stops the run.
+// findCoordinators collects the nodes that act for the others. These are nodes that report the
+// coordinator role and nodes that the cluster's documents declare as coordinators. It therefore
+// needs every node's role, even of nodes that the run does not change. The role comes from the
+// front end's observation or, on a partial cluster, from a probe. If there is no coordinator and a
+// held member needs one, the run stops.
 func (e *Engine) findCoordinators(ctx context.Context, probed map[string]bool, held []*node) error {
 	c := e.Nodes.Cluster()
 	ds := e.descriptors()
@@ -286,7 +290,8 @@ func (e *Engine) findCoordinators(ctx context.Context, probed map[string]bool, h
 			}
 			declared = declared || role.Coordinator
 		}
-		// A descriptor declares the roles of its flavor's nodes; a node not read may be of any.
+		// A descriptor declares the roles of its own flavor's nodes only, and a node that was not
+		// read may have any flavor.
 		o, seen := e.seenAs(name)
 		for fl, p := range ds {
 			if !seen || o.Info.GetFlavor() == fl {
@@ -309,7 +314,7 @@ func (e *Engine) findCoordinators(ctx context.Context, probed map[string]bool, h
 	return nil
 }
 
-// candidates are the nodes named, else every node.
+// candidates returns the nodes that the request selects, or every node if it selects none.
 func (e *Engine) candidates() ([]string, error) {
 	candidates := e.req.Nodes
 	if len(candidates) == 0 {
@@ -321,10 +326,10 @@ func (e *Engine) candidates() ([]string, error) {
 	return candidates, nil
 }
 
-// planRollback chooses the image a rollback boots, before any node is sent anything: the one image
-// the nodes vote for, as rollbackVote reads it. A node without a vote must run that image already.
-// A rerun after a stopped run picks the same image, so it continues rather than rolling nodes
-// forward.
+// planRollback chooses the image that a rollback boots, before anything is sent to a node. It is
+// the one image that the nodes vote for, see rollbackVote. A node without a vote must already run
+// that image. Running the command again after a stopped run picks the same image, so it continues
+// the rollback and does not move nodes forward again.
 func (e *Engine) planRollback(ctx context.Context) error {
 	candidates, err := e.candidates()
 	if err != nil {
@@ -350,7 +355,7 @@ func (e *Engine) planRollback(ctx context.Context) error {
 		if v := rollbackVote(b); v != nil {
 			key := hex.EncodeToString(v.GetRootHash())
 			votes[key] = append(votes[key], name)
-			// A status that names the image's provenance names it best.
+			// Prefer a status that has the image's provenance, because it gives the best name.
 			if images[key] == nil || images[key].GetRevision() == "" && images[key].GetTag() == "" {
 				images[key] = v
 			}
@@ -380,9 +385,9 @@ func (e *Engine) planRollback(ctx context.Context) error {
 	return e.coordinate(ctx, probed)
 }
 
-// rollbackVote is the image a rollback boots on a node, as its status names it: the image a
-// rollback got it to already, which it runs or boots next, or else its previous image; nil
-// without either.
+// rollbackVote returns the image that a rollback would boot on a node, according to its status. If
+// a rollback already changed the node, this is the image it runs or boots next. Otherwise it is the
+// previous image. It returns nil if there is neither.
 func rollbackVote(b *nodev1.BootStatus) *nodev1.BootImage {
 	if b.GetRollback() != nil {
 		return b.GetRollback()
@@ -390,7 +395,7 @@ func rollbackVote(b *nodev1.BootStatus) *nodev1.BootImage {
 	return b.GetPrevious()
 }
 
-// rollbackTarget is the one image the votes name; an error when they name none or several.
+// rollbackTarget returns the one image that has votes. It fails if there is none or more than one.
 func rollbackTarget(votes map[string][]string, images map[string]*nodev1.BootImage) (*nodev1.BootImage, error) {
 	switch len(votes) {
 	case 0:
@@ -407,7 +412,7 @@ func rollbackTarget(votes map[string][]string, images map[string]*nodev1.BootIma
 	return nil, fmt.Errorf("the nodes roll back to different images: %s; roll them back separately by naming their nodes", strings.Join(parts, "; "))
 }
 
-// noPrevious says why a node's status names no previous image.
+// noPrevious explains why a node's status has no previous image.
 func noPrevious(b *nodev1.BootStatus) string {
 	switch {
 	case b.GetStagedState() == nodev1.SlotState_SLOT_STATE_STAGED:
@@ -418,10 +423,12 @@ func noPrevious(b *nodev1.BootStatus) string {
 	return "its inactive slot holds no image it booted before, as after an install, or an upgrade or rollback it fell back from"
 }
 
-// TrialHold says what of the status st holds back changes to a node, as the node refuses them: an
-// unreadable trial record, which holds back every change but a rollback, or else tr, an open
-// trial. A trial whose node runs the config from before it again, after a failed rollback at the
-// deadline, holds nothing back: the node finishes that rollback first.
+// TrialHold reports what blocks changes to a node with the status st, by the same rules as the
+// node. unreadable means that the trial record cannot be read, which blocks every change but a
+// rollback. Otherwise tr is the open trial, if any.
+//
+// A trial does not block changes if the node already runs the config from before it again, after a
+// rollback at the deadline failed. The node finishes that rollback first.
 func TrialHold(st *nodev1.StatusResponse) (tr *nodev1.ConfigTrial, unreadable bool) {
 	if st.GetTrialError() != "" {
 		return nil, true
@@ -432,7 +439,8 @@ func TrialHold(st *nodev1.StatusResponse) (tr *nodev1.ConfigTrial, unreadable bo
 	return tr, false
 }
 
-// TrialOpen refuses a change to a node that TrialHold holds back, which the node refuses too.
+// TrialOpen returns an error if TrialHold finds that changes to the node are blocked. The node
+// would refuse them too.
 func TrialOpen(name string, st *nodev1.StatusResponse) error {
 	tr, unreadable := TrialHold(st)
 	if unreadable {
@@ -445,8 +453,8 @@ func TrialOpen(name string, st *nodev1.StatusResponse) error {
 		name, tr.Version, statusview.DeadlineOf(tr), name, name), Named: true}
 }
 
-// planReboot plans the reboot of one node into the image it boots next: the one an upgrade or a
-// rollback activated, or else the one it runs.
+// planReboot plans the reboot of one node into the image that it boots next. This is the image that
+// an upgrade or a rollback activated, or else the one it runs.
 func (e *Engine) planReboot(ctx context.Context) error {
 	name := e.req.Nodes[0]
 	o, err := e.observed(ctx, name)
@@ -470,10 +478,10 @@ func (e *Engine) planReboot(ctx context.Context) error {
 	return e.findCoordinators(ctx, map[string]bool{name: n.coordinator()}, []*node{n})
 }
 
-// planDeliver reads, before anything is delivered, each node's flavor and, for several nodes, a
-// resume or a front end that refreshes, its status and the version it gets. Only when a constraint
-// reports a change does it read the nodes' roles, have the constraints check the versions the
-// cluster's nodes run, and find the coordinators.
+// planDeliver reads each node's flavor before anything is delivered. For several nodes, a resume or
+// a front end that refreshes, it also reads the node's status and the version it gets. If a
+// constraint reports a change, it also reads the nodes' roles, checks the constraints against the
+// versions that the cluster's nodes run, and finds the coordinators.
 func (e *Engine) planDeliver(ctx context.Context) error {
 	names := e.req.Nodes
 	obs := map[string]Observation{}
@@ -486,15 +494,15 @@ func (e *Engine) planDeliver(ctx context.Context) error {
 			}
 			n.flavor = info.GetFlavor()
 			o := Observation{Info: info}
-			// A recovery follows no descriptor, and reads the core API alone.
+			// A recovery does not follow a descriptor and uses only the core API.
 			if n.flavor != "" && !e.req.Recover {
 				if o.Bundle, _, err = e.contractOf(ctx, conn, false); err != nil {
 					return err
 				}
 			}
 			obs[name] = o
-			// Several nodes are checked before the first gets anything; one node is checked by its
-			// delivery, unless a resume or a refresh reads what it runs.
+			// Several nodes are all checked before the first one gets anything. A single node is
+			// checked by its delivery, unless a resume or a refresh reads what it runs.
 			_, refresher := e.FrontEnd.(Refresher)
 			if len(names) > 1 || e.req.Resume != nil || refresher {
 				st, err := conn.Status(ctx, &nodev1.StatusRequest{})
@@ -513,13 +521,14 @@ func (e *Engine) planDeliver(ctx context.Context) error {
 						return err
 					}
 				}
-				// One node without a refresh is checked by its delivery all the same, which it gets
-				// also when it runs the config.
+				// A single node without a refresh is still checked by its delivery, which it gets
+				// even if it already runs the config.
 				if len(names) == 1 && e.req.Resume == nil && !n.refresh {
 					n.version, n.runs, n.status = "", "", nil
 				}
 			}
-			// A flavor with a descriptor orders a delivery by its order alone.
+			// For a flavor with a descriptor, only the descriptor's order decides the order of a
+			// delivery.
 			if o.Bundle != nil && o.Bundle.Descriptor != nil {
 				return nil
 			}
@@ -551,8 +560,8 @@ func (e *Engine) planDeliver(ctx context.Context) error {
 	if e.req.RefuseOrdered != nil {
 		return e.req.RefuseOrdered
 	}
-	// The next node gets the config only once a coordinator's trial is confirmed, so that the
-	// coordinator, should its trial end in a rollback, runs no older config than the others.
+	// The next node gets the config only once a coordinator's trial is confirmed. Otherwise a
+	// coordinator whose trial is rolled back could run an older config than the others.
 	if e.req.NoConfirm && e.req.Until != UntilDeliver && len(names) > 1 {
 		return errors.New("an ordered delivery confirms each coordinator's trial before the next node gets the config, so it cannot leave the trials of several nodes open; deliver to one node at a time to leave its trial open")
 	}
@@ -585,9 +594,9 @@ func (e *Engine) planDeliver(ctx context.Context) error {
 	return e.findCoordinators(ctx, probed, nil)
 }
 
-// changes asks the constraints of the node's flavor whether the delivery changes what they bound
-// against the config the node runs, which it reads on conn, says what it changes, and orders the
-// delivery by the flavor when one does.
+// changes asks the constraints of the node's flavor whether the delivery changes something they
+// check, compared with the config the node runs. It reads that config on conn and prints the
+// changes. If there are any, the flavor decides the order of the delivery.
 func (e *Engine) changes(ctx context.Context, conn *client.Conn, n *node) error {
 	p := e.policies[n.flavor]
 	if p == nil || len(p.Constraints()) == 0 {
@@ -610,8 +619,8 @@ func (e *Engine) changes(ctx context.Context, conn *client.Conn, n *node) error 
 	return nil
 }
 
-// checkImages has the constraints refuse images whose facts would break their bounds against what
-// the cluster's nodes run, before any node is sent its image.
+// checkImages lets the constraints refuse images that would violate them, given what the cluster's
+// nodes run. This happens before any node gets its image.
 func (e *Engine) checkImages(ctx context.Context) error {
 	if e.req.Recover {
 		return nil
@@ -633,8 +642,9 @@ func (e *Engine) checkImages(ctx context.Context) error {
 	return nil
 }
 
-// ConfigChanges says what the cluster's config changes on node, against running, the config it
-// runs, of what any flavor's constraint bounds; "" for nothing. An upgrade refuses such config.
+// ConfigChanges describes what the cluster's config would change on node, compared with running,
+// among the things that a flavor's constraint checks. It returns "" if there is nothing. An upgrade
+// refuses such config.
 func (e *Engine) ConfigChanges(node string, running config.Redacted) (string, error) {
 	for _, fl := range slices.Sorted(maps.Keys(e.policies)) {
 		p := e.policies[fl]
@@ -648,7 +658,7 @@ func (e *Engine) ConfigChanges(node string, running config.Redacted) (string, er
 	return "", nil
 }
 
-// Constrained reports whether a flavor's policy of the run bounds what config delivers.
+// Constrained reports whether a flavor's policy in the run has constraints on the delivered config.
 func (e *Engine) Constrained() bool {
 	for _, p := range e.policies {
 		if len(p.Constraints()) > 0 {
@@ -658,8 +668,8 @@ func (e *Engine) Constrained() bool {
 	return false
 }
 
-// deliverySummary says which nodes run what the ordered flavors' constraints bound, once a
-// delivery stopped.
+// deliverySummary prints, after a delivery stopped, which nodes run which versions of what the
+// ordered flavors' constraints check.
 func (e *Engine) deliverySummary(ctx context.Context) {
 	for _, fl := range slices.Sorted(maps.Keys(e.ordered)) {
 		p := e.policies[fl]

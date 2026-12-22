@@ -26,11 +26,13 @@ func (s *Server) Info(ctx context.Context, _ *nodev1.InfoRequest) (*nodev1.InfoR
 		Image:       release["CHALKOS_IMAGE"],
 		Platform:    release["CHALKOS_PLATFORM"],
 		Flavor:      s.flavorName(),
-		// In every mode: the installer and maintenance mode load the policy too.
+		// This is set in every mode, because the installer and maintenance mode load the policy
+		// too.
 		ModulePolicy:   s.modulePolicyStatus(ctx),
 		ChalkosVersion: version.Version,
 	}
-	// An image is its store's root hash; the record of installed images gives its provenance.
+	// An image is identified by its store's root hash. Its provenance is in the record of installed
+	// images.
 	if root, err := uki.RunningHash(s.Paths.Cmdline); err == nil {
 		p := s.images().Of(root)
 		resp.RootHash, resp.Revision, resp.Tag = root, p.Revision, p.Tag
@@ -124,8 +126,8 @@ func (s *Server) Disks(ctx context.Context, _ *nodev1.DisksRequest) (*nodev1.Dis
 	return resp, nil
 }
 
-// CurrentFingerprint returns the SHA-256 of the certificate chalkd serves now, which changes
-// when the node certificate is renewed.
+// CurrentFingerprint returns the SHA-256 of the certificate chalkd serves now. It changes when the
+// node certificate is renewed.
 func (s *Server) CurrentFingerprint() string {
 	if s.Certificate != nil {
 		return s.Certificate.Fingerprint()
@@ -133,8 +135,8 @@ func (s *Server) CurrentFingerprint() string {
 	return s.Fingerprint
 }
 
-// maintenanceGate is whom maintenance mode accepts: the image's Bootstrap CAs' clients, or any
-// client.
+// maintenanceGate returns whom maintenance mode accepts: clients of the image's Bootstrap CAs, or
+// any client.
 func (s *Server) maintenanceGate() *nodev1.MaintenanceGate {
 	if len(s.BootstrapCAs) == 0 {
 		return &nodev1.MaintenanceGate{Kind: nodev1.GateKind_GATE_KIND_ANY}

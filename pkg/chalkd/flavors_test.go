@@ -9,16 +9,16 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/flavor"
 )
 
-// chalktestSystemFacts is the file of the flavor facts in an image's NixOS system.
+// chalktestSystemFacts is the path of the flavor facts file within an image's NixOS system.
 const chalktestSystemFacts = "etc/chalkos/" + contract.FlavorFactsFile
 
-// withFacts gives s's running image the flavor facts given, as its contract's flavor-facts.json.
+// withFacts writes facts as the flavor-facts.json in the contract of s's running image.
 func withFacts(t *testing.T, s *Server, facts string) {
 	t.Helper()
 	writeContract(t, s, contract.FlavorFactsFile, facts)
 }
 
-// Info and Contract name the image's flavor, none for a plain image.
+// Info and Contract return the image's flavor, or an empty one for a plain image.
 func TestInfoAndContractNameTheFlavor(t *testing.T) {
 	for _, want := range []string{flavor.None, "chalktest"} {
 		s, _ := newTestServer(t, normal, vda)

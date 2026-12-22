@@ -18,60 +18,60 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/schema"
 )
 
-// NodeConfig is a node's config as the cluster files give it.
+// NodeConfig is a node's config, built from the cluster files.
 type NodeConfig struct {
-	// Name is the node's name, which its node certificate carries.
+	// Name is the node's name, as in its node certificate.
 	Name string
-	// Cluster and Pool name the node's cluster and the pool that lists it.
+	// Cluster and Pool are the names of the node's cluster and of the pool that lists it.
 	Cluster, Pool string
-	// Documents are the documents of the node's files, in their order, as the set's filters leave
-	// them.
+	// Documents are the node's documents in order, after the filters.
 	Documents []config.Document
-	// ImageName is the name of the image the node's pool names; ImageDir is that image's
-	// directory, absolute, or ImageOCI its reference in a registry, as its source names one of
-	// them.
+	// ImageName is the name of the pool's image. Depending on the image's source, either ImageDir
+	// is its absolute directory or ImageOCI is its reference in a registry.
 	ImageName, ImageDir, ImageOCI string
-	// Architecture is the node's architecture, as Cluster.Architecture gives it.
+	// Architecture is the node's architecture, as returned by Cluster.Architecture.
 	Architecture string
-	// Image is the image's metadata.json, of its directory or its contract layer, once Resolve
-	// read it. It stays on the operator's machine: the documents chalkctl delivers carry no root
-	// hash.
+	// Image is the image's metadata.json, from its directory or its contract layer. It is set once
+	// Resolve has read it. It stays on the operator's machine, and the documents chalkctl delivers
+	// contain no root hash.
 	Image *schema.Metadata
-	// documentPaths records the file each document comes from: a config file, or the file that
-	// declares its MachineConfig or its pool's nodeTemplate.
+	// documentPaths maps each document to its file: a config file, or the file that declares its
+	// MachineConfig or its pool's nodeTemplate.
 	documentPaths map[config.ID]string
-	// docs are the documents the config comes from, which read an image in a registry once.
+	// docs are the documents the config was built from. They cache images read from registries.
 	docs *Documents
 }
 
-// readTimeout bounds each read of an image in a registry, so that a registry that accepts a
-// connection and never answers stops the command instead of hanging it.
+// readTimeout limits each read of an image in a registry. Without it, a registry that accepts a
+// connection and never answers would hang the command.
 var readTimeout = 2 * time.Minute
 
-// artifactKey names an OCI image: an index has another image for each architecture.
+// artifactKey identifies an OCI image. The architecture is needed because an index has a different
+// image for each.
 type artifactKey struct{ ref, architecture string }
 
-// artifactRead is an OCI image as Documents.Artifact read it, or why it could not.
+// artifactRead is the result of Documents.artifact for one OCI image: the image or the error.
 type artifactRead struct {
 	artifact *ociimage.Artifact
 	err      error
 }
 
-// level is what a cluster, a pool or a machine gives a node: MachineConfigs, then config files.
+// level is what a node gets from its cluster, its pool or itself: MachineConfigs, then config
+// files.
 type level struct {
 	configs []Ref
 	files   []string
 }
 
-// levels are what the node gets from its cluster, its pool and itself, in order.
+// levels returns what the node gets from its cluster, its pool and itself, in that order.
 func (c *Cluster) levels(p *Pool, node string) []level {
 	m := p.Spec.Machines[node]
 	return []level{{c.Spec.Configs, c.Spec.Files}, {p.Spec.Configs, p.Spec.Files}, {m.Configs, m.Files}}
 }
 
-// Files are the config files of a node in order: its cluster's, its pool's, then its own. Each
-// path or glob must name a file; a glob's files come in name order, and a file named twice counts
-// where it comes first. Its errors name the node.
+// Files returns the config files of a node in order: its cluster's, its pool's, then its own. Each
+// path or glob must match a file. Files matched by a glob are in name order. A file named twice
+// keeps its first position. Errors name the node.
 func (c *Cluster) Files(node string) ([]string, error) {
 	p := c.Pool(node)
 	if p == nil {
@@ -88,19 +88,24 @@ func (c *Cluster) Files(node string) ([]string, error) {
 	return files, nil
 }
 
-// Expand lists the config files of paths and globs as the cluster's files hold them, resolved,
-// each naming one at least, once each in the order first named, as Files does for a node.
+// Expand returns the config files that the resolved paths and globs match, as Files does for a
+// node. Each pattern must match at least one file. Each file is listed once, in the order first
+// named.
 func (c *Cluster) Expand(patterns []string) ([]string, error) { return c.docs.fs.Expand(patterns) }
 
-// ReadConfig parses a config file of the cluster, as Expand lists it, once per load of the
-// documents; the caller must not change the documents it returns.
+// ReadConfig parses a config file listed by Expand and caches the result until the documents are
+// loaded again. The caller must not change the documents it returns.
 func (c *Cluster) ReadConfig(file string) ([]config.Document, error) { return c.docs.read(file) }
 
-// Node builds a node's config: the documents of Options.Endpoints; then of its cluster, its pool
-// and itself in turn, each the MachineConfigs its configs names and then its config files; and
-// last its pool's nodeTemplate rendered for it. A MachineConfig or a file named twice counts where
-// it comes first, and no two documents share a kind and a name. The documents pass through the
-// set's filters, and the node gets its pool's image.
+// Node builds a node's config from these documents, in order:
+//
+//   - the documents of Options.Endpoints;
+//   - those of its cluster, its pool and itself in turn, at each level first the MachineConfigs in
+//     configs and then the config files;
+//   - its pool's nodeTemplate, rendered for the node.
+//
+// A MachineConfig or file named twice keeps its first position. No two documents may share a kind
+// and a name. The documents then pass through the filters. The node also gets its pool's image.
 func (c *Cluster) Node(name string) (*NodeConfig, error) {
 	p := c.Pool(name)
 	if p == nil {
@@ -112,8 +117,8 @@ func (c *Cluster) Node(name string) (*NodeConfig, error) {
 	labels := map[config.ID]string{}
 	add := func(read []config.Document, path, label string) error {
 		for _, d := range read {
-			// The documents read a source once for every node that gets it; each node gets its
-			// own copy, so that changing one node's documents changes no other's.
+			// The parsed source is shared by every node that gets it. Copy it, so that changing one
+			// node's documents does not change another's.
 			d.Object = schema.DeepCopy(d.Object).(map[string]any)
 			if other, ok := labels[d.ID()]; ok {
 				return fmt.Errorf("node %s: %s and %s both hold %s", name, other, label, d)
@@ -177,8 +182,8 @@ func (c *Cluster) Node(name string) (*NodeConfig, error) {
 	return nc, nil
 }
 
-// machineObject is the machine a nodeTemplate reads: the machine its pool lists or a Machine
-// document declares, as one object.
+// machineObject returns the machine as the object that a nodeTemplate reads, whether it is listed
+// in its pool or has a Machine document.
 func machineObject(name string, p *Pool) map[string]any {
 	m := p.Spec.Machines[name]
 	facts := m.Facts
@@ -196,7 +201,7 @@ func machineObject(name string, p *Pool) map[string]any {
 	}
 }
 
-// Documents are the node's documents, as Node gives them.
+// Documents returns the node's documents, as Node builds them.
 func (c *Cluster) Documents(node string) ([]config.Document, error) {
 	nc, err := c.Node(node)
 	if err != nil {
@@ -205,22 +210,22 @@ func (c *Cluster) Documents(node string) ([]config.Document, error) {
 	return nc.Documents, nil
 }
 
-// noNode is the error for a node the cluster does not have.
+// noNode returns the error for a node the cluster does not have.
 func (c *Cluster) noNode(node string) error {
 	return fmt.Errorf("the cluster %s of %s has no node %s; its nodes are %s", c.name, c.docs.Display(c.Path), node, strings.Join(c.NodeNames(), ", "))
 }
 
-// DocumentPath is the file a document of the node comes from, against whose directory the
-// relative sources of a Secret document resolve: its config file, or the file that declares its
-// MachineConfig or its pool. It is what holds the MachineConfig for documents Read built, and empty
-// for a document of Options.Endpoints.
+// DocumentPath returns the file a document of the node comes from. This is its config file, or the
+// file that declares its MachineConfig or its pool. Relative sources of a Secret document resolve
+// against that file's directory. For documents built by Read, it is what holds the MachineConfig.
+// It is empty for a document from Options.Endpoints.
 func (c *NodeConfig) DocumentPath(id config.ID) string { return c.documentPaths[id] }
 
-// StaticAddresses are the node's static addresses, as its Network documents give them.
+// StaticAddresses returns the node's static addresses from its Network documents.
 func (c *NodeConfig) StaticAddresses() []string { return config.StaticAddresses(c.Documents) }
 
-// Artifact is the node's image in a registry, read once per load of the documents through the
-// Mirror and Registry documents of the node that reads it first, as RegistrySources gives them.
+// Artifact returns the node's image from a registry. The image is read once per load of the
+// documents, using the RegistrySources of the first node that reads it.
 func (c *NodeConfig) Artifact() (*ociimage.Artifact, error) {
 	if c.ImageOCI == "" || c.docs == nil {
 		return nil, fmt.Errorf("the image %s of node %s comes from no registry", c.ImageName, c.Name)
@@ -232,15 +237,15 @@ func (c *NodeConfig) Artifact() (*ociimage.Artifact, error) {
 	return a, nil
 }
 
-// RegistrySources are the sources of ref for the node: the Mirror and Registry documents of its
-// own config, read as the documents' Registry reader.
+// RegistrySources returns the sources of ref for the node. They come from the Mirror and Registry
+// documents in its own config, and use the documents' Registry reader.
 func (c *NodeConfig) RegistrySources(ref string) ([]ociimage.Source, error) {
 	return c.docs.sources(ref, c.Documents)
 }
 
-// Resolve reads the metadata.json of the node's image once, from its directory or registry. The
-// node's documents stay as its files give them, so its config's version does not change with
-// every build of its image.
+// Resolve reads the metadata.json of the node's image once, from its directory or registry. It does
+// not change the node's documents, so the config's version stays the same when the image is
+// rebuilt.
 func (c *NodeConfig) Resolve() (schema.Metadata, error) {
 	if c.Image != nil {
 		return *c.Image, nil
@@ -250,7 +255,7 @@ func (c *NodeConfig) Resolve() (schema.Metadata, error) {
 		if err != nil {
 			return schema.Metadata{}, err
 		}
-		// Read checked it against the image's header: its root hash and platform.
+		// Read has already checked its root hash and platform against the image's header.
 		md := a.Metadata
 		c.Image = &md
 		return md, nil
@@ -277,14 +282,14 @@ func (c *NodeConfig) Resolve() (schema.Metadata, error) {
 	return md, nil
 }
 
-// artifact reads the OCI image key names once per load of the documents, and so once per command,
-// through the Mirror and Registry documents among docs; later calls return the first call's
-// result, whatever their documents. A read runs under the context the documents were read with,
-// for readTimeout at most.
+// artifact reads the OCI image for key once per load of the documents, and so once per command. It
+// uses the Mirror and Registry documents in docs. Later calls return the first call's result,
+// whatever docs they pass. The read uses the context the documents were read with and takes at most
+// readTimeout.
 func (s *Documents) artifact(key artifactKey, docs []config.Document) (*ociimage.Artifact, error) {
 	ref := key.ref
-	// The lock is held across the read, so reads of different references wait for each other;
-	// a cluster's nodes name few images, and every node waits for its image anyway.
+	// Holding the lock during the read makes reads of different references wait for each other.
+	// That is acceptable: a cluster has few images, and every node waits for its image anyway.
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if r, ok := s.artifacts[key]; ok {
@@ -323,8 +328,8 @@ func (s *Documents) artifact(key artifactKey, docs []config.Document) (*ociimage
 	return a, err
 }
 
-// reader is who reads images in registries, as Options.Registry gave it once; on its error, the
-// default keychain alone, and readerErr says why.
+// reader returns the reader for images in registries, from Options.Registry. If that failed, it
+// returns a reader with only the default keychain, and readerErr says why.
 func (s *Documents) reader() (r ociimage.Reader, readerErr error) {
 	if s.registry != nil {
 		if r, readerErr = s.registry(); readerErr == nil {
@@ -334,8 +339,8 @@ func (s *Documents) reader() (r ociimage.Reader, readerErr error) {
 	return ociimage.Reader{Keychain: authn.DefaultKeychain}, readerErr
 }
 
-// sources are the sources of ref through the Mirror and Registry documents among docs, for the
-// documents' reader, or those Options.Sources gives.
+// sources returns the sources of ref: those from Options.Sources if set, else those from the Mirror
+// and Registry documents in docs, with the documents' reader.
 func (s *Documents) sources(ref string, docs []config.Document) ([]ociimage.Source, error) {
 	if s.sourcesOf != nil {
 		return s.sourcesOf(ref)
@@ -348,10 +353,10 @@ func (s *Documents) sources(ref string, docs []config.Document) ([]ociimage.Sour
 	return ociimage.RegistrySources(ref, regs, r)
 }
 
-// Artifact reads the OCI image ref names once per load of the cluster's documents, as
-// NodeConfig.Artifact does, through the Mirror and Registry documents of the first node, by name,
-// that runs it; through the registry alone when no node does. For an index it reads the image for
-// that node's architecture, else for arch.Default.
+// Artifact returns the OCI image at ref, which is read once per load of the cluster's documents,
+// like NodeConfig.Artifact. It uses the Mirror and Registry documents of the first node, by name,
+// that runs the image. If no node does, it reads directly from the registry. From an index it reads
+// the image for that node's architecture, or for arch.Default if there is no such node.
 func (c *Cluster) Artifact(ref string) (*ociimage.Artifact, error) {
 	return c.ArtifactFor(ref, c.ImageArchitecture(ref))
 }
@@ -382,7 +387,7 @@ func (c *Cluster) nodeOf(ref, architecture string) *NodeConfig {
 		if c.Spec.Images[p.Spec.ImageName].Source.OCI != ref || architecture != "" && c.Architecture(name) != architecture {
 			continue
 		}
-		// A node that does not build reads its image nowhere; the next one may.
+		// Skip a node whose config does not build; the next one may.
 		if nc, err := c.Node(name); err == nil {
 			return nc
 		}
@@ -390,8 +395,8 @@ func (c *Cluster) nodeOf(ref, architecture string) *NodeConfig {
 	return nil
 }
 
-// read parses a config file of the documents once; nodes that read it side by side may
-// each parse it.
+// read parses a config file of the documents and caches the result. Nodes that read it concurrently
+// may each parse it.
 func (s *Documents) read(file string) ([]config.Document, error) {
 	s.parsedMu.Lock()
 	docs, ok := s.parsed[file]
@@ -409,6 +414,6 @@ func (s *Documents) read(file string) ([]config.Document, error) {
 	return docs, nil
 }
 
-// rel is a path or glob as messages name it: relative to the directory of the cluster files
-// where it is below it.
+// rel returns a path or glob for messages. It is relative to the directory of the cluster files if
+// it is below it.
 func (s *Documents) rel(p string) string { return rel(s.dir, p) }

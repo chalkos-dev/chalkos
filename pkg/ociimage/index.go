@@ -57,9 +57,9 @@ func selectManifest(im *v1.IndexManifest, architecture string) (v1.Descriptor, e
 	}
 }
 
-// PushIndex joins images that are in ref's repository already into one index and pushes it under
-// the tag ref. Each image is named by tag or by digest and keeps its digest. All of them must be
-// the same image, built from the same revision for different architectures. PushIndex returns the
+// PushIndex joins images that are already in ref's repository into one index and pushes it under
+// the tag ref. Each image is given by tag or digest and keeps its digest. All of them must be the
+// same image, built from the same revision for different architectures. PushIndex returns the
 // index's reference by digest.
 func PushIndex(ctx context.Context, ref string, images []string, src Source) (string, error) {
 	fail := func(err error) (string, error) { return "", fmt.Errorf("push the index %s: %w", ref, err) }
@@ -131,7 +131,8 @@ func PushIndex(ctx context.Context, ref string, images []string, src Source) (st
 	return tag.Context().Digest(d.String()).String(), nil
 }
 
-// readEntry reads the image r names and the descriptor an index has for it, without a platform.
+// readEntry reads the image r and returns it with its descriptor for an index. The descriptor has
+// no platform yet.
 func readEntry(ctx context.Context, r name.Reference, src Source) (*Artifact, v1.Descriptor, error) {
 	s, err := newSource(r, src)
 	if err != nil {
@@ -160,7 +161,7 @@ func readEntry(ctx context.Context, r name.Reference, src Source) (*Artifact, v1
 	return a, v1.Descriptor{MediaType: desc.MediaType, Digest: desc.Digest, Size: desc.Size, ArtifactType: m.ArtifactType}, nil
 }
 
-// sameBuild refuses two images that differ in more than their architecture.
+// sameBuild returns an error if two images differ in more than their architecture.
 func sameBuild(a, b *Artifact) error {
 	for _, f := range []struct{ what, a, b string }{
 		{"ID", a.Header.ImageID, b.Header.ImageID},

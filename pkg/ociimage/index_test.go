@@ -14,7 +14,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/ociimage/ocitest"
 )
 
-// imageFor is the image node-metal for the architecture, after edit changed its header.
+// imageFor returns the image node-metal for the architecture, after edit has changed its header.
 func imageFor(t *testing.T, architecture string, edit func(*ociimage.Header)) v1.Image {
 	t.Helper()
 	h, c := ocitest.Header(), ocitest.Contract()
@@ -27,8 +27,8 @@ func imageFor(t *testing.T, architecture string, edit func(*ociimage.Header)) v1
 	return ocitest.Image(t, h, c)
 }
 
-// TestIndex joins the images of two architectures under one tag. A read of the tag, or of the
-// index by digest, gets the image of the architecture asked for, with the digest it was pushed by.
+// TestIndex joins the images of two architectures under one tag. Reading the tag, or the index by
+// digest, returns the image of the requested architecture with the digest it was pushed with.
 func TestIndex(t *testing.T) {
 	repo := ocitest.Registry(t) + "/lab/node-metal"
 	src := ocitest.Source(t, repo+":v1")
@@ -59,14 +59,14 @@ func TestIndex(t *testing.T) {
 	if a, err := ociimage.Read(t.Context(), index, nil); err != nil || a.Reference != pushed["x86-64"] {
 		t.Errorf("Read(%s) = %+v, %v; want %s", index, a, err, pushed["x86-64"])
 	}
-	// A reference to one image keeps its meaning whatever the architecture.
+	// A reference to a single image returns that image, whatever the architecture.
 	if a, err := ociimage.ReadFor(t.Context(), pushed["arm64"], "x86-64", nil); err != nil || a.Reference != pushed["arm64"] || a.Index != "" {
 		t.Errorf("ReadFor(%s, x86-64) = %+v, %v", pushed["arm64"], a, err)
 	}
 }
 
-// TestReadRefusesIndex refuses an index without one image for the architecture, and one whose
-// entry names another architecture than its image is built for.
+// TestReadRefusesIndex checks that ReadFor refuses an index without exactly one image for the
+// architecture, and an index whose entry has another architecture than its image.
 func TestReadRefusesIndex(t *testing.T) {
 	repo := ocitest.Registry(t) + "/lab/node-metal"
 	arm64, amd64 := imageFor(t, "arm64", nil), imageFor(t, "x86-64", nil)
@@ -101,7 +101,8 @@ func TestReadRefusesIndex(t *testing.T) {
 	}
 }
 
-// TestPushIndexRefuses refuses images that do not belong in one index, and tags nothing then.
+// TestPushIndexRefuses checks that PushIndex refuses images that do not belong in one index, and
+// does not push the tag.
 func TestPushIndexRefuses(t *testing.T) {
 	host := ocitest.Registry(t)
 	repo := host + "/lab/node-metal"

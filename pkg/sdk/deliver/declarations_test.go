@@ -12,8 +12,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/sdk/deliver/delivertest"
 )
 
-// TestClusterDeclarationsOfAnUnflavoredImage reads an unflavored image without secrets.json as
-// one that declares nothing.
+// TestClusterDeclarationsOfAnUnflavoredImage proves that an unflavored image without secrets.json
+// declares nothing.
 func TestClusterDeclarationsOfAnUnflavoredImage(t *testing.T) {
 	fc := delivertest.Load(t, delivertest.Lab(t, "n1"))
 	cd, unread, err := deliver.ClusterDeclarations(fc, false)
@@ -25,8 +25,8 @@ func TestClusterDeclarationsOfAnUnflavoredImage(t *testing.T) {
 	}
 }
 
-// TestClusterDeclarationsOfAnImageNotBuilt names the image whose directory does not exist yet,
-// without an error.
+// TestClusterDeclarationsOfAnImageNotBuilt proves that an image whose directory does not exist yet
+// is returned as unread, without an error.
 func TestClusterDeclarationsOfAnImageNotBuilt(t *testing.T) {
 	path := delivertest.Lab(t, "n1")
 	if err := os.RemoveAll(filepath.Join(filepath.Dir(path), "images", "test-metal")); err != nil {
@@ -42,8 +42,8 @@ func TestClusterDeclarationsOfAnImageNotBuilt(t *testing.T) {
 	}
 }
 
-// TestClusterDeclarationsOfAnUnreadableRegistry names the image of a registry that does not
-// answer when lenient, and fails otherwise.
+// TestClusterDeclarationsOfAnUnreadableRegistry proves that an image in a registry that does not
+// answer is returned as unread when lenient, and is an error otherwise.
 func TestClusterDeclarationsOfAnUnreadableRegistry(t *testing.T) {
 	path := delivertest.Lab(t, "n1")
 	data, err := os.ReadFile(path)

@@ -19,22 +19,23 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/schema"
 )
 
-// Unread is an image of a cluster whose declarations were not read: one not built yet, with Err
-// nil, or one of a registry that could not be read, with Err the read's error.
+// Unread is an image whose declarations were not read. If Err is nil, the image is not built yet.
+// Otherwise Err says why it could not be read from its registry.
 type Unread struct {
 	Cluster, Image string
 	Err            error
 }
 
-// ClusterDeclarations are what the images of fc's pools declare, which every pool's image must
-// declare alike: what chalkctl secrets sync and the chalkos controller generate a cluster's
-// materials from. When an image is not built yet, or with lenient an image of a registry cannot be
-// read, the declarations are not read and unread names the image; they are not read either for a
-// cluster without pools.
+// ClusterDeclarations returns the materials that the images of fc's pools declare. All of them must
+// declare the same. chalkctl secrets sync and the chalkos controller generate a cluster's materials
+// from them.
+//
+// If an image is not built yet, declarations is nil and unread names the image. With lenient, the
+// same applies to an image that cannot be read. For a cluster without pools, both are nil.
 func ClusterDeclarations(fc *fleet.Cluster, lenient bool) (declarations *materials.Declarations, unread *Unread, err error) {
 	type declared struct {
 		pool, image, digest string
-		// canonical is the declarations decoded and encoded again, which compares them.
+		// canonical is the re-encoded form of the declarations, used to compare them.
 		canonical []byte
 		d         *materials.Declarations
 	}
@@ -52,7 +53,7 @@ func ClusterDeclarations(fc *fleet.Cluster, lenient bool) (declarations *materia
 			if !built {
 				return nil, &Unread{Cluster: fc.Name(), Image: p.Spec.ImageName}, nil
 			}
-			// The declarations are the flavor's of the cluster, as the image's metadata.json says.
+			// The declarations belong to the flavor, so the image must have the cluster's flavor.
 			if flavor != fc.Spec.Flavor {
 				return nil, nil, fmt.Errorf("Cluster %s: the image %s of MachinePool %s carries the flavor %s, not %s; every image of a cluster carries the cluster's flavor",
 					fc.Name(), p.Spec.ImageName, p.Name, cmp.Or(flavor, "none"), cmp.Or(fc.Spec.Flavor, "none"))
@@ -61,8 +62,8 @@ func ClusterDeclarations(fc *fleet.Cluster, lenient bool) (declarations *materia
 				return nil, nil, fmt.Errorf("Cluster %s: the image %s of MachinePool %s carries no secrets.json, which every image of a flavor carries; build it with this version of chalkos",
 					fc.Name(), p.Spec.ImageName, p.Name)
 			}
-			// Only an unflavored image without secrets.json declares nothing; a file that is there,
-			// empty or not, is decoded.
+			// Only an unflavored image without secrets.json declares nothing. An existing file is
+			// decoded even if it is empty.
 			decoded := &materials.Declarations{APIVersion: materials.APIVersion, Flavor: fc.Spec.Flavor}
 			if d != nil {
 				if decoded, err = materials.Decode(d); err != nil {
