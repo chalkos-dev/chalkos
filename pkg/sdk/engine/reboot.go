@@ -23,7 +23,8 @@ import (
 // image to install, or the one that a rollback boots.
 func (e *Engine) target(n *node) (string, []byte) {
 	if e.req.Kind == KindRollback {
-		return statusview.BootImageName(e.rollbackTo), e.rollbackTo.GetRootHash()
+		img := e.rollbackTo.of(n.name)
+		return statusview.BootImageName(img), img.GetRootHash()
 	}
 	return n.image.Name(), n.image.Header().GetRootHash()
 }

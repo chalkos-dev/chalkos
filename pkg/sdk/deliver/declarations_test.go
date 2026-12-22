@@ -1,15 +1,22 @@
 package deliver_test
 
 import (
+	"bytes"
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/chalkos-dev/chalkos/pkg/fleet"
+	"github.com/chalkos-dev/chalkos/pkg/hook"
 	"github.com/chalkos-dev/chalkos/pkg/ociimage"
 	"github.com/chalkos-dev/chalkos/pkg/ociimage/ocitest"
+	"github.com/chalkos-dev/chalkos/pkg/schema/schematest"
 	"github.com/chalkos-dev/chalkos/pkg/sdk/deliver"
 	"github.com/chalkos-dev/chalkos/pkg/sdk/deliver/delivertest"
+	"github.com/chalkos-dev/chalkos/pkg/sdk/sdktest"
+	"github.com/chalkos-dev/chalkos/pkg/sdk/simnode"
 )
 
 // TestClusterDeclarationsOfAnUnflavoredImage proves that an unflavored image without secrets.json
@@ -62,6 +69,33 @@ func TestClusterDeclarationsOfAnUnreadableRegistry(t *testing.T) {
 	}
 }
 
+// mixedLab returns the cluster lab of the flavor acmedb with the x86-64 node n1 and the arm64 node n2.
+// Its image is an index in a registry, with the given contract for each architecture.
+func mixedLab(t *testing.T, contracts map[string]ociimage.Contract) *fleet.Cluster {
+	t.Helper()
+	ref := ocitest.Registry(t) + "/lab/test-metal:v1"
+	var images []string
+	for a, c := range contracts {
+		h := ocitest.Header()
+		h.Architecture = a
+		c.Metadata = []byte(strings.Replace(string(ocitest.Metadata("test-metal", h)), "{", `{"flavor": "acmedb", `, 1))
+		c.Schemas = schematest.Files(t, sdktest.Schemas...)
+		c.Definitions = ocitest.Contract().Definitions
+		images = append(images, ocitest.Push(t, ocitest.Image(t, h, c), ref+"-"+a))
+	}
+	if _, err := ociimage.PushIndex(t.Context(), ref, images, ocitest.Source(t, ref)); err != nil {
+		t.Fatal(err)
+	}
+	path := delivertest.Lab(t, "n1", "n2")
+	useRegistry(t, path, ref)
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	delivertest.WriteFile(t, path, strings.NewReplacer("spec:\n  images:", "spec:\n  flavor: acmedb\n  images:", "n2: {", "n2: {architecture: arm64, ").Replace(string(data)))
+	return delivertest.Load(t, path)
+}
+
 // TestClusterDeclarationsOfTwoArchitectures reads the image of each architecture that the machines
 // of a pool have, and refuses images that declare different materials.
 func TestClusterDeclarationsOfTwoArchitectures(t *testing.T) {
@@ -80,34 +114,8 @@ func TestClusterDeclarationsOfTwoArchitectures(t *testing.T) {
 		"different": {declarations("token", "extra"), true},
 	} {
 		t.Run(name, func(t *testing.T) {
-			host := ocitest.Registry(t)
-			ref := host + "/lab/test-metal:v1"
-			var images []string
-			for a, secrets := range map[string][]byte{"x86-64": declarations("token"), "arm64": tc.arm64} {
-				h, c := ocitest.Header(), ocitest.Contract()
-				h.Architecture = a
-				c.Metadata = []byte(strings.Replace(string(ocitest.Metadata("test-metal", h)), "{", `{"flavor": "acmedb", `, 1))
-				c.Secrets = secrets
-				images = append(images, ocitest.Push(t, ocitest.Image(t, h, c), ref+"-"+a))
-			}
-			if _, err := ociimage.PushIndex(t.Context(), ref, images, ocitest.Source(t, ref)); err != nil {
-				t.Fatal(err)
-			}
-			path := delivertest.Lab(t, "n1", "n2")
-			data, err := os.ReadFile(path)
-			if err != nil {
-				t.Fatal(err)
-			}
-			text := strings.Replace(string(data), "{directory: images/test-metal}", `{oci: "`+ref+`"}`, 1)
-			text = strings.Replace(text, "spec:\n  images:", "spec:\n  flavor: acmedb\n  images:", 1)
-			text = strings.Replace(text, "n2: {", "n2: {architecture: arm64, ", 1)
-			delivertest.WriteFile(t, path, text)
-			shared := filepath.Join(filepath.Dir(path), "cluster.yaml")
-			if data, err = os.ReadFile(shared); err != nil {
-				t.Fatal(err)
-			}
-			delivertest.WriteFile(t, shared, string(data)+"---\napiVersion: oci.chalkos.dev/v1alpha1\nkind: Registry\nmetadata: {name: lab}\nspec: {host: \""+host+"\", insecure: true}\n")
-			d, unread, err := deliver.ClusterDeclarations(delivertest.Load(t, path), false)
+			fc := mixedLab(t, map[string]ociimage.Contract{"x86-64": {Secrets: declarations("token")}, "arm64": {Secrets: tc.arm64}})
+			d, unread, err := deliver.ClusterDeclarations(fc, false)
 			switch {
 			case tc.refused:
 				if err == nil || !strings.Contains(err.Error(), "declare different materials: lab test-metal (arm64) sha256:") || !strings.Contains(err.Error(), ", lab test-metal (x86-64) sha256:") {
@@ -115,6 +123,36 @@ func TestClusterDeclarationsOfTwoArchitectures(t *testing.T) {
 				}
 			case err != nil || unread != nil || len(d.Materials) != 1:
 				t.Errorf("ClusterDeclarations = %+v, %+v, %v", d, unread, err)
+			}
+		})
+	}
+}
+
+// TestBundleOfTwoArchitectures accepts hook tables that only differ in their programs between the
+// architectures, and refuses any other difference.
+func TestBundleOfTwoArchitectures(t *testing.T) {
+	probe := hook.Read("probe", func(context.Context, hook.Call, hook.None) hook.Result[hook.None] {
+		return hook.OK(hook.None{}, "")
+	})
+	x86 := simnode.Table(t, "acmedb", probe)
+	arm64 := bytes.ReplaceAll(x86, []byte("/nix/store/aaaa-"), []byte("/nix/store/bbbb-"))
+	for name, tc := range map[string]struct {
+		arm64   []byte
+		refused bool
+	}{
+		"programs": {arm64, false},
+		"roles":    {bytes.ReplaceAll(arm64, []byte(`"role":"reader"`), []byte(`"role":"operator"`)), true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			fc := mixedLab(t, map[string]ociimage.Contract{"x86-64": {Hooks: x86}, "arm64": {Hooks: tc.arm64}})
+			b, err := deliver.NewCluster(fc, nil, nil).Bundle()
+			switch {
+			case tc.refused:
+				if err == nil || !strings.Contains(err.Error(), "the images of n1 and n2 carry different orchestration descriptors") {
+					t.Errorf("err = %v", err)
+				}
+			case err != nil || b == nil || b.Hooks == nil:
+				t.Errorf("Bundle = %+v, %v", b, err)
 			}
 		})
 	}

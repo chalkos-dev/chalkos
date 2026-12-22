@@ -990,7 +990,7 @@ func TestPlanRefusesTwoImagesOfOneName(t *testing.T) {
 	l := newLab(t, "cp1", "w1", "w2")
 	req := l.upgradeRequest(UntilReboot, "w1", "w2")
 	req.Images["w2"] = testImage{name: "next", root: root(3)}
-	if _, err := l.engineOf(&lines{}).Plan(context.Background(), req); err == nil || err.Error() != "w1 and w2 get different images called next; an upgrade tells its images apart by their names" {
+	if _, err := l.engineOf(&lines{}).Plan(context.Background(), req); err == nil || err.Error() != "w1 and w2 get different images called next; an upgrade tells its images apart by their names and architectures" {
 		t.Errorf("err = %v", err)
 	}
 }
@@ -1724,7 +1724,7 @@ func TestEachBootGetsItsGrace(t *testing.T) {
 
 // TestRollbackSendsNothing proves that a rollback sends no image, because the node already has it.
 func TestRollbackSendsNothing(t *testing.T) {
-	e := &Engine{req: Request{Kind: KindRollback}, rollbackTo: bootImage(root(0)), nodes: map[string]*node{"w1": {name: "w1"}}}
+	e := &Engine{req: Request{Kind: KindRollback}, rollbackTo: rollback{images: map[string]*nodev1.BootImage{"": bootImage(root(0))}}, nodes: map[string]*node{"w1": {name: "w1"}}}
 	st := &nodev1.StatusResponse{Boot: &nodev1.BootStatus{Running: bootImage(root(1)), Previous: bootImage(root(0))}}
 	if e.Sends("w1", st) {
 		t.Error("a rollback sends its image")

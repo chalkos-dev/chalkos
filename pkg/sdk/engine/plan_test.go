@@ -340,8 +340,8 @@ func TestPlanRollback(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.Equal(e.RollbackTo().GetRootHash(), root(1)) || rec.Inputs.RollbackTo != strings.Repeat("01", 32) {
-		t.Errorf("rolls back to %x, records %q", e.RollbackTo().GetRootHash(), rec.Inputs.RollbackTo)
+	if !bytes.Equal(e.rollbackTo.of("w1").GetRootHash(), root(1)) || rec.Inputs.RollbackTo != strings.Repeat("01", 32) {
+		t.Errorf("rolls back to %s, records %q", e.RollbackTo(), rec.Inputs.RollbackTo)
 	}
 	if got := rec.Plan[0].Waves; !equalWaves(got, [][]string{{"cp1"}, {"w1"}, {"w2"}}) {
 		t.Errorf("waves %q", got)

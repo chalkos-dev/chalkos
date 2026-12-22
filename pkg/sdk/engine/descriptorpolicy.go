@@ -20,6 +20,9 @@ type descriptorPolicy struct {
 	flavor string
 	c      *orchestration.Compiled
 	d      *orchestration.Descriptor
+	// digests are the digests of the bundles that are this policy, one for each architecture. It
+	// is empty if the run only follows c.
+	digests []string
 	// flags are the values of the descriptor's flags with their types. The run's --set values
 	// override the defaults.
 	flags map[string]any
@@ -37,6 +40,11 @@ type descriptorPolicy struct {
 	// for each step and node, so a retried gate reports an answer only once.
 	attempts map[string]uint32
 	said     map[string]string
+}
+
+// follows reports whether b is a bundle that the run follows with this policy.
+func (p *descriptorPolicy) follows(b *orchestration.Bundle) bool {
+	return b.Digest == p.c.Bundle.Digest || slices.Contains(p.digests, b.Digest)
 }
 
 var _ Policy = (*descriptorPolicy)(nil)

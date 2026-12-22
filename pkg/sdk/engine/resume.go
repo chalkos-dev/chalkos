@@ -2,6 +2,7 @@ package engine
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/hex"
 	"encoding/json"
@@ -142,8 +143,8 @@ func sameInputs(old, now *Record) error {
 			return refuse(name+" gets", "no config", "config "+w)
 		}
 	}
-	if w, n := old.Inputs.RollbackTo, now.Inputs.RollbackTo; w != "" && n != w {
-		return refuse("the nodes roll back to", short(n), short(w))
+	if w, n := old.Inputs, now.Inputs; (w.RollbackTo != "" || len(w.RollbackImages) > 0) && !sameRollback(w, n) {
+		return refuse("the nodes roll back to", rollbackRoots(n), rollbackRoots(w))
 	}
 	if w, n := old.Inputs.AllowDisruption, now.Inputs.AllowDisruption; w != n {
 		return refuse("disruption is", allowed(n), allowed(w))
@@ -152,6 +153,18 @@ func sameInputs(old, now *Record) error {
 		return refuse("the flags set are", setFlags(now.Inputs.Set), setFlags(old.Inputs.Set))
 	}
 	return nil
+}
+
+// rollbackRoots formats the root hashes a rollback boots, for the errors of sameInputs.
+func rollbackRoots(in Inputs) string {
+	if len(in.RollbackImages) == 0 {
+		return short(in.RollbackTo)
+	}
+	roots := map[string]string{}
+	for a, root := range in.RollbackImages {
+		roots[a] = short(root)
+	}
+	return strings.ReplaceAll(joinPairs(roots), ",", ", ")
 }
 
 // setFlags formats the --set values for the errors of sameInputs.
@@ -261,6 +274,7 @@ func keepNodes(rec, old *Record) {
 			if was != nil {
 				kept := *was
 				kept.Role = nr.Role
+				kept.Architecture = cmp.Or(was.Architecture, nr.Architecture)
 				st.Nodes[name] = &kept
 			}
 		}

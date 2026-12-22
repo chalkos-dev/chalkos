@@ -283,7 +283,7 @@ func (e *Engine) planNode(ctx context.Context, p *descriptorPolicy) (string, boo
 		return p.clusterNodes()[0], false, nil
 	}
 	for _, name := range coordinators {
-		if o, _ := e.seenAs(name); o.Bundle != nil && o.Bundle.Digest == p.c.Bundle.Digest {
+		if o, _ := e.seenAs(name); o.Bundle != nil && p.follows(o.Bundle) {
 			return name, false, nil
 		}
 	}

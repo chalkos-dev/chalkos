@@ -120,7 +120,7 @@ func (p *descriptorPolicy) targetsOther(name string) bool {
 	case KindUpgrade:
 		return n.image != nil && !bytes.Equal(n.image.Header().GetRootHash(), running)
 	case KindRollback:
-		return !bytes.Equal(p.e.rollbackTo.GetRootHash(), running)
+		return !bytes.Equal(p.e.rollbackTo.of(name).GetRootHash(), running)
 	case KindReboot:
 		boot := o.Status.GetBoot()
 		return boot.GetStagedState() == nodev1.SlotState_SLOT_STATE_ACTIVE && !bytes.Equal(boot.GetStaged().GetRootHash(), running)

@@ -17,7 +17,6 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/pki"
 	"github.com/chalkos-dev/chalkos/pkg/sdk/deliver"
 	"github.com/chalkos-dev/chalkos/pkg/sdk/engine"
-	"github.com/chalkos-dev/chalkos/pkg/statusview"
 	"github.com/chalkos-dev/chalkos/pkg/strs"
 )
 
@@ -341,12 +340,20 @@ func (a *app) upgradeCluster(ctx context.Context, f upgradeFlags, named []string
 // run prints what the run upgrades and runs the engine with a new fence. If no node was given, it
 // first asks for confirmation.
 func (r *upgradeRun) run(ctx context.Context, rec *engine.Record) error {
+	architectures := map[string]bool{}
 	for _, g := range r.u.Groups() {
-		r.out.say("upgrading %s on %s to %s: %s", g.Name, g.Platform, g.Image.Name(), strings.Join(g.Nodes, ", "))
+		architectures[g.Image.Header().GetArchitecture()] = true
+	}
+	for _, g := range r.u.Groups() {
+		platform := g.Platform
+		if len(architectures) > 1 {
+			platform += " (" + g.Image.Header().GetArchitecture() + ")"
+		}
+		r.out.say("upgrading %s on %s to %s: %s", g.Name, platform, g.Image.Name(), strings.Join(g.Nodes, ", "))
 	}
 	order := r.e.Order()
 	if r.rollback {
-		r.out.say("rolling back %s to %s: %s", strs.Count(len(order), "node"), statusview.BootImageName(r.e.RollbackTo()), strings.Join(order, ", "))
+		r.out.say("rolling back %s to %s: %s", strs.Count(len(order), "node"), r.e.RollbackTo(), strings.Join(order, ", "))
 	}
 	if r.confirm && len(order) > 0 {
 		if err := r.a.confirm(ctx, fmt.Sprintf("upgrade with no node named changes every node of %s, %s", r.reach.cluster.Name(), strs.Count(len(order), "node")), ""); err != nil {

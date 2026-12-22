@@ -97,6 +97,7 @@ The response of Info.
 | `module_policy` | ModulePolicyStatus | Whether the kernel loads modules only from the running image. |
 | `chalkos_version` | string | The release of chalkos that chalkd belongs to, as its version command prints it, such as 0.6.0. chalkctl warns when its own release differs, because there is no compatibility between releases. There is no warning when either side is a build without a release, whose version reads unknown. |
 | `maintenance_gate` | MaintenanceGate | Whom the node accepts in maintenance mode; unset in normal mode. |
+| `architecture` | string | The architecture the node runs on, x86-64 or arm64. Older releases of chalkd leave it empty. |
 
 Field types: [Mode](#enum-mode), [SecureBoot](#enum-secureboot), [ModulePolicyStatus](#message-modulepolicystatus), [MaintenanceGate](#message-maintenancegate).
 

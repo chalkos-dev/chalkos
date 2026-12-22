@@ -96,10 +96,9 @@ It matters when the image's `oci` reference names an index of several architectu
 gives each machine the image for its architecture. A reference to a single image is used as it is.
 A node refuses an image built for another architecture and stays unchanged.
 
-Use one architecture per cluster. chalkctl refuses an upgrade that gives nodes images of two
-architectures under one image name. If the cluster's flavor has an orchestration policy, chalkctl
-also refuses to deliver config or reboot a node, because the hooks of the policy differ between
-architectures.
+A cluster can have nodes of both architectures. Build the images of both from the same revision,
+because a run needs the same orchestration on every node. See
+[Upgrades](../how-it-works/node/upgrades.md) for what a run compares.
 
 [Publish images to a registry](../build/publish-images.md#offer-several-architectures-under-one-tag)
 shows how to make an index.

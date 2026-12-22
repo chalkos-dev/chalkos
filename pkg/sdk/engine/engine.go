@@ -22,7 +22,6 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/orchestration"
 	"github.com/chalkos-dev/chalkos/pkg/sdk"
 	"github.com/chalkos-dev/chalkos/pkg/sdk/flavor"
-	"github.com/chalkos-dev/chalkos/pkg/statusview"
 	"github.com/chalkos-dev/chalkos/pkg/strs"
 )
 
@@ -245,8 +244,8 @@ type Engine struct {
 	ordered map[string]bool
 	// descriptorWaves are the waves of the run's nodes whose flavor has a descriptor.
 	descriptorWaves [][]string
-	// rollbackTo is the image a rollback boots.
-	rollbackTo *nodev1.BootImage
+	// rollbackTo has the images that a rollback boots.
+	rollbackTo rollback
 	withheld   atomic.Bool
 	// withholdOnce limits the front end's message about withheld config to one.
 	withholdOnce sync.Once
@@ -557,8 +556,8 @@ func (e *Engine) Delivery(node string) *sdk.Delivery {
 	return nil
 }
 
-// RollbackTo returns the image that a rollback boots.
-func (e *Engine) RollbackTo() *nodev1.BootImage { return e.rollbackTo }
+// RollbackTo names the image that a rollback boots, or the image of each architecture.
+func (e *Engine) RollbackTo() string { return e.rollbackTo.String() }
 
 // Coordinators returns the cluster's nodes that act on behalf of the others.
 func (e *Engine) Coordinators() []string { return slices.Clone(e.coordinators) }
@@ -1315,9 +1314,9 @@ func (e *Engine) summary() {
 	rollback := e.req.Kind == KindRollback
 	switch {
 	case rollback && e.req.Until == UntilActivate:
-		e.say("staged %s on %s; it boots with their next reboot, which chalkctl node reboot runs, and an upgrade to the image they run leaves it staged", statusview.BootImageName(e.rollbackTo), count)
+		e.say("staged %s on %s; it boots with their next reboot, which chalkctl node reboot runs, and an upgrade to the image they run leaves it staged", e.rollbackTo, count)
 	case rollback:
-		e.say("rolled back %s to %s", count, statusview.BootImageName(e.rollbackTo))
+		e.say("rolled back %s to %s", count, e.rollbackTo)
 	case e.req.Until == UntilStage:
 		e.say("staged %s on %s; chalkctl node activate makes it boot next", names, count)
 	case e.req.Until == UntilActivate:

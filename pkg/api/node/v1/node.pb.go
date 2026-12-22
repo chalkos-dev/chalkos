@@ -530,8 +530,10 @@ type InfoResponse struct {
 	ChalkosVersion string `protobuf:"bytes,17,opt,name=chalkos_version,json=chalkosVersion,proto3" json:"chalkos_version,omitempty"`
 	// Whom the node accepts in maintenance mode; unset in normal mode.
 	MaintenanceGate *MaintenanceGate `protobuf:"bytes,18,opt,name=maintenance_gate,json=maintenanceGate,proto3" json:"maintenance_gate,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// The architecture the node runs on, x86-64 or arm64. Older releases of chalkd leave it empty.
+	Architecture  string `protobuf:"bytes,19,opt,name=architecture,proto3" json:"architecture,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *InfoResponse) Reset() {
@@ -688,6 +690,13 @@ func (x *InfoResponse) GetMaintenanceGate() *MaintenanceGate {
 		return x.MaintenanceGate
 	}
 	return nil
+}
+
+func (x *InfoResponse) GetArchitecture() string {
+	if x != nil {
+		return x.Architecture
+	}
+	return ""
 }
 
 // Whom a node in maintenance mode accepts.
@@ -7654,7 +7663,7 @@ var File_chalkos_node_v1_node_proto protoreflect.FileDescriptor
 const file_chalkos_node_v1_node_proto_rawDesc = "" +
 	"\n" +
 	"\x1achalkos/node/v1/node.proto\x12\x0fchalkos.node.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1egoogle/protobuf/duration.proto\"\r\n" +
-	"\vInfoRequest\"\x8f\x05\n" +
+	"\vInfoRequest\"\xb3\x05\n" +
 	"\fInfoResponse\x12)\n" +
 	"\x04mode\x18\x01 \x01(\x0e2\x15.chalkos.node.v1.ModeR\x04mode\x12\x19\n" +
 	"\bimage_id\x18\x02 \x01(\tR\aimageId\x12\x1c\n" +
@@ -7675,7 +7684,8 @@ const file_chalkos_node_v1_node_proto_rawDesc = "" +
 	"\tnode_name\x18\x0f \x01(\tR\bnodeName\x12H\n" +
 	"\rmodule_policy\x18\x10 \x01(\v2#.chalkos.node.v1.ModulePolicyStatusR\fmodulePolicy\x12'\n" +
 	"\x0fchalkos_version\x18\x11 \x01(\tR\x0echalkosVersion\x12K\n" +
-	"\x10maintenance_gate\x18\x12 \x01(\v2 .chalkos.node.v1.MaintenanceGateR\x0fmaintenanceGate\"\x83\x01\n" +
+	"\x10maintenance_gate\x18\x12 \x01(\v2 .chalkos.node.v1.MaintenanceGateR\x0fmaintenanceGate\x12\"\n" +
+	"\farchitecture\x18\x13 \x01(\tR\farchitecture\"\x83\x01\n" +
 	"\x0fMaintenanceGate\x12-\n" +
 	"\x04kind\x18\x01 \x01(\x0e2\x19.chalkos.node.v1.GateKindR\x04kind\x12A\n" +
 	"\rbootstrap_cas\x18\x02 \x03(\v2\x1c.chalkos.node.v1.BootstrapCAR\fbootstrapCas\"I\n" +

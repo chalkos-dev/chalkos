@@ -2,6 +2,7 @@ package engine
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/hex"
 	"errors"
@@ -92,16 +93,20 @@ func (e *Engine) check(req Request) error {
 				return fmt.Errorf("an upgrade needs an image for %s", name)
 			}
 		}
-		// The record identifies images by name, so names must be unique.
-		named := map[string]string{}
+		// The record identifies images by name and architecture, so these must be unique.
+		named := map[string][]string{}
 		for _, node := range slices.Sorted(maps.Keys(req.Images)) {
 			img := req.Images[node]
-			first, ok := named[img.Name()]
-			if !ok {
-				named[img.Name()] = node
-			} else if !bytes.Equal(req.Images[first].Header().GetRootHash(), img.Header().GetRootHash()) {
-				return fmt.Errorf("%s and %s get different images called %s; an upgrade tells its images apart by their names", first, node, img.Name())
+			for _, first := range named[img.Name()] {
+				h, g := req.Images[first].Header(), img.Header()
+				if bytes.Equal(h.GetRootHash(), g.GetRootHash()) {
+					continue
+				}
+				if h.GetArchitecture() == "" || g.GetArchitecture() == "" || h.GetArchitecture() == g.GetArchitecture() {
+					return fmt.Errorf("%s and %s get different images called %s; an upgrade tells its images apart by their names and architectures", first, node, img.Name())
+				}
 			}
+			named[img.Name()] = append(named[img.Name()], node)
 		}
 	case KindReboot:
 		if len(req.Nodes) != 1 {
@@ -142,19 +147,18 @@ func (e *Engine) record() *Record {
 	if r.Try > 0 {
 		in.Try = r.Try.String()
 	}
-	if e.rollbackTo != nil {
-		in.RollbackTo = hex.EncodeToString(e.rollbackTo.GetRootHash())
-	}
+	e.rollbackTo.record(&in)
+	labels := imageLabels(r.Images)
 	for _, name := range slices.Sorted(maps.Keys(r.Images)) {
 		img := r.Images[name]
 		if in.Images == nil {
 			in.Images = map[string]ImageInput{}
 		}
-		ii := in.Images[img.Name()]
+		ii := in.Images[labels[name]]
 		ii.Nodes = append(ii.Nodes, name)
 		ii.To = hex.EncodeToString(img.Header().GetRootHash())
-		ii.Source = img.Origin()
-		in.Images[img.Name()] = ii
+		ii.Source, ii.Architecture = img.Origin(), img.Header().GetArchitecture()
+		in.Images[labels[name]] = ii
 	}
 	delivery := DeliveryReboot
 	if r.Kind == KindDeliver {
@@ -169,7 +173,9 @@ func (e *Engine) record() *Record {
 
 // newNodeRecord returns the record of a node, with its role, that the run has not changed yet.
 func (e *Engine) newNodeRecord(n *node) *NodeRecord {
-	nr := &NodeRecord{State: Pending}
+	o, _ := e.seenAs(n.name)
+	// A recovering run keeps no observations, but a rollback knows the architectures.
+	nr := &NodeRecord{State: Pending, Architecture: cmp.Or(e.rollbackTo.architectures[n.name], e.architectureOf(n.name, o.Info))}
 	switch {
 	case e.goesFirst(n) || n.coordinator():
 		nr.Role = "coordinator"
@@ -218,6 +224,10 @@ func (e *Engine) planUpgrade(ctx context.Context) error {
 			return err
 		}
 		obs[name] = o
+		img := e.req.Images[name]
+		if has, needs := o.Info.GetArchitecture(), img.Header().GetArchitecture(); has != "" && needs != "" && has != needs {
+			return fmt.Errorf("%s is an %s node, but gets the image %s for %s; set the node's architecture in the cluster files, or give it an image for %s", name, has, img.Name(), needs, has)
+		}
 	}
 	if err := e.follow(ctx, obs); err != nil {
 		return err
@@ -327,7 +337,7 @@ func (e *Engine) candidates() ([]string, error) {
 }
 
 // planRollback chooses the image that a rollback boots, before anything is sent to a node. It is
-// the one image that the nodes vote for, see rollbackVote. A node without a vote must already run
+// the one image that the nodes of an architecture vote for, see rollbackVote. A node without a vote must already run
 // that image. Running the command again after a stopped run picks the same image, so it continues
 // the rollback and does not move nodes forward again.
 func (e *Engine) planRollback(ctx context.Context) error {
@@ -337,8 +347,6 @@ func (e *Engine) planRollback(ctx context.Context) error {
 	}
 	obs := map[string]Observation{}
 	boots := map[string]*nodev1.BootStatus{}
-	votes := map[string][]string{}
-	images := map[string]*nodev1.BootImage{}
 	for _, name := range candidates {
 		o, err := e.observed(ctx, name)
 		if err != nil {
@@ -352,7 +360,21 @@ func (e *Engine) planRollback(ctx context.Context) error {
 			return err
 		}
 		obs[name], boots[name] = o, b
-		if v := rollbackVote(b); v != nil {
+	}
+	e.rollbackTo = rollback{architectures: e.architectures(obs), images: map[string]*nodev1.BootImage{}}
+	byArchitecture := map[string][]string{}
+	for _, name := range candidates {
+		a := e.rollbackTo.architectures[name]
+		byArchitecture[a] = append(byArchitecture[a], name)
+	}
+	for _, a := range slices.Sorted(maps.Keys(byArchitecture)) {
+		votes := map[string][]string{}
+		images := map[string]*nodev1.BootImage{}
+		for _, name := range byArchitecture[a] {
+			v := rollbackVote(boots[name])
+			if v == nil {
+				continue
+			}
 			key := hex.EncodeToString(v.GetRootHash())
 			votes[key] = append(votes[key], name)
 			// Prefer a status that has the image's provenance, because it gives the best name.
@@ -360,17 +382,21 @@ func (e *Engine) planRollback(ctx context.Context) error {
 				images[key] = v
 			}
 		}
+		target, err := rollbackTarget(votes, images)
+		if err != nil {
+			return err
+		}
+		e.rollbackTo.images[a] = target
 	}
-	target, err := rollbackTarget(votes, images)
-	if err != nil {
+	if err := e.rollbackTo.oneRelease(); err != nil {
 		return err
 	}
 	for _, name := range candidates {
+		target := e.rollbackTo.of(name)
 		if b := boots[name]; rollbackVote(b) == nil && !bytes.Equal(b.GetRunning().GetRootHash(), target.GetRootHash()) {
 			return fmt.Errorf("%s does not run %s, which the other nodes roll back to, and keeps no previous image: %s; leave it out by naming the other nodes", name, statusview.BootImageName(target), noPrevious(b))
 		}
 	}
-	e.rollbackTo = target
 	if err := e.follow(ctx, obs); err != nil {
 		return err
 	}

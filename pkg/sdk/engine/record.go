@@ -22,6 +22,10 @@ import (
 // is public.
 const APIVersion = "engine.chalkos.dev/v1alpha2"
 
+// mixedAPIVersion is the version of the record of a run over several architectures. Its resume needs
+// what the run recorded per architecture. Releases that would drop those fields refuse the version.
+const mixedAPIVersion = "engine.chalkos.dev/v1alpha3"
+
 // Kind is what a run does.
 type Kind string
 
@@ -111,15 +115,31 @@ type Record struct {
 	Handover *Handover `json:"handover,omitempty"`
 }
 
-// MarshalJSON sets the current version on a new record. It refuses to write a record that this
+// mixed reports whether the record has fields per architecture that a resume needs.
+func (r *Record) mixed() bool {
+	if len(r.Inputs.RollbackImages) > 0 {
+		return true
+	}
+	for _, p := range r.Policies {
+		if p.mixed() {
+			return true
+		}
+	}
+	return false
+}
+
+// MarshalJSON sets the version that the record's fields need. It refuses to write a record that this
 // engine could not read back.
 func (r Record) MarshalJSON() ([]byte, error) {
 	type plain Record
-	if r.APIVersion == "" {
-		r.APIVersion = APIVersion
-	}
-	if r.APIVersion != APIVersion {
+	switch r.APIVersion {
+	case "", APIVersion, mixedAPIVersion:
+	default:
 		return nil, fmt.Errorf("unsupported run record version %q, expected %s", r.APIVersion, APIVersion)
+	}
+	r.APIVersion = APIVersion
+	if r.mixed() {
+		r.APIVersion = mixedAPIVersion
 	}
 	return json.Marshal(plain(r))
 }
@@ -132,7 +152,7 @@ func (r *Record) UnmarshalJSON(data []byte) error {
 	if err := json.Unmarshal(data, &next); err != nil {
 		return err
 	}
-	if next.APIVersion != APIVersion {
+	if next.APIVersion != APIVersion && next.APIVersion != mixedAPIVersion {
 		return fmt.Errorf("unsupported run record version %q, expected %s", next.APIVersion, APIVersion)
 	}
 	*r = Record(next)
@@ -225,13 +245,17 @@ type Inputs struct {
 	// MaxPause is how long a pause may last before the run stops.
 	AllowDegraded string `json:"allowDegraded,omitempty"`
 	MaxPause      string `json:"maxPause,omitempty"`
-	// Images are the images that an upgrade stages, by name.
+	// Images are the images that an upgrade stages, by name. If a name stands for images of several
+	// architectures, the keys are such as "node-metal (arm64)".
 	Images map[string]ImageInput `json:"images,omitempty"`
 	// Documents are the versions of the config that each node gets, by node.
 	Documents      map[string]string `json:"documents,omitempty"`
 	ConfigWithheld bool              `json:"configWithheld,omitempty"`
 	// RollbackTo is the root hash, in hex, of the image that a rollback boots.
 	RollbackTo string `json:"rollbackTo,omitempty"`
+	// RollbackImages are the root hashes by architecture, in place of RollbackTo, if the nodes have
+	// several architectures.
+	RollbackImages map[string]string `json:"rollbackImages,omitempty"`
 	// Flags are the front end's flags, such as "--ignore-unit", that were given to the run but
 	// whose values are not kept. A resume cannot repeat them.
 	Flags []string `json:"flags,omitempty"`
@@ -244,6 +268,8 @@ type ImageInput struct {
 	// image, such as an image directory or a registry reference.
 	To     string `json:"to"`
 	Source string `json:"source,omitempty"`
+	// Architecture is the architecture the image is built for.
+	Architecture string `json:"architecture,omitempty"`
 }
 
 // Stage is a stage of a run's plan, with its waves of nodes and the state of each node. A run
@@ -307,6 +333,8 @@ const (
 type NodeRecord struct {
 	// Role is "coordinator", "member" or empty.
 	Role string `json:"role,omitempty"`
+	// Architecture is what the node reported when the run was planned, or empty if it did not.
+	Architecture string `json:"architecture,omitempty"`
 	// Delivery is how the node's stage of a plan changes it, set once the stage has started. It is
 	// "reboot" for another image, or "live" for config only.
 	Delivery string    `json:"delivery,omitempty"`
