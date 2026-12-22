@@ -107,6 +107,10 @@ and the install creates VAR in the rest of the disk, so the disk must be larger 
 
 ## Create the VM
 
+The settings and examples below are for x86-64 VMs. An arm64 host needs another machine type and
+UEFI firmware, and the project has not tested a VM of the arm64 `kvm` image, whose console is
+`ttyAMA0`.
+
 Every hypervisor below gives the VM the same settings:
 
 | Setting | Value | Why |
@@ -116,7 +120,7 @@ Every hypervisor below gives the VM the same settings:
 | TPM | TPM 2.0, emulated by swtpm | chalkos seals the disk keys to it, so its state must persist with the VM. |
 | Disk | virtio block, made from `node.raw` | The node's system disk, `/dev/vda` in the guest. |
 | Network | virtio-net, with the MAC address the node's `Network` matches | chalkctl reaches the node at the address of that network. |
-| Serial port | the first one, `ttyS0`, or `ttyAMA0` on arm64 | The `kvm` image's console, where chalkd prints its fingerprint. |
+| Serial port | the first one, `ttyS0` | The `kvm` image's console, where chalkd prints its fingerprint. |
 | Guest agent channel | virtio-serial port `org.qemu.guest_agent.0` | Optional. The host can then shut the VM down cleanly and read its addresses. |
 
 The guest agent runs no commands for the host, as

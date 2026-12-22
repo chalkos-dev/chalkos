@@ -11,10 +11,6 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: raspberry-pi-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
   images:
     runs-on: ubuntu-24.04-arm
