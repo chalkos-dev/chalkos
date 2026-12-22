@@ -1,10 +1,6 @@
-# UEFI supplies ACPI tables and starts systemd-boot from the ESP. The arm64 installer
-# carries this module too and has no platform identity of its own.
-{
-  lib,
-  pkgs,
-  ...
-}:
+# Drivers for the Raspberry Pi 4 Model B (experimental), whose UEFI firmware describes the board
+# with ACPI tables. The board's installer uses this module too.
+{ pkgs, ... }:
 let
   drivers = [
     "pcie_brcmstb"
@@ -37,13 +33,6 @@ in
       assertion = pkgs.stdenv.hostPlatform.system == "aarch64-linux";
       message = "Raspberry Pi images require system = \"aarch64-linux\"";
     }
-  ];
-  # Firmware supplies the hardware description. NixOS's dtbs link would keep
-  # the full kernel in the system closure in addition to the UKI on the ESP.
-  hardware.deviceTree.enable = false;
-  chalkos.consoles = lib.mkDefault [
-    "ttyAMA0,115200"
-    "tty0"
   ];
   # Include the drivers in the filtered module tree before the initrd takes its subset.
   chalkos.kernel.extraModules = drivers;

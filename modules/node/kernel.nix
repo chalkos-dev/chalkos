@@ -94,13 +94,13 @@ let
         "hv_storvsc"
         "hyperv_keyboard"
         "qemu_fw_cfg"
+        "ptp_kvm"
         # AWS's ENA and Google's gVNIC.
         "ena"
         "gve"
       ]
       ++ lib.optionals isx86_64 [
         "vmw_pvscsi"
-        "ptp_kvm"
         # VMware's memory balloon and its guest clock.
         "vmw_balloon"
         "ptp_vmw"
@@ -344,5 +344,8 @@ in
     chalkos.imageDirectory.checks = lib.mkIf (!config.boot.isContainer) [ check ];
     system.build.chalkosKernelModules = tree;
     system.build.chalkosKernelModulesCheck = check;
+    # NixOS links the arm64 kernel's device trees into the system, which pulls in the whole kernel
+    # package. UEFI describes the hardware, so the images do without them.
+    hardware.deviceTree.enable = lib.mkDefault false;
   };
 }

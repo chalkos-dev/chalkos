@@ -36,7 +36,7 @@ final: _: {
           stdenv
           ;
       };
-      # The arm64 installer with a Raspberry Pi 4's firmware; see raspberry-pi-4-installer.nix.
+      # An arm64 installer with a Raspberry Pi 4's firmware; see raspberry-pi-4-installer.nix.
       raspberryPi4Installer = self.callPackage ./raspberry-pi-4-installer.nix { };
     }
   );

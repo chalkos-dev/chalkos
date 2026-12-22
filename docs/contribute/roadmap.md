@@ -114,13 +114,12 @@ These limits hold in the current code, grouped by area.
 
 ### Platforms and development
 
-- The [Raspberry Pi 4 image](../build/raspberry-pi.md) needs board-specific UEFI firmware, which
-  the board's own installer carries.
-  One Pi 4 booted from its microSD card after installation with `chalkctl` and removal
-  of the USB installer. chalklab requires x86-64.
+- CI builds and verifies the arm64 images but does not boot them. chalklab runs on x86-64 only, and
+  releases carry x86-64 files only.
+- The [Raspberry Pi 4 image](../build/raspberry-pi.md) is experimental and tested by hand.
 - Changing a node's platform is a reinstall: chalkd
   refuses an image of another platform than the one it runs, and translates
   config for its own.
-- The Raspberry Pi media workflow uses an arm64 runner. The x86-64 end-to-end checks run on a pull request
-  only when a label asks for them; [Continuous integration](ci.md) lists the tiers.
+- The end-to-end checks boot x86-64 images only. On a pull request they run when a label asks for
+  them; [Continuous integration](ci.md) lists the tiers.
 - The documentation is not versioned; it describes `main`.

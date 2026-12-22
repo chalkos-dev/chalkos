@@ -145,20 +145,21 @@ let
         arguments.shared
         arguments.installer
       ] given;
-      system = nixosSystem "mkInstaller" cfg (
-        [ ../modules/installer ]
-        ++ lib.optional (cfg.system == "aarch64-linux") ../modules/platforms/raspberry-pi.nix
-        ++ cfg.modules
-      );
-      installer = system.config.system.build.chalkosInstaller;
+      installerOf =
+        modules:
+        let
+          system = nixosSystem "mkInstaller" cfg ([ ../modules/installer ] ++ modules ++ cfg.modules);
+        in
+        system.config.system.build.chalkosInstaller // { nixos = system; };
     in
-    installer
-    // {
-      nixos = system;
-    }
-    # The installer with the firmware a Raspberry Pi 4 loads from the medium it boots from.
+    installerOf [ ]
+    # The Raspberry Pi 4 needs its drivers in the installer and its firmware on the boot medium.
     // lib.optionalAttrs (cfg.system == "aarch64-linux") {
-      raspberryPi4 = system.pkgs.chalkos.raspberryPi4Installer installer;
+      raspberryPi4 =
+        let
+          installer = installerOf [ ../modules/platforms/raspberry-pi.nix ];
+        in
+        installer.nixos.pkgs.chalkos.raspberryPi4Installer installer // { inherit (installer) nixos; };
     };
 
   # Each image of the list by its name, and the installer.

@@ -60,7 +60,7 @@
         inherit (pkgs) lib;
       };
       checks.${system} = import ./nix/checks arguments;
-      checks.aarch64-linux.raspberry-pi = import ./nix/checks/raspberry-pi.nix {
+      checks.aarch64-linux = import ./nix/checks/arm64.nix {
         pkgs = arm;
         images = self.packages.aarch64-linux;
       };

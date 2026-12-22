@@ -9,8 +9,15 @@ The experimental `raspberry-pi-4` platform boots a Pi 4B through UEFI. The insta
 starts on a temporary USB stick. It writes the node image and the board's boot files to
 the microSD card. The Pi can then start without the installer.
 
-Installation, standalone boot and reboot were tested on one Pi 4B. The Raspberry Pi 5 is
+Installation, standalone boot and reboot were tested by hand on a Pi 4B. The Raspberry Pi 5 is
 not supported, because its UEFI firmware is no longer maintained.
+
+!!! warning "Fewer protections than other platforms"
+
+    A Pi 4 has no TPM of its own, so this guide turns disk encryption off. Anyone with the disk can
+    read the node's keys and data. The board also loads its firmware and UEFI settings from that
+    disk without verifying them, so anyone who can write to it can turn Secure Boot off. Do not
+    store secrets on the node that you also use elsewhere.
 
 Use wired Ethernet, a display and a keyboard for the first boot. Allow at least 1 GiB
 for the installer and 16 GiB for the system disk. Writing the installer erases its
@@ -33,24 +40,8 @@ EFI binaries and the store against its hash tree. It compares the installer's fi
 with the pinned release. It also checks the node image's A/B partition definitions and
 the default TPM policy.
 
-The package `installer` is the arm64 installer for machines with UEFI of their own. A
-Pi 4 does not start from it.
-
-Alternatively, download the artifact `chalkos-raspberry-pi-<commit>` of a
-[CI run](../contribute/ci.md#raspberry-pi) on a revision you trust. Its file
-`chalkos-raspberry-pi-4-installer.raw.zst` is the installer, ready to write to a USB
-stick. Unpack the node image on Linux. From the artifact's directory run
-
-```sh
-sha256sum -c SHA256SUMS
-mkdir -p images
-tar --zstd -xf raspberry-pi-4.tar.zst -C images
-```
-
-!!! warning "Unpack with GNU tar"
-
-    The archive leaves out the empty regions of the raw image, and GNU tar restores them.
-    Another tool may write a shorter, damaged file, as one on Windows has done.
+Use `raspberry-pi-4-installer`, not `installer`: a Pi 4 does not start from the generic arm64
+installer, which lacks the board's drivers and firmware.
 
 For [your own image flake](first-image.md), pass `system = "aarch64-linux";` to
 `chalkos.lib.mkImages` and set the image's `platform` to `raspberry-pi-4`. The Pi 4
@@ -66,10 +57,9 @@ and [sign the images](sign-images.md) for machines enforcing Secure Boot.
 
 ## Write the installer
 
-Write `pi4-installer/chalkos-raspberry-pi-4-installer.raw`, or the artifact's
-`chalkos-raspberry-pi-4-installer.raw.zst`, to the USB stick. Use the custom image
-option in Raspberry Pi Imager, which decompresses the `.zst` file itself, and verify the
-write. Its file dialog shows a `.raw` file only under all files. Keep the node's entire
+Write `pi4-installer/chalkos-raspberry-pi-4-installer.raw` to the USB stick. Use the custom image
+option in Raspberry Pi Imager and verify the write. Its file dialog shows a `.raw` file only
+under all files. Keep the node's entire
 image directory on the workstation. The installer leaves the Pi's EEPROM unchanged.
 
 ## Firmware { #firmware }
@@ -110,7 +100,8 @@ then a wired USB adapter if necessary.
 Boot the installer. Follow [Install a node](../operate/install.md) to verify the
 maintenance fingerprint, select the target and install with chalkctl.
 Set the fleet image's `source.directory` to the complete folder
-`images/raspberry-pi-4`. Identify the whole target by serial or a verified
+`images/raspberry-pi-4`, or to the signed image's folder where Secure Boot is
+enforced. Identify the whole target by serial or a verified
 device path. Never select the installer marked `boot`. The microSD device number
 varies between machines.
 
@@ -135,8 +126,8 @@ Check the UEFI settings on the new disk. The fallback loader is
 ## Verify standalone boot
 
 Check that the console shows normal mode. Use `chalkctl status` to verify the
-platform, the image root hash and the mount of VAR. Use `chalkctl disks` to
-confirm that the installed disk is marked `boot`. Reboot with `chalkctl node reboot`
+platform, the image root hash and the mount of VAR. Use `chalkctl disks <node>` to
+confirm that the installed disk is marked `boot`. Reboot with `chalkctl node reboot <node>`
 and check the same values again.
 
 To test [upgrade and rollback](../operate/upgrade.md), use a second image of the

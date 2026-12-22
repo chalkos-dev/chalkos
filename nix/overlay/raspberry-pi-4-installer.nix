@@ -1,4 +1,4 @@
-# pkgs.chalkos.raspberryPi4Installer: the arm64 installer of a directory installer as a raw image
+# pkgs.chalkos.raspberryPi4Installer: an arm64 installer with the board's drivers as a raw image
 # that a Raspberry Pi 4 Model B boots. The board has no UEFI of its own and loads it from the root
 # of the ESP, so the image is the installer's with the board's firmware added there. A second copy
 # in PIBOOT stays as it is while UEFI saves its settings in the first, and the installer writes it
@@ -19,6 +19,8 @@ runCommand "chalkos-raspberry-pi-4-installer"
       jq
       mtools
     ];
+    # The installer before the firmware was added, for the raspberry-pi check.
+    passthru = { inherit installer; };
   }
   ''
     mkdir $out
