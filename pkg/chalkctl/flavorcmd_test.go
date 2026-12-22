@@ -18,6 +18,7 @@ import (
 
 	"github.com/chalkos-dev/chalkos/pkg/api/hook/v1/hookv1connect"
 	"github.com/chalkos-dev/chalkos/pkg/api/node/v1/nodev1connect"
+	"github.com/chalkos-dev/chalkos/pkg/arch"
 	"github.com/chalkos-dev/chalkos/pkg/chalkctl/contexts"
 	"github.com/chalkos-dev/chalkos/pkg/chalkctl/flavor"
 	"github.com/chalkos-dev/chalkos/pkg/chalkd"
@@ -315,7 +316,7 @@ func TestOperationHelpReadsNoRegistry(t *testing.T) {
 	writeImageDir(t, plain, "test-metal", "metal", testRootHash, false)
 	pushTo(t, plain, ref)
 	ta.execute(context.Background(), "run", "--file", ta.fleetFile)
-	if d, ok := ta.descriptorCache().image(imageKey(fleet.ImageSource{OCI: ref})); !ok || d != noDescriptor {
+	if d, ok := ta.descriptorCache().image(imageKey(fleet.ImageSource{OCI: ref}, arch.Default)); !ok || d != noDescriptor {
 		t.Errorf("the cache maps the tag to %q", d)
 	}
 }
@@ -487,7 +488,7 @@ func TestImageBundleOfRegistries(t *testing.T) {
 	cache := ta.descriptorCache()
 	tag := fleet.ImageSource{OCI: ref}
 	// A stale entry for the tag: the registry's descriptor wins over it.
-	if err := cache.putImage(imageKey(tag), "sha256:0000"); err != nil {
+	if err := cache.putImage(imageKey(tag, arch.Default), "sha256:0000"); err != nil {
 		t.Fatal(err)
 	}
 	if b, err := imageBundle(c.Fleet(), tag, cache, false); b != nil || err != nil {
@@ -497,7 +498,7 @@ func TestImageBundleOfRegistries(t *testing.T) {
 		t.Fatalf("a tag's descriptor: %v, %v", b, err)
 	}
 	gone := fleet.ImageSource{OCI: "127.0.0.1:1/lab/test-metal:v1"}
-	if err := cache.putImage(imageKey(gone), digest); err != nil {
+	if err := cache.putImage(imageKey(gone, arch.Default), digest); err != nil {
 		t.Fatal(err)
 	}
 	if b, err := imageBundle(c.Fleet(), gone, cache, true); err != nil || b == nil {
@@ -519,7 +520,7 @@ func TestImageBundleOfRegistries(t *testing.T) {
 	if b, err := imageBundle(c.Fleet(), src, cache, true); b != nil || err != nil {
 		t.Fatalf("an image without a descriptor: %v, %v", b, err)
 	}
-	if d, ok := cache.image(imageKey(src)); !ok || d != noDescriptor {
+	if d, ok := cache.image(imageKey(src, arch.Default)); !ok || d != noDescriptor {
 		t.Errorf("the cache records %q for an image without a descriptor", d)
 	}
 }

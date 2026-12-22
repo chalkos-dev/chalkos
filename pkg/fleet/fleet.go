@@ -18,6 +18,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/chalkos-dev/chalkos/pkg/arch"
 	"github.com/chalkos-dev/chalkos/pkg/config"
 	"github.com/chalkos-dev/chalkos/pkg/ociimage"
 )
@@ -142,6 +143,8 @@ type PoolSpec struct {
 	Configs    []Ref    `json:"configs,omitempty"`
 	Files      []string `json:"files,omitempty"`
 	Rollout    *Rollout `json:"rollout,omitempty"`
+	// Architecture is that of the pool's machines that name none of their own.
+	Architecture string `json:"architecture,omitempty"`
 	// NodeTemplate are documents rendered for each machine of the pool, ${} CEL over machine.
 	NodeTemplate []map[string]any   `json:"nodeTemplate,omitempty"`
 	Machines     map[string]Machine `json:"machines,omitempty"`
@@ -155,6 +158,9 @@ type Machine struct {
 	Files   []string       `json:"files,omitempty"`
 	Facts   map[string]any `json:"facts,omitempty"`
 	Locked  bool           `json:"locked,omitempty"`
+	// Architecture is the machine's architecture, such as arm64. Cluster.Architecture gives the
+	// one that applies when it is empty.
+	Architecture string `json:"architecture,omitempty"`
 }
 
 // MachineSpec is a standalone Machine document's spec: a machine, its cluster and the pool it
@@ -218,9 +224,12 @@ type Documents struct {
 	// chalkctl builds nodes' configs side by side.
 	parsedMu sync.Mutex
 	parsed   map[string][]config.Document
-	// mu guards artifacts, each OCI image read so far, or why it could not be read, by reference.
+	// mu guards artifacts, each OCI image read so far, or why it could not be read.
 	mu        sync.Mutex
-	artifacts map[string]artifactRead
+	artifacts map[artifactKey]artifactRead
+	// pinned maps each reference read so far to the digest it resolved to. A tag that moves during
+	// a command must not give the architectures images of different releases.
+	pinned map[string]string
 	// display maps each file of the documents to how messages name it.
 	display map[string]string
 }
@@ -372,6 +381,30 @@ func (c *Cluster) OwnDocument(node string) bool {
 	}
 	_, ok := p.declared[node]
 	return ok
+}
+
+// Architecture is the node's architecture: its machine's, else its pool's, else arch.Default. It
+// selects the node's image when the image's reference names an index.
+func (c *Cluster) Architecture(node string) string {
+	p := c.Pool(node)
+	if p == nil {
+		return arch.Default
+	}
+	return cmp.Or(p.Spec.Machines[node].Architecture, p.Spec.Architecture, arch.Default)
+}
+
+// Architectures returns the architectures of the pool's machines, sorted. For a pool without machines
+// it returns the pool's own.
+func (p *Pool) Architectures() []string {
+	var all []string
+	for _, m := range p.Spec.Machines {
+		all = append(all, cmp.Or(m.Architecture, p.Spec.Architecture, arch.Default))
+	}
+	if len(all) == 0 {
+		all = append(all, cmp.Or(p.Spec.Architecture, arch.Default))
+	}
+	slices.Sort(all)
+	return slices.Compact(all)
 }
 
 // Rollout is the node's rollout: the cluster's, narrowed by its pool's.

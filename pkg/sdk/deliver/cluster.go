@@ -32,8 +32,9 @@ type Cluster struct {
 	flavors flavor.Set
 	secrets secretsource.Resolver
 	// Read, when set, hears each contract of an image of the cluster files the cluster reads,
-	// once per node, as chalkctl keeps the images' descriptors. Set it before the first read.
-	Read func(src fleet.ImageSource, ct sdk.Contract)
+	// once per node, as chalkctl keeps the images' descriptors. architecture is the node's. Set it
+	// before the first read.
+	Read func(src fleet.ImageSource, architecture string, ct sdk.Contract)
 	// mu guards configs and contracts.
 	mu        sync.Mutex
 	configs   map[string]*fleet.NodeConfig
@@ -116,7 +117,7 @@ func (c *Cluster) ImageContract(name string) (sdk.Contract, error) {
 	c.contracts[name] = ct
 	c.mu.Unlock()
 	if c.Read != nil {
-		c.Read(fleet.ImageSource{Directory: nc.ImageDir, OCI: nc.ImageOCI}, ct)
+		c.Read(fleet.ImageSource{Directory: nc.ImageDir, OCI: nc.ImageOCI}, nc.Architecture, ct)
 	}
 	return ct, nil
 }

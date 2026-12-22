@@ -13,6 +13,10 @@ type MachinePoolSpec struct {
 	// ImageName is the image the pool's machines run, of its Cluster's images.
 	// +kubebuilder:validation:Pattern=`^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$`
 	ImageName string `json:"imageName"`
+	// Architecture is the architecture of the pool's machines that name none: x86-64, the
+	// default, or arm64.
+	// +optional
+	Architecture Architecture `json:"architecture,omitempty"`
 	// Configs are MachineConfigs every machine of the pool gets, after its cluster's and before
 	// its own.
 	// +optional

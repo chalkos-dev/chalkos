@@ -21,6 +21,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/chalkos-dev/chalkos/pkg/arch"
 	"github.com/chalkos-dev/chalkos/pkg/chalkbuild"
 	"github.com/chalkos-dev/chalkos/pkg/chalkctl/contexts"
 	"github.com/chalkos-dev/chalkos/pkg/cli"
@@ -359,7 +360,7 @@ func (a *app) imageDir(ctx context.Context, l *lab.Lab, n lab.Node, named string
 	}
 	_, digest, _ := strings.Cut(n.Image, "@")
 	dir := filepath.Join(l.Dir, "images", strings.Replace(digest, ":", "-", 1))
-	p, err := reg.Pull(ctx, n.Image, dir, false)
+	p, err := reg.Pull(ctx, n.Image, arch.Native().Name, dir, false)
 	if err != nil {
 		return "", err
 	}

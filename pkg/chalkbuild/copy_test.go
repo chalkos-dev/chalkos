@@ -489,7 +489,7 @@ func TestCopyCompletesAContainerImage(t *testing.T) {
 
 // TestCopyRefusesChalkosImagesItCannotCarry refuses, from a registry and from a directory, and
 // copies nothing of: a runnable image without its contract, with the hint for its source; a
-// contract named by its own digest; and an index that holds a chalkos image's root manifest.
+// contract named by its own digest; and an index that holds a chalkos image without its contract.
 func TestCopyRefusesChalkosImagesItCannotCarry(t *testing.T) {
 	rootHash := strings.Repeat("cd", 32)
 	bare := ocitest.Runnable(t, "lab-container", rootHash, ocitest.ContainerContract(rootHash))
@@ -518,7 +518,7 @@ func TestCopyRefusesChalkosImagesItCannotCarry(t *testing.T) {
 
 	const pushHint = "chalkbuild: push the container image's OCI layout with chalkbuild push"
 	const dirHint = "chalkbuild: copy the image into the directory again from a registry that holds its contract"
-	const inIndex = "the root manifest of a chalkos image of the container format; a chalkos image's root is one manifest, which copy copies by its digest"
+	const inIndex = "no chalkos referrer"
 	for name, tc := range map[string]struct {
 		from, ref string
 		want      []string
@@ -661,4 +661,80 @@ func TestCopyFetchesNoForeignLayer(t *testing.T) {
 		t.Errorf("copy asked the foreign layer's URL %d times", n)
 	}
 	checkDirEntries(t, dir, unpinned(from), ms)
+}
+
+// TestIndexCopyAndPull joins two images under one tag, copies the index through a directory to
+// another registry, and pulls each architecture's image from the copy.
+func TestIndexCopyAndPull(t *testing.T) {
+	src, dst := ocitest.Registry(t), ocitest.ReferrersRegistry(t)
+	repo := src + "/lab/node-metal"
+	var refs []string
+	for a, root := range map[string]string{"x86-64": strings.Repeat("ab", 32), "arm64": strings.Repeat("cd", 32)} {
+		h, c := ocitest.Header(), ocitest.Contract()
+		h.Architecture, h.RootHash = a, root
+		c.Metadata = ocitest.Metadata("node-metal", h)
+		refs = append(refs, ocitest.Push(t, ocitest.Image(t, h, c), repo+":v1-"+a))
+	}
+	status, stdout, stderr := run(append([]string{"index", repo + ":v1"}, refs...)...)
+	if status != 0 || !strings.HasPrefix(stdout, repo+"@sha256:") {
+		t.Fatalf("index = %d, %q, %q", status, stdout, stderr)
+	}
+	_, digest, _ := strings.Cut(strings.TrimSpace(stdout), "@")
+	from := repo + ":v1@" + digest
+	dir := filepath.Join(t.TempDir(), "images")
+	const what = " (index of chalkos images for x86-64, arm64)"
+	if status, stdout, stderr := run("copy", "--to", dir, from); status != 0 || stdout != "copied "+from+what+" to "+dir+"\n" {
+		t.Fatalf("copy to the directory = %d, %q, %q", status, stdout, stderr)
+	}
+	published := "ghcr.io/example/node-metal:v1@" + digest
+	for _, want := range []string{"copied " + published + what + " to " + dst + "\n", dst + " holds " + published + " already\n"} {
+		if status, stdout, stderr := run("copy", "--from", dir, "--to", dst, published); status != 0 || stdout != want {
+			t.Fatalf("copy to the registry = %d, %q, %q; want %q", status, stdout, stderr, want)
+		}
+	}
+	if status, stdout, stderr := run("copy", "--to", dir, from); status != 0 || stdout != dir+" holds "+from+" already\n" {
+		t.Errorf("copy to the directory again = %d, %q, %q", status, stdout, stderr)
+	}
+	copied := dst + "/ghcr.io/example/node-metal:v1"
+	for _, a := range []string{"x86-64", "arm64"} {
+		got, err := ociimage.ReadFor(t.Context(), copied, a, nil)
+		if err != nil || got.Header.Architecture != a || !strings.HasSuffix(got.Index, digest) {
+			t.Errorf("the copy's image for %s = %+v, %v", a, got, err)
+		}
+	}
+	if status, _, stderr := run("pull", "--arch", "amd64", copied, filepath.Join(t.TempDir(), "out")); status != 2 || !strings.Contains(stderr, "x86-64 or arm64") {
+		t.Errorf("pull of an unknown architecture = %d, %q", status, stderr)
+	}
+	// The store of the test's images is no real one, so the pull fails its check, but names the image.
+	arm64, err := ociimage.ReadFor(t.Context(), copied, "arm64", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if status, _, stderr := run("pull", "--layout", "--arch", "arm64", copied, filepath.Join(t.TempDir(), "out")); status != 1 || !strings.Contains(stderr, "pull "+arm64.Reference+": its store") {
+		t.Errorf("pull of the arm64 image = %d, %q; want it to read %s", status, stderr, arm64.Reference)
+	}
+}
+
+// TestCopyContainerIndex copies an index of a container image with the image's contract, which the
+// index does not name.
+func TestCopyContainerIndex(t *testing.T) {
+	ms := ocitest.ContainerImage(t, strings.Repeat("cd", 32))
+	src, dst := ocitest.Registry(t), ocitest.Registry(t)
+	root := ocitest.PushManifests(t, ms, src+"/x/lab-container:v1-x86-64")[0]
+	status, stdout, stderr := run("index", src+"/x/lab-container:v1", root)
+	if status != 0 {
+		t.Fatalf("index = %d, %q", status, stderr)
+	}
+	_, digest, _ := strings.Cut(strings.TrimSpace(stdout), "@")
+	dir := filepath.Join(t.TempDir(), "images")
+	from, published := src+"/x/lab-container:v1@"+digest, "ghcr.io/example/lab-container:v1@"+digest
+	if status, _, stderr := run("copy", "--to", dir, from); status != 0 {
+		t.Fatalf("copy to the directory = %d, %q", status, stderr)
+	}
+	if status, _, stderr := run("copy", "--from", dir, "--to", dst, published); status != 0 {
+		t.Fatalf("copy to the registry = %d, %q", status, stderr)
+	}
+	if a, err := ociimage.Read(t.Context(), dst+"/ghcr.io/example/lab-container:v1", nil); err != nil || a.ContractReference == "" {
+		t.Errorf("the copy = %+v, %v; want it with its contract", a, err)
+	}
 }

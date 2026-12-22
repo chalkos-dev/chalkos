@@ -1,6 +1,7 @@
 package ociimage
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -16,6 +17,7 @@ import (
 	"github.com/google/go-containerregistry/pkg/v1/remote/transport"
 	"github.com/google/go-containerregistry/pkg/v1/types"
 
+	"github.com/chalkos-dev/chalkos/pkg/arch"
 	"github.com/chalkos-dev/chalkos/pkg/schema"
 )
 
@@ -151,6 +153,9 @@ type Artifact struct {
 	// Reference is the image's repository and root manifest digest, repository@sha256:…: the
 	// runnable manifest's for a container image, which docker run and the cluster files name.
 	Reference string
+	// Index is the index's repository@sha256:… when the reference that was read names an index;
+	// empty when it names the image itself.
+	Index string
 	// ContractReference is the contract manifest's repository@sha256:… when another manifest than
 	// the root holds the contract, a container image's referrer; empty for a node image.
 	ContractReference string
@@ -174,15 +179,23 @@ func (a *Artifact) Descriptor(mediaType types.MediaType) (v1.Descriptor, error) 
 	return find(&a.Manifest, mediaType)
 }
 
-// Read resolves ref, by tag or by digest, to its manifest's digest and reads the header and the
+// Read is ReadFor with the default architecture, arch.Default.
+func Read(ctx context.Context, ref string, sources []Source) (*Artifact, error) {
+	return ReadFor(ctx, ref, arch.Default, sources)
+}
+
+// ReadFor resolves ref, by tag or by digest, to its manifest's digest and reads the header and the
 // contract layer of the chalkos image there, from the first of sources that serves them. A source
 // that cannot be reached, answers 401, 403, 404, 429 or 5xx, or gives no answer within
 // sourceTimeout is passed over, as Pull passes over one, and the error of the last names each one
 // passed over. No sources is KeychainSource's. The artifact's Reference names ref's own
-// repository, never a mirror's. Read resolves the image through its format (see Format) and
-// refuses an index, a manifest of no supported format, a format whose platforms do not include
-// the header's, and a contract whose metadata.json describes another image than the header.
-func Read(ctx context.Context, ref string, sources []Source) (*Artifact, error) {
+// repository, never a mirror's. ReadFor resolves the image through its format (see Format) and
+// refuses a manifest of no supported format, a format whose platforms do not include the
+// header's, and a contract whose metadata.json describes another image than the header.
+//
+// When ref names an index, ReadFor reads the index's image for the architecture. When ref names an
+// image, the architecture plays no part: the node refuses an image it cannot run.
+func ReadFor(ctx context.Context, ref, architecture string, sources []Source) (*Artifact, error) {
 	r, err := ParseReference(ref)
 	if err != nil {
 		return nil, err
@@ -201,7 +214,7 @@ func Read(ctx context.Context, ref string, sources []Source) (*Artifact, error) 
 			return nil, fmt.Errorf("%s: %w", ref, err)
 		}
 		sctx, cancel := context.WithTimeout(ctx, sourceTimeout)
-		a, err := readFrom(sctx, r, src)
+		a, err := readFrom(sctx, r, architecture, src)
 		timedOut := err != nil && sctx.Err() != nil && ctx.Err() == nil && errors.Is(err, context.DeadlineExceeded)
 		cancel()
 		if err == nil {
@@ -218,12 +231,27 @@ func Read(ctx context.Context, ref string, sources []Source) (*Artifact, error) 
 	return nil, fmt.Errorf("%s: no source to read from", ref)
 }
 
-// readFrom reads the image r names from one source, through its format. The errors of the
+// readFrom reads the image r names from one source, for ReadFor. The errors of the
 // registry's answers name their URL, and the others r.
-func readFrom(ctx context.Context, r name.Reference, src source) (*Artifact, error) {
+func readFrom(ctx context.Context, r name.Reference, architecture string, src source) (*Artifact, error) {
 	desc, err := src.puller.Get(ctx, src.ref)
 	if err != nil {
 		return nil, err
+	}
+	index := ""
+	if desc.MediaType.IsIndex() {
+		index = r.Context().Digest(desc.Digest.String()).String()
+		im, err := v1.ParseIndexManifest(bytes.NewReader(desc.Manifest))
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", r, err)
+		}
+		entry, err := selectManifest(im, architecture)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", r, err)
+		}
+		if desc, err = src.puller.Get(ctx, src.ref.Context().Digest(entry.Digest.String())); err != nil {
+			return nil, err
+		}
 	}
 	root, err := imageOf(desc)
 	if err != nil {
@@ -233,10 +261,14 @@ func readFrom(ctx context.Context, r name.Reference, src source) (*Artifact, err
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", r, err)
 	}
+	if index != "" && ms.Header.Architecture != architecture {
+		return nil, fmt.Errorf("%s: its index names an image for %s that is built for %s", r, architecture, ms.Header.Architecture)
+	}
 	a, err := artifactOf(r.Context(), ms)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", r, err)
 	}
+	a.Index = index
 	return a, nil
 }
 
@@ -292,10 +324,10 @@ func FetchManifests(ctx context.Context, ref string, src Source) (*Manifests, er
 	return Resolve(ctx, RemoteStore(s.ref.Context(), s.opts), root)
 }
 
-// imageOf is the image a descriptor names, refusing an index.
+// imageOf returns the image a descriptor names. It refuses an index, which stands for several.
 func imageOf(desc *remote.Descriptor) (v1.Image, error) {
 	if !desc.MediaType.IsImage() {
-		return nil, fmt.Errorf("it is a %s, not an image manifest; a chalkos image's root is one manifest", desc.MediaType)
+		return nil, fmt.Errorf("it is a %s, not an image manifest; name one image by its digest", desc.MediaType)
 	}
 	return desc.Image()
 }

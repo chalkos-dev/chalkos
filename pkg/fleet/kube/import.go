@@ -182,7 +182,7 @@ func (in *importer) clusterSpec() (v1.ClusterSpec, error) {
 }
 
 func (in *importer) pool(p *fleet.Pool) (v1.MachinePool, error) {
-	spec := v1.MachinePoolSpec{ClusterRef: v1.LocalRef{Name: in.c.Name()}, ImageName: p.Spec.ImageName, Rollout: rollout(p.Spec.Rollout)}
+	spec := v1.MachinePoolSpec{ClusterRef: v1.LocalRef{Name: in.c.Name()}, ImageName: p.Spec.ImageName, Rollout: rollout(p.Spec.Rollout), Architecture: v1.Architecture(p.Spec.Architecture)}
 	configs, err := in.refs(p.Spec.Configs, p.Spec.Files)
 	if err != nil {
 		return v1.MachinePool{}, err
@@ -219,7 +219,7 @@ func (in *importer) machine(m fleet.Machine) (v1.MachineSettings, error) {
 	if err != nil {
 		return v1.MachineSettings{}, err
 	}
-	s := v1.MachineSettings{Address: m.Address, Configs: configs, Locked: m.Locked}
+	s := v1.MachineSettings{Address: m.Address, Configs: configs, Locked: m.Locked, Architecture: v1.Architecture(m.Architecture)}
 	if m.Facts != nil {
 		raw, err := json.Marshal(m.Facts)
 		if err != nil {

@@ -10,6 +10,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/chalkos-dev/chalkos/pkg/arch"
 	"github.com/chalkos-dev/chalkos/pkg/cli"
 	"github.com/chalkos-dev/chalkos/pkg/ociimage"
 )
@@ -102,9 +103,35 @@ func push(ctx context.Context, stdout, stderr io.Writer, reg Registry, dir, ref 
 	return nil
 }
 
+func indexCommand() *cobra.Command {
+	var reg Registry
+	cmd := &cobra.Command{
+		Use:     "index <reference> <image reference>...",
+		Short:   "Offer pushed images of several architectures under one tag",
+		Long:    indexLong,
+		Example: indexExample,
+		Args:    cobra.MinimumNArgs(2),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			src, err := reg.Source(args[0])
+			if err != nil {
+				return err
+			}
+			pinned, err := ociimage.PushIndex(cmd.Context(), args[0], args[1:], src)
+			if err != nil {
+				return err
+			}
+			fmt.Fprintln(cmd.OutOrStdout(), pinned)
+			return nil
+		},
+	}
+	reg.AddFlags(cmd.Flags())
+	return cmd
+}
+
 func pullCommand() *cobra.Command {
 	var reg Registry
 	var layout bool
+	var architecture string
 	cmd := &cobra.Command{
 		Use:     "pull <reference> <dir>",
 		Short:   "Pull an image from a registry into an image directory or an OCI image layout",
@@ -112,20 +139,24 @@ func pullCommand() *cobra.Command {
 		Example: pullExample,
 		Args:    cli.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return pull(cmd.Context(), cmd.OutOrStdout(), reg, args[0], args[1], layout)
+			if _, ok := arch.ByName(architecture); !ok {
+				return cli.Usagef("--arch is %q; it takes %s", architecture, strings.Join(arch.Names(), " or "))
+			}
+			return pull(cmd.Context(), cmd.OutOrStdout(), reg, args[0], architecture, args[1], layout)
 		},
 	}
+	cmd.Flags().StringVar(&architecture, "arch", arch.Default, "architecture of the image to pull when the reference names an index: "+strings.Join(arch.Names(), " or "))
 	cmd.Flags().BoolVar(&layout, "layout", false, "write the OCI layout the registry serves, whose manifest keeps its digest, instead of an image directory")
 	reg.AddFlags(cmd.Flags())
 	return cmd
 }
 
 // pull pulls the image ref names into dir and prints the reference by digest it resolved.
-func pull(ctx context.Context, stdout io.Writer, reg Registry, ref, dir string, layout bool) error {
+func pull(ctx context.Context, stdout io.Writer, reg Registry, ref, architecture, dir string, layout bool) error {
 	if err := os.MkdirAll(filepath.Dir(dir), 0o755); err != nil {
 		return err
 	}
-	p, err := reg.Pull(ctx, ref, dir, layout)
+	p, err := reg.Pull(ctx, ref, architecture, dir, layout)
 	if err != nil {
 		return err
 	}

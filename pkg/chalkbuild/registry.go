@@ -96,17 +96,18 @@ func (r Registry) Sources(ref string) ([]ociimage.Source, error) {
 	return []ociimage.Source{src}, nil
 }
 
-// Pull pulls the image ref names, by tag or by digest, into dir: as an image directory, or with
+// Pull pulls the image ref names, by tag or by digest, or the one for the architecture when ref
+// names an index, into dir: as an image directory, or with
 // layout as the OCI layout the registry serves, as imagepull.Directory and imagepull.Layout do.
-func (r Registry) Pull(ctx context.Context, ref, dir string, layout bool) (imagepull.Pulled, error) {
+func (r Registry) Pull(ctx context.Context, ref, architecture, dir string, layout bool) (imagepull.Pulled, error) {
 	src, err := r.Source(ref)
 	if err != nil {
 		return imagepull.Pulled{}, err
 	}
 	if layout {
-		return imagepull.Layout(ctx, ref, dir, src)
+		return imagepull.Layout(ctx, ref, architecture, dir, src)
 	}
-	return imagepull.Directory(ctx, ref, dir, src)
+	return imagepull.Directory(ctx, ref, architecture, dir, src)
 }
 
 // Push pushes the image's manifests to ref and returns the reference of its root manifest by

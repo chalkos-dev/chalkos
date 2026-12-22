@@ -56,7 +56,7 @@ func objects() Objects {
 	n2 := v1.Machine{ObjectMeta: meta("n2"), Spec: v1.MachineSpec{
 		ClusterRef:      v1.LocalRef{Name: "c"},
 		PoolRef:         v1.LocalRef{Name: "p"},
-		MachineSettings: v1.MachineSettings{Address: "10.0.0.2", Configs: ref("e"), Facts: &apiextensionsv1.JSON{Raw: []byte(`{"disk": "/dev/vda", "slots": 2}`)}, Locked: true},
+		MachineSettings: v1.MachineSettings{Address: "10.0.0.2", Configs: ref("e"), Facts: &apiextensionsv1.JSON{Raw: []byte(`{"disk": "/dev/vda", "slots": 2}`)}, Locked: true, Architecture: "arm64"},
 	}}
 	return Objects{
 		Cluster: v1.Cluster{ObjectMeta: meta("c"), Spec: v1.ClusterSpec{
@@ -120,6 +120,7 @@ spec:
   address: 10.0.0.2
   configs: [{name: e}]
   facts: {disk: /dev/vda, slots: 2}
+  architecture: arm64
   locked: true
 `)
 	var from []string

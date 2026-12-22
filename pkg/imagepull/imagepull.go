@@ -30,28 +30,28 @@ type Pulled struct {
 // Directory pulls the image ref names, by tag or by digest, into dir as an image directory: the
 // raw disk image with repart-output.json and every file of the contract: metadata.json, schemas/,
 // repart.d/ and the optional files at its root. The tag is resolved once, and every fetch after
-// it names the digest.
+// it names the digest. From an index, it pulls the image for the architecture.
 //
 // dir must not exist, be empty, or hold the same image already: a directory ociimage.FromDirectory
 // reads as the image of the same manifest digest, which the pull leaves as it is. dir appears only
 // once the whole image is written and checked. Every fetch goes through src.
-func Directory(ctx context.Context, ref, dir string, src ociimage.Source) (Pulled, error) {
-	return pull(ctx, ref, dir, src, false)
+func Directory(ctx context.Context, ref, architecture, dir string, src ociimage.Source) (Pulled, error) {
+	return pull(ctx, ref, architecture, dir, src, false)
 }
 
 // Layout pulls the image ref names, by tag or by digest, into dir as the OCI image layout of every
 // manifest of the image's format, as the registry serves them, byte for byte, so that pushing the
 // layout keeps their digests. dir
 // must not exist, be empty, or hold the layout of the same digest already, as Directory's dir.
-func Layout(ctx context.Context, ref, dir string, src ociimage.Source) (Pulled, error) {
-	return pull(ctx, ref, dir, src, true)
+func Layout(ctx context.Context, ref, architecture, dir string, src ociimage.Source) (Pulled, error) {
+	return pull(ctx, ref, architecture, dir, src, true)
 }
 
 // pull reads ref's image, refuses a dir that holds another image, and writes dir unless it holds
 // the image already: as an image directory, or with layout as the OCI layout, both as the row of
 // the image's format in formats says.
-func pull(ctx context.Context, ref, dir string, src ociimage.Source, layout bool) (Pulled, error) {
-	a, err := ociimage.Read(ctx, ref, []ociimage.Source{src})
+func pull(ctx context.Context, ref, architecture, dir string, src ociimage.Source, layout bool) (Pulled, error) {
+	a, err := ociimage.ReadFor(ctx, ref, architecture, []ociimage.Source{src})
 	if err != nil {
 		return Pulled{}, fmt.Errorf("pull %s: %w", ref, err)
 	}
