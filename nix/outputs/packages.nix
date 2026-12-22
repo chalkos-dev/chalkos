@@ -51,7 +51,7 @@ in
             name = "kvm";
             platform = "kvm";
           }
-          # Experimental: CI builds and publishes it, and nothing tests it.
+          # Experimental: CI neither builds nor tests it.
           {
             name = "raspberry-pi-4";
             platform = "raspberry-pi-4";

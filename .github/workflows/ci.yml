@@ -215,8 +215,7 @@ jobs:
         run: nix run .#container-test -- --privileged
 
   # The arm64 installer and the arm64 images of metal and kvm, which the x86-64 runners of the tiers
-  # cannot build. The workflow raspberry-pi builds the experimental Raspberry Pi 4's, which no
-  # check requires.
+  # cannot build. Nothing here builds the experimental Raspberry Pi 4's.
   arm64:
     if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-24.04-arm

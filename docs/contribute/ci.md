@@ -212,14 +212,8 @@ tree. It boots none of them:
 nix build --no-link -L .#checks.aarch64-linux.arm64-images
 ```
 
-## Raspberry Pi images { #raspberry-pi }
-
-The workflow `.github/workflows/raspberry-pi.yml` builds the experimental
-[Raspberry Pi 4's installer and image](../build/raspberry-pi.md) on every push to `main`, or when
-started by hand, and keeps them for seven days as the artifact `chalkos-raspberry-pi-<commit>`. The
-installer in it carries [third-party firmware](../build/raspberry-pi.md#firmware). The workflow
-tests nothing and no pull request runs it, so a change that breaks the Pi's images does not hold up
-a merge. An arm64 builder checks them with
+CI does not build the images of the experimental [Raspberry Pi 4](../build/raspberry-pi.md). After a
+change to them, build and verify them on an arm64 builder:
 
 ```sh
 nix build --no-link -L .#checks.aarch64-linux.raspberry-pi

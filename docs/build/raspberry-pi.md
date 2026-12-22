@@ -9,16 +9,16 @@ The experimental `raspberry-pi-4` platform boots a Pi 4B through UEFI. The insta
 starts on a temporary USB stick. It writes the node image and the board's boot files to
 the microSD card. The Pi can then start without the installer.
 
-Installation, standalone boot and reboot were tested by hand on a Pi 4B. CI builds the images and
-tests nothing on them. The Raspberry Pi 5 is not supported, because its UEFI firmware is no
-longer maintained.
+Installation, standalone boot and reboot were tested by hand on a Pi 4B. CI neither
+builds nor tests the images, and chalkos publishes none, so you build them yourself. The
+Raspberry Pi 5 is not supported, because its UEFI firmware is no longer maintained.
 
 !!! warning "Fewer protections than other platforms"
 
     A Pi 4 has no TPM of its own, and without one the guide turns encryption off: anyone with the
-    disk can read the node's keys and data. Its firmware loads from the ESP, which nothing verifies, and UEFI keeps
-    its settings there too. Someone who can write to the disk can so replace the firmware and every
-    check it makes, Secure Boot's included. Do not keep secrets on it that matter elsewhere.
+    disk can read the node's keys and data. Its firmware loads from the ESP, which nothing
+    verifies, and UEFI keeps its settings there too. Someone who can write to the disk can so
+    replace the firmware and every check it makes, Secure Boot's included. Do not keep secrets on it that matter elsewhere.
 
 Use wired Ethernet, a display and a keyboard for the first boot. Allow at least 1 GiB
 for the installer and 16 GiB for the system disk. Writing the installer erases its
@@ -44,22 +44,6 @@ the default TPM policy.
 The package `installer` is the arm64 installer for machines with UEFI of their own. It lacks the
 Pi's drivers and firmware, and a Pi 4 does not start from it.
 
-Alternatively, download the artifact `chalkos-raspberry-pi-<commit>` of a
-[run of the workflow](../contribute/ci.md#raspberry-pi) on a revision you trust. Its file
-`chalkos-raspberry-pi-4-installer.raw.zst` is the installer, ready to write to a USB
-stick. Unpack the node image on Linux. From the artifact's directory run
-
-```sh
-sha256sum -c SHA256SUMS
-mkdir -p images
-tar --zstd -xf raspberry-pi-4.tar.zst -C images
-```
-
-!!! warning "Unpack with GNU tar"
-
-    The archive leaves out the empty regions of the raw image, and GNU tar restores them.
-    Another tool may write a shorter, damaged file, as one on Windows has done.
-
 For [your own image flake](first-image.md), pass `system = "aarch64-linux";` to
 `chalkos.lib.mkImages` and set the image's `platform` to `raspberry-pi-4`. The Pi 4
 installer is an attribute of the installer:
@@ -74,10 +58,8 @@ and [sign the images](sign-images.md) for machines enforcing Secure Boot.
 
 ## Write the installer
 
-Write `pi4-installer/chalkos-raspberry-pi-4-installer.raw`, or the artifact's
-`chalkos-raspberry-pi-4-installer.raw.zst`, to the USB stick. Use the custom image
-option in Raspberry Pi Imager, which decompresses the `.zst` file itself, and verify the
-write. Its file dialog shows a `.raw` file only under all files. Keep the node's entire
+Write `pi4-installer/chalkos-raspberry-pi-4-installer.raw` to the USB stick. Use the custom image
+option in Raspberry Pi Imager and verify the write. Its file dialog shows a `.raw` file only under all files. Keep the node's entire
 image directory on the workstation. The installer leaves the Pi's EEPROM unchanged.
 
 ## Firmware { #firmware }

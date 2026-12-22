@@ -121,6 +121,6 @@ chalklab runs the `kvm` nodes of cluster files as QEMU virtual machines on one m
 ## What is untested
 
 The end-to-end tests boot x86-64 images in QEMU with KVM. CI builds and verifies arm64
-images of `metal` and `kvm` without booting them, and builds the Raspberry Pi 4's. VMware ESXi, Hyper-V and the cloud platforms have no
+images of `metal` and `kvm` without booting them, and does not build the Raspberry Pi 4's. VMware ESXi, Hyper-V and the cloud platforms have no
 platform definition and no tests. The `virtualisation` module group carries their drivers, so a
 custom platform can start from it.
