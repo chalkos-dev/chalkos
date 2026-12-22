@@ -35,9 +35,9 @@ type MachineSettings struct {
 	// node still includes it.
 	// +optional
 	Locked bool `json:"locked,omitempty"`
-	// Architecture is the machine's architecture: x86-64 or arm64. Empty takes the pool's. When
-	// the image's reference names an index of several architectures, it selects the image the
-	// machine gets.
+	// Architecture is the machine's architecture: x86-64 or arm64. When omitted, the pool's
+	// applies. When the image's reference names an index of several architectures, it selects the
+	// image the machine gets.
 	// +optional
 	Architecture Architecture `json:"architecture,omitempty"`
 	// Fingerprint is the fingerprint of the certificate the node presents in maintenance mode,

@@ -351,3 +351,47 @@ func TestUnknownArchitecture(t *testing.T) {
 		t.Errorf("Load = %v, want an error about the architecture", err)
 	}
 }
+
+// TestTagMovedBetweenArchitectures moves the tag to a new release after the first architecture was
+// read. The other architecture must still come from the release read first.
+func TestTagMovedBetweenArchitectures(t *testing.T) {
+	host := ocitest.Registry(t)
+	ref := host + "/lab/node-metal:v1"
+	release := func(name string) map[string]string {
+		pinned := map[string]string{}
+		for _, a := range []string{"x86-64", "arm64"} {
+			h, c := ocitest.Header(), ocitest.Contract()
+			h.Architecture, h.Tag = a, name
+			c.Metadata = ocitest.Metadata("node-metal", h)
+			pinned[a] = ocitest.Push(t, ocitest.Image(t, h, c), ref+"-"+name+"-"+a)
+		}
+		if _, err := ociimage.PushIndex(t.Context(), ref, []string{pinned["x86-64"], pinned["arm64"]}, ocitest.Source(t, ref)); err != nil {
+			t.Fatal(err)
+		}
+		return pinned
+	}
+	first := release("first")
+	dir := t.TempDir()
+	ociCluster(t, dir, ref, insecureRegistry(host))
+	file := filepath.Join(dir, "chalkos.yaml")
+	docs, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, dir, "chalkos.yaml", strings.Replace(string(docs), "machines: {w3: {}, w4: {}}", "machines: {w3: {}, w4: {architecture: arm64}}", 1))
+	c := homelabCluster(t, dir)
+	for _, node := range []string{"w3", "w4"} {
+		nc, err := c.Node(node)
+		if err != nil {
+			t.Fatal(err)
+		}
+		a, err := nc.Artifact()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want := first[c.Architecture(node)]; a.Reference != want {
+			t.Errorf("%s gets %s, want %s of the first release", node, a.Reference, want)
+		}
+		release("second")
+	}
+}

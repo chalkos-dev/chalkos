@@ -97,7 +97,9 @@ gives each machine the image for its architecture. A reference to a single image
 A node refuses an image built for another architecture and stays unchanged.
 
 Use one architecture per cluster. chalkctl refuses an upgrade that gives nodes images of two
-architectures. In a cluster with a flavor it also refuses to deliver config to such nodes together.
+architectures under one image name. If the cluster's flavor has an orchestration policy, chalkctl
+also refuses to deliver config or reboot a node, because the hooks of the policy differ between
+architectures.
 
 [Publish images to a registry](../build/publish-images.md#offer-several-architectures-under-one-tag)
 shows how to make an index.

@@ -83,18 +83,18 @@ const inspectExample = `  chalkbuild inspect oci/lab-container
   done`
 
 const indexLong = `Joins images of several architectures into one OCI image index and pushes it under a tag. Each
-node, chalkbuild pull and docker pull then get the image for their architecture from that one
-reference. The command prints the index's reference by digest, which cluster files can name as an
-image's oci source.
+node and docker pull then get the image for their architecture from that one reference. chalkbuild
+pull gets the x86-64 image on every machine, unless --arch arm64 is given. The command prints the
+index's reference by digest, which cluster files can name as an image's oci source.
 
 Push each image first, by chalkbuild push, to the repository of the index. The images keep their
 digests, signatures, contracts and SBOMs. They must be the same image built from the same revision,
 one for each architecture; the command refuses anything else. The order in which you name them does
 not change the index's digest.
 
-Older versions of chalkctl, chalkbuild and the chalkos controller refuse an index. Upgrade them
-before you move a tag they use to one. Nodes need no upgrade: they are always given the digest of
-one image.
+Older versions of chalkctl and chalkbuild refuse an index. Upgrade them before you move a tag they
+use to one. The chalkos controller does not support an index yet: keep the tags it uses on a single
+image. Nodes need no upgrade: they are always given the digest of one image.
 
 ` + registryText
 

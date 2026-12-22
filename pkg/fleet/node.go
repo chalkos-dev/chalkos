@@ -1,6 +1,7 @@
 package fleet
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -295,10 +296,17 @@ func (s *Documents) artifact(key artifactKey, docs []config.Document) (*ociimage
 	}
 	ctx, cancel := context.WithTimeout(parent, readTimeout)
 	defer cancel()
-	sources, err := s.sources(ref, docs)
+	from := cmp.Or(s.pinned[ref], ref)
+	sources, err := s.sources(from, docs)
 	var a *ociimage.Artifact
 	if err == nil {
-		a, err = ociimage.ReadFor(ctx, ref, key.architecture, sources)
+		a, err = ociimage.ReadFor(ctx, from, key.architecture, sources)
+	}
+	if err == nil && s.pinned[ref] == "" {
+		if s.pinned == nil {
+			s.pinned = map[string]string{}
+		}
+		s.pinned[ref] = cmp.Or(a.Index, a.Reference)
 	}
 	if err != nil && parent.Err() == nil && errors.Is(ctx.Err(), context.DeadlineExceeded) {
 		err = fmt.Errorf("the registry of %s did not answer within %s: %w", ref, readTimeout, err)
@@ -345,25 +353,33 @@ func (s *Documents) sources(ref string, docs []config.Document) ([]ociimage.Sour
 // that runs it; through the registry alone when no node does. For an index it reads the image for
 // that node's architecture, else for arch.Default.
 func (c *Cluster) Artifact(ref string) (*ociimage.Artifact, error) {
-	if nc := c.nodeOf(ref); nc != nil {
-		return c.docs.artifact(artifactKey{ref, nc.Architecture}, nc.Documents)
+	return c.ArtifactFor(ref, c.ImageArchitecture(ref))
+}
+
+// ArtifactFor is Artifact for a given architecture. It uses the documents of the first node of that
+// architecture that runs the image.
+func (c *Cluster) ArtifactFor(ref, architecture string) (*ociimage.Artifact, error) {
+	var docs []config.Document
+	if nc := c.nodeOf(ref, architecture); nc != nil {
+		docs = nc.Documents
 	}
-	return c.docs.artifact(artifactKey{ref, arch.Default}, nil)
+	return c.docs.artifact(artifactKey{ref, architecture}, docs)
 }
 
 // ImageArchitecture is the architecture for which Artifact reads the image ref names.
 func (c *Cluster) ImageArchitecture(ref string) string {
-	if nc := c.nodeOf(ref); nc != nil {
+	if nc := c.nodeOf(ref, ""); nc != nil {
 		return nc.Architecture
 	}
 	return arch.Default
 }
 
-// nodeOf is the first node, by name, that runs the OCI image ref names; nil when no node does.
-func (c *Cluster) nodeOf(ref string) *NodeConfig {
+// nodeOf returns the first node, by name, that runs the OCI image at ref and has the architecture. An
+// empty architecture matches every node. It returns nil if there is no such node.
+func (c *Cluster) nodeOf(ref, architecture string) *NodeConfig {
 	for _, name := range c.NodeNames() {
 		p := c.Pool(name)
-		if c.Spec.Images[p.Spec.ImageName].Source.OCI != ref {
+		if c.Spec.Images[p.Spec.ImageName].Source.OCI != ref || architecture != "" && c.Architecture(name) != architecture {
 			continue
 		}
 		// A node that does not build reads its image nowhere; the next one may.

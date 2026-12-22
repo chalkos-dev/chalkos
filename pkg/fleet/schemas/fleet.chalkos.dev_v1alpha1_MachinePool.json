@@ -42,7 +42,7 @@
         "architecture": {
           "enum": ["x86-64", "arm64"],
           "default": "x86-64",
-          "description": "The architecture of the pool's machines that name none."
+          "description": "The architecture of the pool's machines that do not set their own."
         },
         "configs": {
           "$ref": "#/$defs/configs",
@@ -101,7 +101,7 @@
         },
         "architecture": {
           "enum": ["x86-64", "arm64"],
-          "description": "The machine's architecture. Empty takes its pool's. When the image's oci reference names an index of several architectures, it selects the image the machine gets."
+          "description": "The machine's architecture. When omitted, its pool's applies. When the image's oci reference names an index of several architectures, it selects the image the machine gets."
         }
       }
     }

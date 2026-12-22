@@ -140,8 +140,9 @@ the x86-64 image.
 
 !!! warning
 
-    Older versions of chalkctl, chalkbuild and the chalkos controller refuse an index. Upgrade them
-    before you move a tag they use to one.
+    Older versions of chalkctl and chalkbuild refuse an index. Upgrade them before you move a tag
+    they use to one. The chalkos controller does not support an index yet: keep the tags it uses on
+    a single image.
 
 ### Push to a cluster's registry or a registry of a private CA
 
@@ -428,8 +429,8 @@ and each registry destination costs a referrers lookup and a read of the contrac
 it holds the image already.
 
 A runnable image whose contract the source lacks, such as one pushed with `docker push`, fails its
-copy with `no chalkos referrer`. So does an index that holds a chalkos image; copy the image by its
-own digest. An image of no chalkos format, a KubeVirt containerDisk included, is copied as it is.
+copy with `no chalkos referrer`. An index is copied with all its images and their referrers, and
+fails the same way if one of its chalkos images lacks its contract. An image of no chalkos format, a KubeVirt containerDisk included, is copied as it is.
 `chalkbuild copy` copies no cosign signatures; `cosign copy` copies those.
 
 ## Install from the registry

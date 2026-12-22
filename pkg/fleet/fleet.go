@@ -227,6 +227,9 @@ type Documents struct {
 	// mu guards artifacts, each OCI image read so far, or why it could not be read.
 	mu        sync.Mutex
 	artifacts map[artifactKey]artifactRead
+	// pinned maps each reference read so far to the digest it resolved to. A tag that moves during
+	// a command must not give the architectures images of different releases.
+	pinned map[string]string
 	// display maps each file of the documents to how messages name it.
 	display map[string]string
 }
@@ -388,6 +391,20 @@ func (c *Cluster) Architecture(node string) string {
 		return arch.Default
 	}
 	return cmp.Or(p.Spec.Machines[node].Architecture, p.Spec.Architecture, arch.Default)
+}
+
+// Architectures returns the architectures of the pool's machines, sorted. For a pool without machines
+// it returns the pool's own.
+func (p *Pool) Architectures() []string {
+	var all []string
+	for _, m := range p.Spec.Machines {
+		all = append(all, cmp.Or(m.Architecture, p.Spec.Architecture, arch.Default))
+	}
+	if len(all) == 0 {
+		all = append(all, cmp.Or(p.Spec.Architecture, arch.Default))
+	}
+	slices.Sort(all)
+	return slices.Compact(all)
 }
 
 // Rollout is the node's rollout: the cluster's, narrowed by its pool's.
