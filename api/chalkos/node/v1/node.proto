@@ -374,6 +374,8 @@ message InfoResponse {
   string chalkos_version = 17;
   // Whom the node accepts in maintenance mode; unset in normal mode.
   MaintenanceGate maintenance_gate = 18;
+  // The architecture the node runs on, x86-64 or arm64. Older releases of chalkd leave it empty.
+  string architecture = 19;
 }
 
 // Whom a node in maintenance mode accepts.

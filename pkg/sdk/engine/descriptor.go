@@ -105,6 +105,7 @@ func (e *Engine) runID() string {
 //   - A rollback follows the bundle of the image it boots.
 //   - A reboot or a delivery follows the bundle the flavor's nodes run. The whole cluster must
 //     agree on it.
+//   - Nodes of different architectures agree if their bundles are one policy, see onePolicy.
 //   - A recovering run follows none.
 //
 // obs holds what was observed of the run's nodes.
@@ -116,15 +117,9 @@ func (e *Engine) follow(ctx context.Context, obs map[string]Observation) error {
 		}
 		return nil
 	}
-	// byFlavor maps each flavor to its bundles' digests. For each digest it lists the nodes, and
-	// the name of the image that carries it, or "".
-	type carrier struct {
-		nodes []string
-		name  string
-	}
+	// byFlavor maps each flavor to the carriers of its bundles, by digest.
 	byFlavor := map[string]map[string]*carrier{}
-	bundles := map[string]*orchestration.Bundle{}
-	add := func(fl, node, name string, b *orchestration.Bundle) {
+	add := func(fl, node, name, architecture string, b *orchestration.Bundle) {
 		if fl == "" {
 			return
 		}
@@ -132,17 +127,19 @@ func (e *Engine) follow(ctx context.Context, obs map[string]Observation) error {
 		digest := ""
 		if b != nil && b.Descriptor != nil {
 			digest = b.Digest
-			bundles[digest] = b
+		} else {
+			b = nil
 		}
 		if byFlavor[fl] == nil {
 			byFlavor[fl] = map[string]*carrier{}
 		}
 		c := byFlavor[fl][digest]
 		if c == nil {
-			c = &carrier{name: name}
+			c = &carrier{bundle: b, name: name, architectures: map[string]bool{}}
 			byFlavor[fl][digest] = c
 		}
 		c.nodes = append(c.nodes, node)
+		c.architectures[architecture] = true
 	}
 	source := "running"
 	running := false
@@ -157,7 +154,7 @@ func (e *Engine) follow(ctx context.Context, obs map[string]Observation) error {
 			if err != nil {
 				return fmt.Errorf("%s: %w", e.req.Images[name].Name(), err)
 			}
-			add(fl, name, e.req.Images[name].Name(), b)
+			add(fl, name, e.req.Images[name].Name(), e.req.Images[name].Header().GetArchitecture(), b)
 		case KindRollback:
 			if rollback == nil {
 				var err error
@@ -165,7 +162,7 @@ func (e *Engine) follow(ctx context.Context, obs map[string]Observation) error {
 					return err
 				}
 			}
-			add(fl, name, "", rollback[name])
+			add(fl, name, "", e.rollbackTo.architectures[name], rollback[name])
 		default:
 			running = running || o.Bundle != nil && o.Bundle.Descriptor != nil
 		}
@@ -183,13 +180,13 @@ func (e *Engine) follow(ctx context.Context, obs map[string]Observation) error {
 		}
 		for _, name := range slices.Sorted(maps.Keys(e.seen)) {
 			if o := e.seen[name]; o.Info != nil && flavors[o.Info.GetFlavor()] {
-				add(o.Info.GetFlavor(), name, "", o.Bundle)
+				add(o.Info.GetFlavor(), name, "", o.Info.GetArchitecture(), o.Bundle)
 			}
 		}
 	}
 	for _, fl := range slices.Sorted(maps.Keys(byFlavor)) {
 		digests := byFlavor[fl]
-		if len(digests) > 1 {
+		if !onePolicy(digests) {
 			var parts []string
 			// Sort by the first node of each. The nodes are already in name order.
 			order := slices.SortedFunc(maps.Keys(digests), func(a, b string) int {
@@ -208,20 +205,18 @@ func (e *Engine) follow(ctx context.Context, obs map[string]Observation) error {
 			}
 			return fmt.Errorf("the nodes of the %s flavor run different orchestration descriptors: %s; finish the upgrade first: chalkctl upgrade", fl, strings.Join(parts, ", "))
 		}
-		for digest := range digests {
-			b := bundles[digest]
-			if b == nil || b.Descriptor == nil {
-				continue
-			}
-			c, err := e.compiled(b)
-			if err != nil {
-				return err
-			}
-			selection := e.selected[fl]
-			selection.APIVersion, selection.Digest = b.Descriptor.APIVersion, b.Digest
-			e.selected[fl] = selection
-			e.policies[fl] = newDescriptorPolicy(e, fl, c)
+		selection, b := selectionOf(e.selected[fl].Source, digests)
+		if b == nil {
+			continue
 		}
+		c, err := e.compiled(b)
+		if err != nil {
+			return err
+		}
+		e.selected[fl] = selection
+		p := newDescriptorPolicy(e, fl, c)
+		p.digests = slices.Collect(maps.Keys(digests))
+		e.policies[fl] = p
 	}
 	if len(e.descriptors()) == 0 {
 		return nil
@@ -239,13 +234,35 @@ func shortDigest(digest string) string {
 	return "sha256:" + hex[:min(len(hex), 12)] + "…"
 }
 
-// rollbackBundles returns, for each node of obs, the bundle of the image that the rollback boots.
-// If a node of the cluster already runs that image, its bundle is used for all. Otherwise each
+// rollbackBundles returns, for each node of obs, the bundle of the image that the rollback boots. The
+// source is running if the bundles of an architecture could not be read. See rollbackBundlesOf.
+func (e *Engine) rollbackBundles(ctx context.Context, obs map[string]Observation) (map[string]*orchestration.Bundle, string, error) {
+	out, source := map[string]*orchestration.Bundle{}, "rollback"
+	for a, img := range e.rollbackTo.images {
+		group := map[string]Observation{}
+		for name, o := range obs {
+			if e.rollbackTo.architectures[name] == a {
+				group[name] = o
+			}
+		}
+		bundles, from, err := e.rollbackBundlesOf(ctx, img.GetRootHash(), group)
+		if err != nil {
+			return nil, "", err
+		}
+		maps.Copy(out, bundles)
+		if from == "running" {
+			source = from
+		}
+	}
+	return out, source, nil
+}
+
+// rollbackBundlesOf returns the bundles for the nodes of obs, which all boot the image target. If a
+// node of the cluster already runs that image, its bundle is used for all. Otherwise each
 // node's inactive slot is asked for its staged contract. chalkd serves none if the slot only keeps
 // the previous image. Such a node uses the staged bundle of another node or, if there is none, the
 // bundle it runs, as for a reboot.
-func (e *Engine) rollbackBundles(ctx context.Context, obs map[string]Observation) (map[string]*orchestration.Bundle, string, error) {
-	target := e.rollbackTo.GetRootHash()
+func (e *Engine) rollbackBundlesOf(ctx context.Context, target []byte, obs map[string]Observation) (map[string]*orchestration.Bundle, string, error) {
 	all := func(b *orchestration.Bundle) map[string]*orchestration.Bundle {
 		out := map[string]*orchestration.Bundle{}
 		for name := range obs {

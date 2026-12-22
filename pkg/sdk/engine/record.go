@@ -225,13 +225,17 @@ type Inputs struct {
 	// MaxPause is how long a pause may last before the run stops.
 	AllowDegraded string `json:"allowDegraded,omitempty"`
 	MaxPause      string `json:"maxPause,omitempty"`
-	// Images are the images that an upgrade stages, by name.
+	// Images are the images that an upgrade stages, by name. If a name stands for images of several
+	// architectures, the keys are such as "node-metal (arm64)".
 	Images map[string]ImageInput `json:"images,omitempty"`
 	// Documents are the versions of the config that each node gets, by node.
 	Documents      map[string]string `json:"documents,omitempty"`
 	ConfigWithheld bool              `json:"configWithheld,omitempty"`
 	// RollbackTo is the root hash, in hex, of the image that a rollback boots.
 	RollbackTo string `json:"rollbackTo,omitempty"`
+	// RollbackImages are the root hashes by architecture, in place of RollbackTo, if the nodes have
+	// several architectures.
+	RollbackImages map[string]string `json:"rollbackImages,omitempty"`
 	// Flags are the front end's flags, such as "--ignore-unit", that were given to the run but
 	// whose values are not kept. A resume cannot repeat them.
 	Flags []string `json:"flags,omitempty"`
@@ -244,6 +248,8 @@ type ImageInput struct {
 	// image, such as an image directory or a registry reference.
 	To     string `json:"to"`
 	Source string `json:"source,omitempty"`
+	// Architecture is the architecture the image is built for.
+	Architecture string `json:"architecture,omitempty"`
 }
 
 // Stage is a stage of a run's plan, with its waves of nodes and the state of each node. A run

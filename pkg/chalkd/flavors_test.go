@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	nodev1 "github.com/chalkos-dev/chalkos/pkg/api/node/v1"
+	"github.com/chalkos-dev/chalkos/pkg/arch"
 	"github.com/chalkos-dev/chalkos/pkg/contract"
 	"github.com/chalkos-dev/chalkos/pkg/flavor"
 )
@@ -26,6 +27,9 @@ func TestInfoAndContractNameTheFlavor(t *testing.T) {
 		info, err := s.Info(context.Background(), &nodev1.InfoRequest{})
 		if err != nil {
 			t.Fatal(err)
+		}
+		if info.Architecture != arch.Native().Name {
+			t.Errorf("architecture %q, want %q", info.Architecture, arch.Native().Name)
 		}
 		contract, err := s.Contract(context.Background(), &nodev1.ContractRequest{})
 		if err != nil {

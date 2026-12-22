@@ -8,6 +8,7 @@ import (
 	"slices"
 
 	nodev1 "github.com/chalkos-dev/chalkos/pkg/api/node/v1"
+	"github.com/chalkos-dev/chalkos/pkg/arch"
 	"github.com/chalkos-dev/chalkos/pkg/pki"
 	"github.com/chalkos-dev/chalkos/pkg/secureboot"
 	"github.com/chalkos-dev/chalkos/pkg/storage"
@@ -30,6 +31,7 @@ func (s *Server) Info(ctx context.Context, _ *nodev1.InfoRequest) (*nodev1.InfoR
 		// too.
 		ModulePolicy:   s.modulePolicyStatus(ctx),
 		ChalkosVersion: version.Version,
+		Architecture:   arch.Native().Name,
 	}
 	// An image is identified by its store's root hash. Its provenance is in the record of installed
 	// images.

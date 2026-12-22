@@ -11,10 +11,14 @@ import (
 // PolicySelection identifies the policy that a run follows for a flavor, without the descriptor or
 // the hooks themselves. Source is running, target, rollback or recovery. An empty digest and API
 // version mean that no descriptor governs the run.
+//
+// If the nodes have several architectures, Digest is the bundles' common PolicyDigest. Digests then
+// has the digest of each architecture's bundle, as "arm64=sha256:…,x86-64=sha256:…".
 type PolicySelection struct {
 	Source     string `json:"source"`
 	APIVersion string `json:"apiVersion"`
 	Digest     string `json:"digest"`
+	Digests    string `json:"digests,omitempty"`
 }
 
 func (p PolicySelection) String() string {
@@ -23,9 +27,16 @@ func (p PolicySelection) String() string {
 		return "absent"
 	case p.Digest == "":
 		return p.Source + " (no descriptor)"
+	case p.Digests != "":
+		return p.Source + " " + p.APIVersion + " " + p.Digests
 	default:
 		return p.Source + " " + p.APIVersion + " " + p.Digest
 	}
+}
+
+// same reports whether both selections follow the same policy, whatever their sources.
+func (p PolicySelection) same(q PolicySelection) bool {
+	return p.APIVersion == q.APIVersion && samePerArchitecture(p.Digest, splitPairs(p.Digests), q.Digest, splitPairs(q.Digests))
 }
 
 // samePolicies refuses a resume whose policies differ from those that the run recorded. It must run
@@ -48,11 +59,10 @@ func samePolicies(old, planned *Record) error {
 		// Once an activation has been undone, the rollback target's contract may be readable for
 		// the first time. It may replace the running image's policy only if it is the same policy.
 		if old.Kind == KindRollback && planned.Kind == KindRollback &&
-			was.Source == "running" && now.Source == "rollback" &&
-			was.Digest == now.Digest && was.APIVersion == now.APIVersion {
+			was.Source == "running" && now.Source == "rollback" && was.same(now) {
 			continue
 		}
-		if was != now {
+		if was.Source != now.Source || !was.same(now) {
 			return policyRefusal(old, fmt.Sprintf("orchestration policy for %s changed from %s to %s", cmp.Or(fl, "unflavored"), was, now))
 		}
 	}

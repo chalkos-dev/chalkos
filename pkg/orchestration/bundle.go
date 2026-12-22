@@ -3,7 +3,10 @@ package orchestration
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
+	"maps"
+	"regexp"
 
 	"github.com/chalkos-dev/chalkos/pkg/hook"
 )
@@ -14,6 +17,28 @@ type Bundle struct {
 	Descriptor *Descriptor
 	Hooks      *hook.Table
 	Digest     string
+	// PolicyDigest is a digest of the bundle without what differs between the architectures of one
+	// image version. It leaves out the hooks' programs and the hashes of Nix store paths. Two
+	// bundles with the same PolicyDigest orchestrate a run in the same way.
+	PolicyDigest string
+}
+
+// storeHash matches the hash in a Nix store path.
+var storeHash = regexp.MustCompile(`/nix/store/[0-9a-z]{32}-`)
+
+// policyDigest returns the PolicyDigest of a bundle with the descriptor and the hook table.
+func policyDigest(orchestration []byte, hooks *hook.Table) (string, error) {
+	t := *hooks
+	t.Hooks = maps.Clone(hooks.Hooks)
+	for name, h := range t.Hooks {
+		h.Program = nil
+		t.Hooks[name] = h
+	}
+	table, err := json.Marshal(t)
+	if err != nil {
+		return "", err
+	}
+	return Digest(orchestration, storeHash.ReplaceAll(table, []byte("/nix/store/"))), nil
 }
 
 // Load reads an image's orchestration.json and hooks.json. Either may be empty; if both are, the
@@ -29,6 +54,9 @@ func Load(orchestration, hooks []byte) (*Bundle, error) {
 			return nil, err
 		}
 		b.Hooks = t
+		if b.PolicyDigest, err = policyDigest(orchestration, t); err != nil {
+			return nil, err
+		}
 	}
 	if len(orchestration) > 0 {
 		d, err := Decode(orchestration)

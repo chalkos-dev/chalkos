@@ -131,8 +131,8 @@ func (u *Upgrade) Close() {
 //     and the nodes of the pools in Pools.
 //   - A node of a pool in Pools gets that image. Without Given, every other node gets its pool's
 //     image. A node whose platform differs from its pool's image stops the run.
-//   - With Given, a node on another platform is skipped and reported. It stops the run if it was
-//     named.
+//   - With Given, a node on another platform or of another architecture is skipped and reported. It
+//     stops the run if it was named.
 //   - A node may get an image with another name than the one it runs. Find reports this. The node
 //     checks its config against the image before the image becomes the next boot.
 //
@@ -148,20 +148,16 @@ func (u *Upgrade) Find(ctx context.Context, named, candidates []string) (nodes [
 	u.Close()
 	u.images, u.groups = map[string]Image{}, nil
 	groups := map[string]*Group{}
-	// built is the platform that the image of the skipped nodes was built for. It is Given's
-	// platform or, without Given, that of the image in Pools.
+	// built is what the image of the skipped nodes was built for: the platform or the architecture of
+	// Given or, without Given, of the image in Pools.
 	var skipped []string
 	var built string
-	skip := func(name, platform string, img Given) error {
+	skip := func(name, has, needs string) error {
 		if len(named) > 0 {
-			return fmt.Errorf("%s runs on %s; the image is built for %s", name, platform, img.Platform())
+			return fmt.Errorf("%s runs on %s; the image is built for %s", name, has, needs)
 		}
-		skipped = append(skipped, fmt.Sprintf("%s (%s)", name, platform))
-		if u.Given != nil {
-			built = u.Given.Platform()
-		} else {
-			built = img.Platform()
-		}
+		skipped = append(skipped, fmt.Sprintf("%s (%s)", name, has))
+		built = needs
 		return nil
 	}
 	// Only the nodes themselves can tell which of them are coordinators in a partial cluster.
@@ -187,10 +183,19 @@ func (u *Upgrade) Find(ctx context.Context, named, candidates []string) (nodes [
 			continue
 		}
 		if img != nil && info.Platform != img.Platform() {
-			if err := skip(name, info.Platform, img); err != nil {
+			if err := skip(name, info.Platform, img.Platform()); err != nil {
 				return nil, nil, err
 			}
 			continue
+		}
+		if img != nil {
+			has, needs := info.GetArchitecture(), img.Header().GetArchitecture()
+			if has != "" && needs != "" && has != needs {
+				if err := skip(name, has, needs); err != nil {
+					return nil, nil, err
+				}
+				continue
+			}
 		}
 		g, err := u.groupOf(name, img, pool)
 		if err != nil {

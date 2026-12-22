@@ -82,6 +82,7 @@ func (n cannedNode) Info(ctx context.Context, req *nodev1.InfoRequest) (*nodev1.
 		resp.ChalkosVersion = cmp.Or(n.release, resp.ChalkosVersion)
 		// Replace the values that differ between test nodes.
 		resp.Fingerprint, resp.Hostname, resp.BootDisk = strings.Repeat("f", 64), "n1", "/dev/vda"
+		resp.Architecture = "x86-64"
 	}
 	return resp, err
 }

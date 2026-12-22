@@ -105,9 +105,13 @@ func TestFindRefusesANodeTheClusterLacks(t *testing.T) {
 // fakeGiven is an image chosen by the caller, built for platform.
 type fakeGiven struct {
 	fakeImage
-	platform string
+	platform     string
+	architecture string
 }
 
+func (f fakeGiven) Header() *nodev1.ImageHeader {
+	return &nodev1.ImageHeader{Architecture: f.architecture}
+}
 func (f fakeGiven) ImageName() string { return f.name }
 func (f fakeGiven) Platform() string  { return f.platform }
 
@@ -116,12 +120,31 @@ func (f fakeGiven) Platform() string  { return f.platform }
 // image's platform.
 func TestFindSkipsANodeOfAnotherPlatformThanItsPoolsImage(t *testing.T) {
 	u, o := upgradeOf(t, nil, "n1")
-	u.Pools = map[string]deliver.Given{"lab": fakeGiven{fakeImage{name: "test-kvm"}, "kvm"}}
+	u.Pools = map[string]deliver.Given{"lab": fakeGiven{fakeImage{name: "test-kvm"}, "kvm", ""}}
 	if _, _, err := u.Find(t.Context(), nil, []string{"n1"}); err == nil || err.Error() != "the cluster has no node to upgrade" {
 		t.Errorf("Find = %v", err)
 	}
 	if want := []string{"skipping n1 (metal): the image is built for kvm"}; !slices.Equal(o.said, want) {
 		t.Errorf("said %q, want %q", o.said, want)
+	}
+}
+
+// TestFindSkipsANodeOfAnotherArchitecture skips a node that cannot run the image in Pools, and refuses
+// it if it is named.
+func TestFindSkipsANodeOfAnotherArchitecture(t *testing.T) {
+	u, o := upgradeOf(t, nil, "n1", "n2")
+	u.Nodes.(*simnode.Cluster).Nodes["n1"].Architecture = "x86-64"
+	u.Nodes.(*simnode.Cluster).Nodes["n2"].Architecture = "arm64"
+	u.Pools = map[string]deliver.Given{"lab": fakeGiven{fakeImage{name: "test-metal"}, "metal", "arm64"}}
+	nodes, _, err := u.Find(t.Context(), nil, []string{"n1", "n2"})
+	if err != nil || !slices.Equal(nodes, []string{"n2"}) {
+		t.Errorf("Find = %q, %v", nodes, err)
+	}
+	if want := []string{"skipping n1 (x86-64): the image is built for arm64"}; !slices.Equal(o.said, want) {
+		t.Errorf("said %q, want %q", o.said, want)
+	}
+	if _, _, err := u.Find(t.Context(), []string{"n1"}, []string{"n1"}); err == nil || err.Error() != "n1 runs on x86-64; the image is built for arm64" {
+		t.Errorf("Find of n1 = %v", err)
 	}
 }
 

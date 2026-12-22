@@ -113,6 +113,8 @@ type Node struct {
 	Name, Flavor string
 	// Platform is the platform that Info reports, by default metal.
 	Platform string
+	// Architecture is the architecture that Info reports, or empty as from an older chalkd.
+	Architecture string
 	// Running is the root hash of the running image, and Staged that of the image in the inactive
 	// slot. Active is set if the staged image boots next.
 	Running, Staged []byte
@@ -562,6 +564,8 @@ type Image struct {
 	// ImageName is the image's name, and Root its root hash.
 	ImageName string
 	Root      []byte
+	// Architecture is the architecture in its header, or empty if a test does not need it.
+	Architecture string
 	// Orchestration and Hooks are its orchestration.json and hooks.json.
 	Orchestration, Hooks []byte
 	// FlavorFacts are the image's flavor facts.
@@ -572,7 +576,9 @@ type Image struct {
 func (i Image) Name() string { return i.ImageName }
 
 // Header identifies the image by its root hash.
-func (i Image) Header() *nodev1.ImageHeader { return &nodev1.ImageHeader{RootHash: i.Root} }
+func (i Image) Header() *nodev1.ImageHeader {
+	return &nodev1.ImageHeader{RootHash: i.Root, Architecture: i.Architecture}
+}
 
 // Source returns the image's reference in registry.test, the registry that the nodes pull from.
 func (i Image) Source() *nodev1.ImageSource {
@@ -605,7 +611,7 @@ type nodeService struct {
 func (s nodeService) lock() (*Node, func()) { return s.n, s.n.c.Lock() }
 
 func (s nodeService) Info(context.Context, *nodev1.InfoRequest) (*nodev1.InfoResponse, error) {
-	return &nodev1.InfoResponse{NodeName: s.n.Name, Flavor: s.n.Flavor, Platform: cmp.Or(s.n.Platform, "metal")}, nil
+	return &nodev1.InfoResponse{NodeName: s.n.Name, Flavor: s.n.Flavor, Platform: cmp.Or(s.n.Platform, "metal"), Architecture: s.n.Architecture}, nil
 }
 
 // Status returns the node's status. As in chalkd, a trial past its deadline is rolled back, which

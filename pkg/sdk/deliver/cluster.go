@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/chalkos-dev/chalkos/pkg/arch"
 	"github.com/chalkos-dev/chalkos/pkg/client"
 	"github.com/chalkos-dev/chalkos/pkg/config"
 	"github.com/chalkos-dev/chalkos/pkg/fleet"
@@ -302,25 +303,46 @@ func (c *Cluster) Descriptor(name string) (*orchestration.Compiled, error) {
 }
 
 // Bundle returns the orchestration descriptor and hook table that the cluster's images carry, or
-// nil if they have none. A rotation of materials runs the flavor's hooks with it. All images must
-// carry the same one, so a rotation has to wait until an upgrade is finished.
+// nil if they have none. A rotation of materials runs the flavor's hooks with it. All images of an
+// architecture must carry the same one, so a rotation has to wait until an upgrade is finished. The
+// bundles of different architectures must have the same PolicyDigest.
 func (c *Cluster) Bundle() (*orchestration.Bundle, error) {
 	var b *orchestration.Bundle
-	first, digest := "", ""
+	first := ""
+	digests := map[string]string{}
 	for _, name := range c.NodeNames() {
 		ct, err := c.ImageContract(name)
 		if err != nil {
 			return nil, err
 		}
-		switch d := orchestration.Digest(ct.Orchestration, ct.Hooks); {
+		architecture := arch.Default
+		if c.fc != nil {
+			architecture = c.fc.Architecture(name)
+		}
+		d := orchestration.Digest(ct.Orchestration, ct.Hooks)
+		known, ok := digests[architecture]
+		if ok && known == d {
+			continue
+		}
+		digests[architecture] = d
+		next, err := orchestration.Load(ct.Orchestration, ct.Hooks)
+		if err != nil {
+			return nil, fmt.Errorf("the image of %s: %w", name, err)
+		}
+		switch {
 		case first == "":
-			if b, err = orchestration.Load(ct.Orchestration, ct.Hooks); err != nil {
-				return nil, fmt.Errorf("the image of %s: %w", name, err)
-			}
-			first, digest = name, d
-		case d != digest:
+			first, b = name, next
+		case ok || !samePolicy(b, next):
 			return nil, fmt.Errorf("the images of %s and %s carry different orchestration descriptors; rotate once every node of cluster %s runs one image", first, name, c.name)
 		}
 	}
 	return b, nil
+}
+
+// samePolicy reports whether the bundles of two architectures orchestrate a run in the same way.
+func samePolicy(a, b *orchestration.Bundle) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return a.Digest == b.Digest || a.PolicyDigest != "" && a.PolicyDigest == b.PolicyDigest
 }
