@@ -54,7 +54,8 @@ compares the evidence with reference values. Each item builds on the ones before
 
 ### More platforms
 
-chalkos defines the platforms `metal` and `kvm`. Planned are ESXi and cloud platforms, PXE and
+chalkos defines `metal`, `kvm`, `container` and the experimental `raspberry-pi-4`.
+Planned are ESXi and cloud platforms, PXE and
 HTTP boot, and compressed images for distribution.
 
 ### Smaller items
@@ -113,12 +114,13 @@ These limits hold in the current code, grouped by area.
 
 ### Platforms and development
 
-- The flake builds for x86-64 Linux alone, so images, chalkctl, chalklab and labs are x86-64
-  only. The code reads arm64's partition types and boot loader name, but no arm64 image is built
-  or tested.
+- The [Raspberry Pi 4 image](../build/raspberry-pi.md) needs board-specific UEFI firmware, which
+  the board's own installer carries.
+  One Pi 4 booted from its microSD card after installation with `chalkctl` and removal
+  of the USB installer. chalklab requires x86-64.
 - Changing a node's platform is a reinstall: chalkd
   refuses an image of another platform than the one it runs, and translates
   config for its own.
-- CI runs on GitHub-hosted x86-64 runners alone. The end-to-end checks run on a pull request
+- The Raspberry Pi media workflow uses an arm64 runner. The x86-64 end-to-end checks run on a pull request
   only when a label asks for them; [Continuous integration](ci.md) lists the tiers.
 - The documentation is not versioned; it describes `main`.

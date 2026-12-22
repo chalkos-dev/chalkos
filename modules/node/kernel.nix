@@ -93,13 +93,13 @@ let
         "xen_blkfront"
         "hv_storvsc"
         "hyperv_keyboard"
-        "vmw_pvscsi"
         "qemu_fw_cfg"
         # AWS's ENA and Google's gVNIC.
         "ena"
         "gve"
       ]
       ++ lib.optionals isx86_64 [
+        "vmw_pvscsi"
         "ptp_kvm"
         # VMware's memory balloon and its guest clock.
         "vmw_balloon"
@@ -108,7 +108,6 @@ let
     };
     filesystems = {
       directories = [
-        "fs/ext4"
         "fs/xfs"
         "fs/btrfs"
         "fs/fat"
@@ -121,13 +120,15 @@ let
         "fs/ceph"
         "fs/smb"
         "fs/isofs"
-        # systemd mounts these: efivars, which chalkd writes, the ESP's automount and configfs.
-        "fs/efivarfs"
-        "fs/autofs"
-        "fs/configfs"
       ];
       modules = [
         "ext2"
+        # These can be built in, as they are on arm64. Look them up by name, since
+        # built-in modules leave no directory in the loadable module tree.
+        "ext4"
+        "efivarfs"
+        "autofs4"
+        "configfs"
         # NFS with Kerberos.
         "rpcsec_gss_krb5"
       ];
@@ -162,7 +163,8 @@ let
         "arch/x86/crypto"
         "arch/x86/events"
         "arch/x86/kernel"
-      ];
+      ]
+      ++ lib.optional pkgs.stdenv.hostPlatform.isAarch64 "arch/arm64/crypto";
       modules = [
         "evdev"
         "input_leds"

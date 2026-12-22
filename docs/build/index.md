@@ -272,7 +272,7 @@ of the flavor's own.
 These pages take an image to the nodes: the installer, signing for Secure Boot, publishing to a
 registry, releasing from CI on every tag, and testing and rolling out an upgrade.
 
-<!-- docgen cards: customise-installer.md sign-images.md publish-images.md release-your-images.md test-and-roll-out.md -->
+<!-- docgen cards: customise-installer.md raspberry-pi.md sign-images.md publish-images.md release-your-images.md test-and-roll-out.md -->
 <div class="grid cards" markdown>
 
 -   __[Customise the installer](customise-installer.md)__
@@ -280,6 +280,12 @@ registry, releasing from CI on every tag, and testing and rolling out an upgrade
     ---
 
     Give the installer static addresses, VLANs, bonds, drivers or firmware
+
+-   __[Boot a Raspberry Pi 4](raspberry-pi.md)__
+
+    ---
+
+    Install the experimental arm64 image on a Pi 4's microSD card and test standalone boot
 
 -   __[Sign images for Secure Boot](sign-images.md)__
 
