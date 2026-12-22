@@ -180,7 +180,7 @@ func (e *Engine) follow(ctx context.Context, obs map[string]Observation) error {
 		}
 		for _, name := range slices.Sorted(maps.Keys(e.seen)) {
 			if o := e.seen[name]; o.Info != nil && flavors[o.Info.GetFlavor()] {
-				add(o.Info.GetFlavor(), name, "", o.Info.GetArchitecture(), o.Bundle)
+				add(o.Info.GetFlavor(), name, "", e.architectureOf(name, o.Info), o.Bundle)
 			}
 		}
 	}

@@ -148,16 +148,14 @@ func (u *Upgrade) Find(ctx context.Context, named, candidates []string) (nodes [
 	u.Close()
 	u.images, u.groups = map[string]Image{}, nil
 	groups := map[string]*Group{}
-	// built is what the image of the skipped nodes was built for: the platform or the architecture of
-	// Given or, without Given, of the image in Pools.
-	var skipped []string
-	var built string
+	// skipped lists the skipped nodes by what their image was built for: the platform or the
+	// architecture of Given or, without Given, of the image in Pools.
+	skipped := map[string][]string{}
 	skip := func(name, has, needs string) error {
 		if len(named) > 0 {
 			return fmt.Errorf("%s runs on %s; the image is built for %s", name, has, needs)
 		}
-		skipped = append(skipped, fmt.Sprintf("%s (%s)", name, has))
-		built = needs
+		skipped[needs] = append(skipped[needs], fmt.Sprintf("%s (%s)", name, has))
 		return nil
 	}
 	// Only the nodes themselves can tell which of them are coordinators in a partial cluster.
@@ -215,8 +213,8 @@ func (u *Upgrade) Find(ctx context.Context, named, candidates []string) (nodes [
 		}
 		g.Nodes = append(g.Nodes, name)
 	}
-	if len(skipped) > 0 {
-		u.Output.say("skipping %s: the image is built for %s", strings.Join(skipped, ", "), built)
+	for _, built := range slices.Sorted(maps.Keys(skipped)) {
+		u.Output.say("skipping %s: the image is built for %s", strings.Join(skipped[built], ", "), built)
 	}
 	if len(nodes) == 0 {
 		if u.Given != nil {

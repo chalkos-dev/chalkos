@@ -148,6 +148,22 @@ func TestFindSkipsANodeOfAnotherArchitecture(t *testing.T) {
 	}
 }
 
+// TestFindReportsWhyItSkipsEachNode names the platform or the architecture that each node lacks.
+func TestFindReportsWhyItSkipsEachNode(t *testing.T) {
+	u, o := upgradeOf(t, nil, "n1", "n2")
+	u.Nodes.(*simnode.Cluster).Nodes["n1"].Architecture = "arm64"
+	u.Nodes.(*simnode.Cluster).Nodes["n2"].Architecture = "x86-64"
+	u.Nodes.(*simnode.Cluster).Nodes["n1"].Platform = "kvm"
+	u.Given = fakeGiven{fakeImage{name: "test-metal"}, "metal", "arm64"}
+	u.Pools = map[string]deliver.Given{"lab": u.Given}
+	if _, _, err := u.Find(t.Context(), nil, []string{"n1", "n2"}); err == nil {
+		t.Error("Find chose a node")
+	}
+	if want := []string{"skipping n2 (x86-64): the image is built for arm64", "skipping n1 (kvm): the image is built for metal"}; !slices.Equal(o.said, want) {
+		t.Errorf("said %q, want %q", o.said, want)
+	}
+}
+
 // TestFindTwiceStartsOver proves that a second Find does not add to the groups of the first, and
 // closes the images that the first opened.
 func TestFindTwiceStartsOver(t *testing.T) {

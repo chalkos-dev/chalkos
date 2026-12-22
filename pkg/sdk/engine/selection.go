@@ -12,8 +12,9 @@ import (
 // the hooks themselves. Source is running, target, rollback or recovery. An empty digest and API
 // version mean that no descriptor governs the run.
 //
-// If the nodes have several architectures, Digest is the bundles' common PolicyDigest. Digests then
-// has the digest of each architecture's bundle, as "arm64=sha256:…,x86-64=sha256:…".
+// Digests has the digest of each architecture's bundle, as "arm64=sha256:…,x86-64=sha256:…". It is
+// empty if the architecture of a node or image is unknown. If the bundles differ, Digest is their
+// common PolicyDigest.
 type PolicySelection struct {
 	Source     string `json:"source"`
 	APIVersion string `json:"apiVersion"`
@@ -27,16 +28,33 @@ func (p PolicySelection) String() string {
 		return "absent"
 	case p.Digest == "":
 		return p.Source + " (no descriptor)"
-	case p.Digests != "":
+	case p.mixed():
 		return p.Source + " " + p.APIVersion + " " + p.Digests
 	default:
 		return p.Source + " " + p.APIVersion + " " + p.Digest
 	}
 }
 
-// same reports whether both selections follow the same policy, whatever their sources.
-func (p PolicySelection) same(q PolicySelection) bool {
-	return p.APIVersion == q.APIVersion && samePerArchitecture(p.Digest, splitPairs(p.Digests), q.Digest, splitPairs(q.Digests))
+// mixed reports whether the selection covers several architectures.
+func (p PolicySelection) mixed() bool { return strings.Contains(p.Digests, ",") }
+
+// same reports whether now follows the recorded policy p, whatever their sources. now may lack
+// architectures, because a resume may leave out finished nodes. Without Digests on both sides, all
+// bundles must be the same.
+func (p PolicySelection) same(now PolicySelection) bool {
+	if p.APIVersion != now.APIVersion {
+		return false
+	}
+	was, is := splitPairs(p.Digests), splitPairs(now.Digests)
+	if len(was) == 0 || len(is) == 0 {
+		return p.Digest == now.Digest
+	}
+	for a, digest := range is {
+		if was[a] != digest {
+			return false
+		}
+	}
+	return true
 }
 
 // samePolicies refuses a resume whose policies differ from those that the run recorded. It must run

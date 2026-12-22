@@ -2,6 +2,7 @@ package engine
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/hex"
 	"encoding/json"
@@ -142,8 +143,7 @@ func sameInputs(old, now *Record) error {
 			return refuse(name+" gets", "no config", "config "+w)
 		}
 	}
-	if w, n := old.Inputs, now.Inputs; (w.RollbackTo != "" || len(w.RollbackImages) > 0) &&
-		!samePerArchitecture(w.RollbackTo, w.RollbackImages, n.RollbackTo, n.RollbackImages) {
+	if w, n := old.Inputs, now.Inputs; (w.RollbackTo != "" || len(w.RollbackImages) > 0) && !sameRollback(w, n) {
 		return refuse("the nodes roll back to", rollbackRoots(n), rollbackRoots(w))
 	}
 	if w, n := old.Inputs.AllowDisruption, now.Inputs.AllowDisruption; w != n {
@@ -274,6 +274,7 @@ func keepNodes(rec, old *Record) {
 			if was != nil {
 				kept := *was
 				kept.Role = nr.Role
+				kept.Architecture = cmp.Or(was.Architecture, nr.Architecture)
 				st.Nodes[name] = &kept
 			}
 		}

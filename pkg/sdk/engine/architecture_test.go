@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/hex"
+	"encoding/json"
 	"maps"
 	"slices"
 	"strings"
@@ -38,6 +39,9 @@ func mixedUpgrade(t *testing.T, c *simnode.Cluster, x86, arm64 []byte) Request {
 	req := acmeUpgrade(c, img)
 	img.Architecture, img.Root, img.Orchestration, img.Hooks = "arm64", root(0x12), arm64, arm64Hooks(t)
 	req.Images["db-3"] = img
+	unlock := c.Lock()
+	defer unlock()
+	c.Images = []simnode.Image{req.Images["db-1"].(simnode.Image), img}
 	return req
 }
 
@@ -65,6 +69,15 @@ func TestMixedUpgrade(t *testing.T) {
 		}
 		if got := reboots(c); len(got) != 3 {
 			t.Errorf("rebooted %q", got)
+		}
+		for name, hooks := range map[string][]byte{"db-1": acmeHooks(t), "db-3": arm64Hooks(t)} {
+			o, err := e.Observe(t.Context(), name, true)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if o.Bundle == nil || o.Bundle.Digest != orchestration.Digest(d, hooks) {
+				t.Errorf("%s runs the bundle %+v", name, o.Bundle)
+			}
 		}
 		if got := slices.Sorted(maps.Keys(rec.Inputs.Images)); !slices.Equal(got, []string{"acme-2 (arm64)", "acme-2 (x86-64)"}) {
 			t.Errorf("images %q", got)
@@ -120,6 +133,106 @@ func TestMixedRollback(t *testing.T) {
 			}
 		}
 	})
+}
+
+// TestMixedRollbackResume resumes a rollback that already booted a node into an older chalkd, which
+// does not report its architecture.
+func TestMixedRollbackResume(t *testing.T) {
+	testwait.Bubble(t, func(t *testing.T) {
+		d := acmeDescriptor(t, drainAndUncordon)
+		nodes := mixedNodes(t, d)
+		for _, n := range nodes {
+			n.Previous = root(0)
+		}
+		nodes[2].Previous = root(0x10)
+		c, e, _ := acmeLab(t, d, nodes...)
+		store := &MemoryStore{}
+		e.Store = store
+		ctx, crash := context.WithCancelCause(t.Context())
+		defer crash(nil)
+		drains := 0
+		c.OnCall = func(hook, _ string) {
+			if hook == "drain" {
+				if drains++; drains == 2 {
+					crash(ErrFenced)
+				}
+			}
+		}
+		req := Request{Kind: KindRollback, All: c.Cluster().NodeNames(), Until: UntilReboot, MaxUnavailable: 1}
+		if _, err := runIn(ctx, e, req); err == nil {
+			t.Fatal("the rollback was not interrupted")
+		}
+		old, _, err := store.Load(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		unlock := c.Lock()
+		c.OnCall = nil
+		rolledBack := 0
+		for _, n := range c.Nodes {
+			if bytes.Equal(n.Running, root(0)) || bytes.Equal(n.Running, root(0x10)) {
+				n.Architecture = ""
+				rolledBack++
+			}
+		}
+		unlock()
+		if rolledBack != 1 {
+			t.Fatalf("%d nodes rolled back before the interruption, want 1", rolledBack)
+		}
+		_, next, out := acmeLab(t, d)
+		next.Nodes, next.Dial, next.Store = c, c.Dial, store
+		req.Resume = old
+		rec, err := resumeIn(t.Context(), next, req)
+		if err != nil || rec.State != Succeeded {
+			t.Errorf("resume = %+v, %v\n%s", rec, err, out)
+		}
+	})
+}
+
+// TestSamePolicyPerArchitecture compares each architecture with its own recorded bundle.
+func TestSamePolicyPerArchitecture(t *testing.T) {
+	policy := func(digest, digests string) PolicySelection {
+		return PolicySelection{Source: "running", APIVersion: orchestration.APIVersion, Digest: digest, Digests: digests}
+	}
+	for name, tc := range map[string]struct {
+		old, now PolicySelection
+		same     bool
+	}{
+		"unchanged":                          {policy("P", "arm64=A,x86-64=X"), policy("P", "arm64=A,x86-64=X"), true},
+		"one architecture left":              {policy("P", "arm64=A,x86-64=X"), policy("X", "x86-64=X"), true},
+		"arm64 changed to the x86-64 bundle": {policy("P", "arm64=A,x86-64=X"), policy("X", "arm64=X,x86-64=X"), false},
+		"only arm64 left, and changed":       {policy("P", "arm64=A,x86-64=X"), policy("X", "arm64=X"), false},
+		"a shared bundle split":              {policy("X", "arm64=X,x86-64=X"), policy("P", "arm64=A,x86-64=X"), false},
+		"record of an older release":         {policy("X", ""), policy("X", "x86-64=X"), true},
+		"older release, changed":             {policy("X", ""), policy("Y", "x86-64=Y"), false},
+	} {
+		if got := tc.old.same(tc.now); got != tc.same {
+			t.Errorf("%s: same = %v", name, got)
+		}
+	}
+}
+
+// TestMixedRecordVersion writes the record of a run over several architectures in a version that older
+// releases refuse, and any other record in the version they read.
+func TestMixedRecordVersion(t *testing.T) {
+	for name, tc := range map[string]struct {
+		rec  Record
+		want string
+	}{
+		"one architecture": {Record{Policies: map[string]PolicySelection{"db": {Digests: "x86-64=X"}}}, APIVersion},
+		"mixed policy":     {Record{Policies: map[string]PolicySelection{"db": {Digests: "arm64=A,x86-64=X"}}}, mixedAPIVersion},
+		"mixed rollback":   {Record{Inputs: Inputs{RollbackImages: map[string]string{"arm64": "a", "x86-64": "b"}}}, mixedAPIVersion},
+		"no longer mixed":  {Record{APIVersion: mixedAPIVersion}, APIVersion},
+	} {
+		data, err := json.Marshal(tc.rec)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got Record
+		if err := json.Unmarshal(data, &got); err != nil || got.APIVersion != tc.want {
+			t.Errorf("%s: version %q, %v, want %q", name, got.APIVersion, err, tc.want)
+		}
+	}
 }
 
 // TestMixedResume stops an upgrade after its first drain. A resume continues it, also without the

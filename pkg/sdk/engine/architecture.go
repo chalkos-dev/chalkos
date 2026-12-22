@@ -12,14 +12,27 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/statusview"
 )
 
-// architectures returns the architecture of each node of obs. If one of the nodes runs a chalkd that
-// does not report it, all are "". The nodes are then compared as if they had the same architecture,
-// which is the stricter comparison.
-func architectures(obs map[string]Observation) map[string]string {
+// architectureOf returns the architecture that the node reports, or "". A rollback may already have
+// booted the node into an older chalkd that does not report it. A resume then takes it from the
+// record.
+func (e *Engine) architectureOf(name string, info *nodev1.InfoResponse) string {
+	if a := info.GetArchitecture(); a != "" || e.req.Resume == nil {
+		return a
+	}
+	if nr := resumedNode(e.req.Resume, name); nr != nil {
+		return nr.Architecture
+	}
+	return ""
+}
+
+// architectures returns the architecture of each node of obs. If that of one node is unknown, all are
+// "". The nodes are then compared as if they had the same architecture, which is the stricter
+// comparison.
+func (e *Engine) architectures(obs map[string]Observation) map[string]string {
 	out := map[string]string{}
 	known := true
 	for name, o := range obs {
-		out[name] = o.Info.GetArchitecture()
+		out[name] = e.architectureOf(name, o.Info)
 		known = known && out[name] != ""
 	}
 	if !known {
@@ -83,7 +96,10 @@ func selectionOf(source string, carriers map[string]*carrier) (PolicySelection, 
 	}
 	s := PolicySelection{Source: source, APIVersion: b.Descriptor.APIVersion, Digest: b.Digest}
 	if len(carriers) > 1 {
-		s.Digest, s.Digests = b.PolicyDigest, joinPairs(byArchitecture)
+		s.Digest = b.PolicyDigest
+	}
+	if _, unknown := byArchitecture[""]; !unknown {
+		s.Digests = joinPairs(byArchitecture)
 	}
 	return s, b
 }
@@ -108,21 +124,18 @@ func splitPairs(s string) map[string]string {
 	return m
 }
 
-// samePerArchitecture compares what two plans of a run recorded per architecture. A plan with one
-// architecture records only one value, and a resume may leave out the nodes of an architecture. So a
-// single value must be one of the other plan's values, and architectures that both plans have must
-// agree.
-func samePerArchitecture(one string, many map[string]string, otherOne string, otherMany map[string]string) bool {
+// sameRollback reports whether a resumed rollback boots the recorded images. A resume may leave out
+// the nodes of an architecture. If one architecture remains, its image must be one of those recorded.
+// An image runs on one architecture only, so it cannot be the image of another.
+func sameRollback(old, now Inputs) bool {
 	switch {
-	case len(many) == 0 && len(otherMany) == 0:
-		return one == otherOne
-	case len(many) == 0:
-		return slices.Contains(slices.Collect(maps.Values(otherMany)), one)
-	case len(otherMany) == 0:
-		return slices.Contains(slices.Collect(maps.Values(many)), otherOne)
+	case len(old.RollbackImages) == 0:
+		return len(now.RollbackImages) == 0 && old.RollbackTo == now.RollbackTo
+	case len(now.RollbackImages) == 0:
+		return slices.Contains(slices.Collect(maps.Values(old.RollbackImages)), now.RollbackTo)
 	}
-	for a, v := range many {
-		if w, ok := otherMany[a]; ok && v != w {
+	for a, root := range now.RollbackImages {
+		if old.RollbackImages[a] != root {
 			return false
 		}
 	}

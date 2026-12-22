@@ -22,6 +22,10 @@ import (
 // is public.
 const APIVersion = "engine.chalkos.dev/v1alpha2"
 
+// mixedAPIVersion is the version of the record of a run over several architectures. Its resume needs
+// what the run recorded per architecture. Releases that would drop those fields refuse the version.
+const mixedAPIVersion = "engine.chalkos.dev/v1alpha3"
+
 // Kind is what a run does.
 type Kind string
 
@@ -111,15 +115,31 @@ type Record struct {
 	Handover *Handover `json:"handover,omitempty"`
 }
 
-// MarshalJSON sets the current version on a new record. It refuses to write a record that this
+// mixed reports whether the record has fields per architecture that a resume needs.
+func (r *Record) mixed() bool {
+	if len(r.Inputs.RollbackImages) > 0 {
+		return true
+	}
+	for _, p := range r.Policies {
+		if p.mixed() {
+			return true
+		}
+	}
+	return false
+}
+
+// MarshalJSON sets the version that the record's fields need. It refuses to write a record that this
 // engine could not read back.
 func (r Record) MarshalJSON() ([]byte, error) {
 	type plain Record
-	if r.APIVersion == "" {
-		r.APIVersion = APIVersion
-	}
-	if r.APIVersion != APIVersion {
+	switch r.APIVersion {
+	case "", APIVersion, mixedAPIVersion:
+	default:
 		return nil, fmt.Errorf("unsupported run record version %q, expected %s", r.APIVersion, APIVersion)
+	}
+	r.APIVersion = APIVersion
+	if r.mixed() {
+		r.APIVersion = mixedAPIVersion
 	}
 	return json.Marshal(plain(r))
 }
@@ -132,7 +152,7 @@ func (r *Record) UnmarshalJSON(data []byte) error {
 	if err := json.Unmarshal(data, &next); err != nil {
 		return err
 	}
-	if next.APIVersion != APIVersion {
+	if next.APIVersion != APIVersion && next.APIVersion != mixedAPIVersion {
 		return fmt.Errorf("unsupported run record version %q, expected %s", next.APIVersion, APIVersion)
 	}
 	*r = Record(next)
@@ -313,6 +333,8 @@ const (
 type NodeRecord struct {
 	// Role is "coordinator", "member" or empty.
 	Role string `json:"role,omitempty"`
+	// Architecture is what the node reported when the run was planned, or empty if it did not.
+	Architecture string `json:"architecture,omitempty"`
 	// Delivery is how the node's stage of a plan changes it, set once the stage has started. It is
 	// "reboot" for another image, or "live" for config only.
 	Delivery string    `json:"delivery,omitempty"`

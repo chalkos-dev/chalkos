@@ -2,6 +2,7 @@ package engine
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/hex"
 	"errors"
@@ -172,7 +173,9 @@ func (e *Engine) record() *Record {
 
 // newNodeRecord returns the record of a node, with its role, that the run has not changed yet.
 func (e *Engine) newNodeRecord(n *node) *NodeRecord {
-	nr := &NodeRecord{State: Pending}
+	o, _ := e.seenAs(n.name)
+	// A recovering run keeps no observations, but a rollback knows the architectures.
+	nr := &NodeRecord{State: Pending, Architecture: cmp.Or(e.rollbackTo.architectures[n.name], e.architectureOf(n.name, o.Info))}
 	switch {
 	case e.goesFirst(n) || n.coordinator():
 		nr.Role = "coordinator"
@@ -358,7 +361,7 @@ func (e *Engine) planRollback(ctx context.Context) error {
 		}
 		obs[name], boots[name] = o, b
 	}
-	e.rollbackTo = rollback{architectures: architectures(obs), images: map[string]*nodev1.BootImage{}}
+	e.rollbackTo = rollback{architectures: e.architectures(obs), images: map[string]*nodev1.BootImage{}}
 	byArchitecture := map[string][]string{}
 	for _, name := range candidates {
 		a := e.rollbackTo.architectures[name]
