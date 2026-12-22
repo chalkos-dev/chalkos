@@ -1913,6 +1913,69 @@ in
       };
     };
   };
+  # The arm64 installer needs the board's early drivers too. It must leave its own medium
+  # alone even on a board without a TPM.
+  testRaspberryPi =
+    let
+      images = mkImages {
+        system = "aarch64-linux";
+        images = [
+          {
+            name = "raspberry-pi-4";
+            platform = "raspberry-pi-4";
+          }
+        ];
+      };
+      node = images.raspberry-pi-4.nixos.config;
+      install = images.installer.nixos.config;
+      parts = node.systemd.repart.partitions;
+      hasDrivers =
+        c:
+        lib.all
+          (
+            name:
+            lib.elem name c.boot.initrd.availableKernelModules
+            && lib.elem name c.system.build.chalkosKernelModules.names
+          )
+          [
+            "uas"
+            "usb_storage"
+            "xhci_plat_hcd"
+            "r8152"
+            "genet"
+            "broadcom"
+          ];
+    in
+    {
+      expr = {
+        node =
+          node.chalkos.platform.name == "raspberry-pi-4"
+          && !node.hardware.deviceTree.enable
+          && parts."20-store-a".Type == "usr-arm64"
+          && parts."30-store-verity-b".Type == "usr-arm64-verity"
+          && parts."50-state".Encrypt == "tpm2"
+          && hasDrivers node;
+        installer =
+          install.chalkos.platform.name == null
+          && !install.hardware.deviceTree.enable
+          && !install.boot.initrd.systemd.repart.enable
+          && hasDrivers install;
+        boardInstaller =
+          lib.isDerivation images.installer.raspberryPi4 && !(mkInstaller { }) ? raspberryPi4;
+        wrongSystem =
+          refuses "Raspberry Pi images require"
+            (mkImage {
+              name = "wrong-system";
+              platform = "raspberry-pi-4";
+            }).nixos.config;
+      };
+      expected = {
+        node = true;
+        installer = true;
+        boardInstaller = true;
+        wrongSystem = true;
+      };
+    };
   # The kernel's consoles: metal, a platform of the arguments' own and the installer put the
   # screen last, kvm has the first serial port alone, and an image or the installer may choose
   # another order. Two plain lists conflict, and lib.mkForce overrides one. A console= of

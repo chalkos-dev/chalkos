@@ -101,6 +101,7 @@ nav = [
     ] },
     { "Ship" = [
       { "Customise the installer" = "build/customise-installer.md" },
+      { "Raspberry Pi 4" = "build/raspberry-pi.md" },
       { "Sign images" = "build/sign-images.md" },
       { "Publish images" = "build/publish-images.md" },
       { "Release your images" = "build/release-your-images.md" },

@@ -32,7 +32,7 @@ A draft pull request runs three jobs: `dco`, `pr-title` and `lint`. The `lint` j
 checks that `lint` of `nix/checks/tiers.nix` names, `nix-lint`, `workflows`, `renovate`,
 `ci-tiers` and `go-lint`, in one `nix build`. These checks belong to the `fast` tier too, and
 `tiers.nix` fails its evaluation when `lint` names a check outside that tier. No tier, no
-end-to-end check, `govulncheck`, `container` or `release-pr` runs on a draft, so a branch can take many pushes
+end-to-end check, `govulncheck`, `container`, `raspberry-pi` or `release-pr` runs on a draft, so a branch can take many pushes
 while it changes without booting a VM. Open a pull request as a draft while the change is in
 progress.
 
@@ -43,7 +43,7 @@ runs. The skipped `result` of the draft's run would then satisfy the required ch
 run that "Ready for review" starts was still building.
 
 "Ready for review" runs the workflow again with every job of a pull request: the tiers, the
-end-to-end checks and the `container` job of its labels, `govulncheck` and `result`. That run cancels the draft's run if
+end-to-end checks and the `container` job of its labels, `govulncheck`, `raspberry-pi` and `result`. That run cancels the draft's run if
 it is still going. Until its `result` passes, the failed `result` of the draft's run holds the
 merge.
 
@@ -101,7 +101,7 @@ nix eval --json .#ciTiers.x86_64-linux
 | `images` | the image builds and their checks, `fixtures`, and the NixOS VM check `image-checker` | every ready pull request, every push to `main` and the nightly run | one job per check, of at most 120 minutes |
 | `e2e` | every `e2e-*` check, the `example-*` checks, which build the examples' images that no other check shares, the `release-image-*` checks, which build the [release images](#release-images), none at present, and `go-race`, the Go tests under the [race detector](testing.md#race-detector) | the nightly run, and a ready pull request by its labels | one job per check, of at most 180 minutes |
 
-A push to `main` runs the `fast` and `images` tiers, `govulncheck` and `container`, and no
+A push to `main` runs the `fast` and `images` tiers, `govulncheck`, `container` and `raspberry-pi`, and no
 end-to-end check: the pull request ran the end-to-end checks its labels name before the merge, and
 the nightly run runs them all on `main`.
 
@@ -199,6 +199,24 @@ same way in a working tree, on a host with Docker and cgroup v2:
 nix run .#container-test
 nix run .#container-test -- --privileged
 ```
+
+## raspberry-pi
+
+The job `raspberry-pi` runs on every ready pull request, every push to `main` and in the nightly
+run, beside the tiers, and feeds `result`. The tiers build on x86-64 runners alone, so this job
+calls the workflow `.github/workflows/raspberry-pi.yml`, which builds the arm64 installer and the
+[Raspberry Pi 4's installer and image](../build/raspberry-pi.md) on an arm64 runner. It verifies them
+with the check that an arm64 builder runs in a working tree:
+
+```sh
+nix build --no-link -L .#checks.aarch64-linux.raspberry-pi
+```
+
+Outside pull requests the job keeps both installers and the image for seven days as the artifact
+`chalkos-raspberry-pi-<commit>`. The Pi 4 installer in it carries
+[third-party firmware](../build/raspberry-pi.md#firmware). A push to a branch other than `main`
+runs the workflow by itself when it touches one of the paths the workflow lists, so a fork can
+test a change before its pull request.
 
 ## Nightly run and failures
 

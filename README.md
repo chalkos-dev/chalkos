@@ -15,6 +15,9 @@ Documentation: https://chalkos.dev/
 
 ## Try it
 
+For an experimental arm64 installation with local UEFI and USB media, see
+[Boot a Raspberry Pi 4](docs/build/raspberry-pi.md).
+
 On an x86-64 Linux machine with Nix, flakes and `/dev/kvm`, the
 [quick start](https://chalkos.dev/get-started/quick-start/) builds an image from a flake of your
 own and installs it on a QEMU virtual machine with chalklab. With its `flake.nix`, cluster files
