@@ -153,8 +153,7 @@ let
         system.config.system.build.chalkosInstaller // { nixos = system; };
     in
     installerOf [ ]
-    # The Raspberry Pi 4's own installer: one with the board's drivers, and the firmware the board
-    # loads from the medium it boots from.
+    # The Raspberry Pi 4 needs its drivers in the installer and its firmware on the boot medium.
     // lib.optionalAttrs (cfg.system == "aarch64-linux") {
       raspberryPi4 =
         let

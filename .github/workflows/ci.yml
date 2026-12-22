@@ -214,8 +214,7 @@ jobs:
       - name: Run a container node privileged
         run: nix run .#container-test -- --privileged
 
-  # The arm64 installer and the arm64 images of metal and kvm, which the x86-64 runners of the tiers
-  # cannot build. Nothing here builds the experimental Raspberry Pi 4's.
+  # The arm64 images need an arm64 runner; the tiers run on x86-64.
   arm64:
     if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-24.04-arm

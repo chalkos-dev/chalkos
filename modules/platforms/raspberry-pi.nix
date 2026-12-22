@@ -1,6 +1,5 @@
-# The Raspberry Pi 4 Model B, experimental: the drivers of the board, which its firmware's UEFI
-# describes with ACPI tables. The board's own installer carries this module too and has no
-# platform identity of its own.
+# Drivers for the Raspberry Pi 4 Model B (experimental), whose UEFI firmware describes the board
+# with ACPI tables. The board's installer uses this module too.
 { pkgs, ... }:
 let
   drivers = [

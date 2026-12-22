@@ -344,8 +344,8 @@ in
     chalkos.imageDirectory.checks = lib.mkIf (!config.boot.isContainer) [ check ];
     system.build.chalkosKernelModules = tree;
     system.build.chalkosKernelModulesCheck = check;
-    # UEFI describes the hardware. NixOS links the device trees of the arm64 kernel into the system,
-    # which would bring the kernel package back that the UKI on the ESP replaces.
+    # NixOS links the arm64 kernel's device trees into the system, which pulls in the whole kernel
+    # package. UEFI describes the hardware, so the images do without them.
     hardware.deviceTree.enable = lib.mkDefault false;
   };
 }

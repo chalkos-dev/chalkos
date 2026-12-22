@@ -9,16 +9,15 @@ The experimental `raspberry-pi-4` platform boots a Pi 4B through UEFI. The insta
 starts on a temporary USB stick. It writes the node image and the board's boot files to
 the microSD card. The Pi can then start without the installer.
 
-Installation, standalone boot and reboot were tested by hand on a Pi 4B. CI neither
-builds nor tests the images, and chalkos publishes none, so you build them yourself. The
-Raspberry Pi 5 is not supported, because its UEFI firmware is no longer maintained.
+Installation, standalone boot and reboot were tested by hand on a Pi 4B. The Raspberry Pi 5 is
+not supported, because its UEFI firmware is no longer maintained.
 
 !!! warning "Fewer protections than other platforms"
 
-    A Pi 4 has no TPM of its own, and without one the guide turns encryption off: anyone with the
-    disk can read the node's keys and data. Its firmware loads from the ESP, which nothing
-    verifies, and UEFI keeps its settings there too. Someone who can write to the disk can so
-    replace the firmware and every check it makes, Secure Boot's included. Do not keep secrets on it that matter elsewhere.
+    A Pi 4 has no TPM of its own, so this guide turns disk encryption off. Anyone with the disk can
+    read the node's keys and data. The board also loads its firmware and UEFI settings from that
+    disk without verifying them, so anyone who can write to it can turn Secure Boot off. Do not
+    store secrets on the node that you also use elsewhere.
 
 Use wired Ethernet, a display and a keyboard for the first boot. Allow at least 1 GiB
 for the installer and 16 GiB for the system disk. Writing the installer erases its
@@ -41,8 +40,8 @@ EFI binaries and the store against its hash tree. It compares the installer's fi
 with the pinned release. It also checks the node image's A/B partition definitions and
 the default TPM policy.
 
-The package `installer` is the arm64 installer for machines with UEFI of their own. It lacks the
-Pi's drivers and firmware, and a Pi 4 does not start from it.
+Use `raspberry-pi-4-installer`, not `installer`: a Pi 4 does not start from the generic arm64
+installer, which lacks the board's drivers and firmware.
 
 For [your own image flake](first-image.md), pass `system = "aarch64-linux";` to
 `chalkos.lib.mkImages` and set the image's `platform` to `raspberry-pi-4`. The Pi 4
@@ -59,7 +58,8 @@ and [sign the images](sign-images.md) for machines enforcing Secure Boot.
 ## Write the installer
 
 Write `pi4-installer/chalkos-raspberry-pi-4-installer.raw` to the USB stick. Use the custom image
-option in Raspberry Pi Imager and verify the write. Its file dialog shows a `.raw` file only under all files. Keep the node's entire
+option in Raspberry Pi Imager and verify the write. Its file dialog shows a `.raw` file only
+under all files. Keep the node's entire
 image directory on the workstation. The installer leaves the Pi's EEPROM unchanged.
 
 ## Firmware { #firmware }

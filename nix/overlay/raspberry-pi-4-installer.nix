@@ -19,7 +19,7 @@ runCommand "chalkos-raspberry-pi-4-installer"
       jq
       mtools
     ];
-    # The installer without the firmware, which the raspberry-pi check compares the image with.
+    # The installer before the firmware was added, for the raspberry-pi check.
     passthru = { inherit installer; };
   }
   ''

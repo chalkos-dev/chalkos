@@ -160,8 +160,8 @@ a lab run it there.
 
 ## Build images
 
-On an arm64 builder, the flake's packages `metal` and `kvm` are plain arm64 images and `installer`
-the arm64 installer. The development shell and chalklab run on x86-64 Linux.
+The development shell and chalklab run on x86-64 Linux. An arm64 builder builds the arm64 images,
+such as `nix build .#packages.aarch64-linux.metal`.
 
 A cluster's flake builds its images with `chalkos.lib.mkImages`, which returns each image by its
 name, and exposes them as packages. The repository's own flake exposes its test images, which

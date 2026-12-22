@@ -1,6 +1,5 @@
-# The checks an arm64 builder runs: the partition table the firmware sees and the image chalkctl
-# installs, of the arm64 installer and the metal and kvm images, which CI requires, and of the
-# experimental Raspberry Pi 4's, which CI does not run.
+# Checks of the finished arm64 disks: their partition table, EFI binaries, store and A/B layout.
+# They need an arm64 builder.
 { pkgs, images }:
 let
   types = pkgs.lib.importJSON ../../pkg/arch/gpt-types.json;
@@ -11,8 +10,7 @@ let
     paths = pkgs.chalkos.treeGoPaths;
     subPackages = [ "test/bootmedia" ];
   };
-  # A check whose script may call check <directory> <platform>, with an empty platform for an
-  # installer.
+  # The script calls check <image directory> <platform>. An installer has no platform: pass "".
   mediaCheck =
     name: script:
     pkgs.runCommand "chalkos-${name}"
@@ -67,9 +65,8 @@ in
     check ${board} ""
     check ${images.raspberry-pi-4} raspberry-pi-4
 
-    # The Pi 4 installer has the firmware on its ESP, where the board loads it, and in PIBOOT,
-    # from which the installer writes it to the node's disk, and is otherwise the installer it was
-    # made from.
+    # The board loads its firmware from the ESP. The installer copies the same files from PIBOOT to
+    # the node's disk. Without them, the ESP must equal that of the installer it was made from.
     cmp ${board.installer}/metadata.json ${board}/metadata.json
     esp ${board.installer} installer
     esp ${board} board

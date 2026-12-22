@@ -114,12 +114,12 @@ These limits hold in the current code, grouped by area.
 
 ### Platforms and development
 
-- arm64 images of `metal` and `kvm` are built and verified in CI, but no test boots one, and
-  chalklab runs on x86-64 alone. Releases carry x86-64 files only.
-- The experimental [Raspberry Pi 4 image](../build/raspberry-pi.md) needs board-specific UEFI firmware, which
-  the board's own installer carries. It was tested by hand on a Pi 4B, and CI does not build it.
+- CI builds and verifies the arm64 images but does not boot them. chalklab runs on x86-64 only, and
+  releases carry x86-64 files only.
+- The [Raspberry Pi 4 image](../build/raspberry-pi.md) is experimental and tested by hand.
 - Changing a node's platform is a reinstall: chalkd
   refuses an image of another platform than the one it runs, and translates
   config for its own.
-- The end-to-end checks run x86-64 images alone, and on a pull request only when a label asks for them; [Continuous integration](ci.md) lists the tiers.
+- The end-to-end checks boot x86-64 images only. On a pull request they run when a label asks for
+  them; [Continuous integration](ci.md) lists the tiers.
 - The documentation is not versioned; it describes `main`.

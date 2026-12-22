@@ -202,21 +202,13 @@ nix run .#container-test -- --privileged
 
 ## arm64
 
-The job `arm64` runs on every ready pull request, every push to `main` and in the nightly run,
-beside the tiers, and feeds `result`. The tiers build on x86-64 runners alone, so this job builds
-the arm64 installer and the arm64 images of `metal` and `kvm` on an arm64 runner. It verifies their
-partition tables, EFI binaries and stores with a check that an arm64 builder also runs in a working
-tree. It boots none of them:
+The job `arm64` builds the arm64 installer and the `metal` and `kvm` images on an arm64 runner. It
+verifies their partition tables, EFI binaries and stores, but does not boot them. It runs on every
+ready pull request, on every push to `main` and at night, and `result` requires it. To run the same
+check on an arm64 builder:
 
 ```sh
 nix build --no-link -L .#checks.aarch64-linux.arm64-images
-```
-
-CI does not build the images of the experimental [Raspberry Pi 4](../build/raspberry-pi.md). After a
-change to them, build and verify them on an arm64 builder:
-
-```sh
-nix build --no-link -L .#checks.aarch64-linux.raspberry-pi
 ```
 
 ## Nightly run and failures

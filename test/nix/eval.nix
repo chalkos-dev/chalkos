@@ -1913,9 +1913,8 @@ in
       };
     };
   };
-  # The arm64 images: the serial port of the architecture, the KVM clock and no device trees, whose
-  # package is the kernel's, which no image's system may hold. The generic installer is free of the
-  # Raspberry Pi's drivers.
+  # What differs on arm64: the serial port's name, and the device trees that would pull the kernel
+  # package into the system. The generic installer stays free of Raspberry Pi drivers.
   testArm64 =
     let
       images = mkImages {
@@ -1970,8 +1969,8 @@ in
           installerDrivers = [ ];
         };
     };
-  # The Raspberry Pi 4's own installer needs the board's early drivers too. It must leave its own
-  # medium alone even on a board without a TPM.
+  # The Raspberry Pi 4 and its installer both need the board's early drivers. The installer must
+  # leave its own medium alone even on a board without a TPM.
   testRaspberryPi =
     let
       images = mkImages {

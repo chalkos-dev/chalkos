@@ -107,9 +107,8 @@ and the install creates VAR in the rest of the disk, so the disk must be larger 
 
 ## Create the VM
 
-The settings and examples below are for x86-64 VMs. An arm64 host needs another machine type and
-UEFI firmware, and the project has not tested a VM of the arm64 `kvm` image, whose console is
-`ttyAMA0`.
+The settings and examples are for x86-64 VMs. An arm64 VM needs another machine type and UEFI
+firmware, and its console is `ttyAMA0`.
 
 Every hypervisor below gives the VM the same settings:
 

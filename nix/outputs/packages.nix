@@ -51,7 +51,6 @@ in
             name = "kvm";
             platform = "kvm";
           }
-          # Experimental: CI neither builds nor tests it.
           {
             name = "raspberry-pi-4";
             platform = "raspberry-pi-4";
