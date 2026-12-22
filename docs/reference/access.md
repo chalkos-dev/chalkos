@@ -100,6 +100,8 @@ image's flavor and the mode as for any call, then the Console column in place of
 - RunDiagnostic runs the diagnostics of readers, and those of operators on an image with the
   console's actions on. Any other diagnostic fails with
   `the diagnostic <name> needs the <role> role`.
+- HookService's Run runs the image's read hooks. A write hook fails with `PERMISSION_DENIED` and
+  `the console may not run write hook <name>`.
 
 chalkd serves the socket only on an image built with
 [`chalkos.console.enable`](image-options.md#chalkosconsoleenable) set to true, the default.
