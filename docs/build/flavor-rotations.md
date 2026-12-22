@@ -40,7 +40,9 @@ and what the finish waits for:
 
 The nodes `each` leaves out still get their materials in every phase, side by side, once the nodes
 in turn are through. A node's hooks run only when its materials change, so in the accept, the
-switch and the finish; the refresh, which delivers no new value, runs `refresh` instead. `gate`
+switch and the finish; the refresh, which delivers no new value, runs `refresh` instead. A node that
+receives only a leaf of a rotated CA, and no material of the rotation, differs: it gets its new leaf
+in the refresh, and its hooks run then. `gate`
 and `before` answering `RETRY` or `DENIED` keep the rotation waiting for the node, until
 `chalkctl rotate --timeout`. A hook of `hooks` that answers `DENIED`, or fails, stops the rotation
 at the node; `chalkctl rotate <target> --resume` continues it. `done` works as in phases.
