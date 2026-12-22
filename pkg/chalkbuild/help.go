@@ -103,7 +103,7 @@ const indexExample = `  chalkbuild push oci/node-metal-x86-64 ghcr.io/example/no
   chalkbuild index ghcr.io/example/node-metal:v1.5.0 \
     ghcr.io/example/node-metal:v1.5.0-x86-64 ghcr.io/example/node-metal:v1.5.0-arm64`
 
-// registryText is how push and pull reach a registry, which their long descriptions share.
+// registryText explains how the commands reach a registry. Their long descriptions include it.
 const registryText = `chalkbuild reads no cluster files, so the Mirror and Registry documents that tell nodes how to
 pull play no part here. chalkbuild authenticates with the credentials docker login stores in
 docker's config, or with its credential helpers. It reaches a
