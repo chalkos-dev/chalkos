@@ -612,6 +612,22 @@ func TestRollbackConfigNamesARefusalWhenAnEffectFails(t *testing.T) {
 	}
 }
 
+// TestRollbackConfigNamesAFailedSecondWriteWhenAnEffectFails checks that the error of a rollback with
+// a failed effect also has the whole error of a second write that failed.
+func TestRollbackConfigNamesAFailedSecondWriteWhenAnEffectFails(t *testing.T) {
+	s, r := stagedServer(t, fixtureSchemas(t))
+	if _, err := sendConfig(s, nextConfig); err != nil {
+		t.Fatal(err)
+	}
+	write(t, slot.Previous(slot.Dir(s.Loader.Slots, stagedImage)), "")
+	r.Rules = append([]tooltest.Rule{{Prefix: "systemctl try-restart demo.service", Err: errors.New("exit status 1")}}, r.Rules...)
+	_, err := sendRollback(s, hashOf(t, baseConfig))
+	if err == nil || !strings.Contains(err.Error(), "the delivery is applied") ||
+		!strings.Contains(err.Error(), "but writing the config slot of the image 333333333333 staged in the inactive slot failed") || !strings.HasSuffix(err.Error(), "; deliver the config again to write it") {
+		t.Errorf("err = %v, want the failed restart and the failed write", err)
+	}
+}
+
 // TestConsoleRollbackKeepsTheStagedSlot checks that a rollback from the console only affects the
 // running image. The console has no admin credentials, so it must not change the staged image's
 // slot or the pending config, which only an admin's delivery may write.

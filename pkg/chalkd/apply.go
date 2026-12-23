@@ -375,6 +375,8 @@ func (d *delivery) commitWith(ctx context.Context, second secondWrite) (_ *nodev
 	}
 	if err != nil {
 		lost := &nodev1.ApplyConfigResponse{}
+		// The rollback fails anyway, so a failed second write is an error with all it did.
+		second.rollback = false
 		if werr := second.write(ctx, d.s, d.stored.Version, d.msg.FallbackSecret, lost); werr != nil {
 			err = fmt.Errorf("%w; %w", err, werr)
 		} else if len(lost.Warnings) > 0 {
