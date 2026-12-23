@@ -179,8 +179,9 @@ chalkd[812]: rejected peer w1 (issuer chalkos node issuer lab 2026-12): issued 2
 ```
 
 A call admitted before the list arrived, such as a stream of `Logs` or an install, would outlive
-that check. So when a newer list arrives, chalkd closes every open connection whose certificate
-the list now refuses, and logs it:
+that check. So when the node's trust changes, chalkd makes the same checks for every open
+connection. It closes those whose certificate a list now refuses, or whose cluster CA or node issuer
+the node no longer trusts, as after a rotation, and logs it:
 
 ```text
 chalkd[812]: closed 2 connections authenticated as w1: issued 2026-11-20T10:02:44Z, before the cutoff 2026-12-04T09:14:00Z (revocations v2)
