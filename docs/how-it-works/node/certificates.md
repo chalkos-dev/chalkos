@@ -308,7 +308,9 @@ rotation's finish accepts node peers of the new node issuer alone.
 ## Material CAs can be cross-signed too
 
 A flavor's `x509-ca` material rotates in the same four phases, and its holders serve certificates of
-the new CA from the switch. A client that trusts the old CA alone, such as a kubeconfig issued before
+the new CA from the switch. A node that receives a leaf of the CA but not the CA itself, such as a
+client of the service, gets a leaf of the new CA in the refresh. The holders accept its old one until
+the finish. A client that trusts the old CA alone, such as a kubeconfig issued before
 the rotation, would stop verifying them until it is refreshed. A material whose declaration sets
 `crossSign` closes that gap as the cluster CA does: from the begin to the finish, the secrets file
 records the new CA cross-signed by the old one in `rotation.crossSigned`, under the material's name,
