@@ -27,9 +27,10 @@ Five ideas carry the chain:
   With Secure Boot on, the firmware starts only what that key signed: systemd-boot and the UKI.
 - One signature covers the whole image. The UKI's command line names the root hash of the store,
   and dm-verity checks every block the node reads from the store against it.
-- The TPM ties the disks to that chain. It seals the keys of STATE and VAR to PCR 7, the
-  measurement of the Secure Boot state. The keys unseal on this machine alone, and only under
-  the Secure Boot keys of the install.
+- The TPM ties the disks to that chain. With the encryption mode `tpm2`, the default, it seals
+  the keys of STATE and VAR to PCR 7, the measurement of the Secure Boot state. The keys unseal
+  on this machine alone, and only under the Secure Boot keys of the install. A partition with
+  the mode `none` is not encrypted.
 - STATE holds what makes the machine this node: its config, its node key and certificate, the
   certificates of the cluster CAs and the marker `installed`. chalkd reads the marker to pick its
   mode.
@@ -144,8 +145,9 @@ change to the next part would meet.
    line.
    { data-lit="sdboot f-start firmware t-uki" data-set="uki=trusted" data-text="uki-note='verified; usrhash='" }
 4. The command line's `usrhash=` names the root hash of the store. The initrd finds the
-   partitions of slot A by UUIDs that derive from the hash, opens them with dm-verity and mounts
-   the store read-only. Every block the node reads from the store is now checked.
+   partitions of the image's slot, here slot A, by UUIDs that derive from the hash. It opens
+   them with dm-verity and mounts the store read-only. Every block the node reads from the store
+   is now checked.
    { data-lit="uki t-store" data-set="store=active" data-text="store-note='open, read-only'" }
 5. `chalkos-state.service` asks the TPM for the key of STATE. PCR 7 holds the value the key was
    sealed to at the install, so the TPM releases it. The unit unlocks STATE, checks its file
@@ -276,6 +278,8 @@ Answer each question before you open it.
     Their keys are sealed by the TPM of the machine the disk came from, and the other TPM never
     held them, whatever its PCR 7 says. The console asks for the recovery key or the password,
     which the thief lacks. With the fallback `none`, nothing opens the two partitions at all.
+    This holds for the encryption mode `tpm2`, the default. The thief reads a partition whose
+    mode is `none`, which is why `chalkctl validate` warns about a STATE without encryption.
 
 ??? question "A firmware update adds entries to dbx. The node reboots. What does the operator find?"
 

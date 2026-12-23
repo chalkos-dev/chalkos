@@ -101,7 +101,7 @@ describes both ways and the two modes. `chalkctl install` checks the fingerprint
 the console, as [A node in maintenance mode is trusted by its
 fingerprint](security.md#a-node-in-maintenance-mode-is-trusted-by-its-fingerprint) explains. It
 sends the node its config and its certificates. The materials it is to hold follow with the
-cluster's first `chalkctl config apply`. A machine that runs the
+first `chalkctl config apply` that reaches the node. A machine that runs the
 installer also receives the image the cluster files name for it. chalkd lays out the disk, seals
 STATE to the TPM and marks the node installed. The node then reboots into normal mode.
 

@@ -78,9 +78,10 @@ step, ask what the node holds if the delivery stops there.
    renderer or a check that fails stops the delivery here, and chalkd discards the staged files.
    This is the last step that can refuse.
    { data-set="render=trusted staging=written baseline=written" data-text="staging-note='new files' baseline-note='the state before this delivery'" }
-6. chalkd makes the config's storage changes, of which this delivery has none, and writes the
-   config slot: a new directory on STATE, then one rename of the slot's link. The config it
-   replaces stays as the slot's previous config. A reboot from here on boots the new config.
+6. chalkd makes the config's storage changes, of which this delivery has none, and applies the
+   node's identity, which holds its hostname and network. It then writes the config slot: a new
+   directory on STATE, then one rename of the slot's link. The config it replaces stays as the
+   slot's previous config. A reboot from here on boots the new config.
    { data-set="slot=active" data-text="slot-note='new config; the old one is kept'" }
 7. chalkd writes the documents for the units granted their kinds below `/run/chalkos/config`. It
    then swaps each output's link to the staged files. A swap is one rename, so a unit reads the
@@ -103,8 +104,11 @@ step, ask what the node holds if the delivery stops there.
 
 </div>
 
-Steps 1 to 5 change nothing that a service reads. Step 6 is one rename. Steps 7 and 8 can fail,
-and the node then runs the new config with work left to do.
+Steps 1 to 5 change nothing that a service reads. Step 6 changes the node and ends in one
+rename. A failure before the rename leaves the old config in the slot, with a storage change or
+the identity already applied. A boot then applies the old config whole, and a retry applies the
+new one again. Steps 7 and 8 can fail too, and the node then runs the new config with work left
+to do.
 
 ### Choose what the delivery carries
 

@@ -25,6 +25,17 @@
     return b;
   }
 
+  // keepFocus runs change. If the control that had the focus is gone or disabled afterwards, the
+  // focus moves to the first of next() that can take it, so the keyboard stays in the box.
+  function keepFocus(box, change, next) {
+    const had = box.contains(document.activeElement);
+    change();
+    const now = document.activeElement;
+    if (!had || (box.contains(now) && !now.disabled)) return;
+    const to = next().find((control) => control && !control.disabled);
+    if (to) to.focus();
+  }
+
   const words = (value) => (value || "").split(/\s+/).filter(Boolean);
 
   // pairs reads "a=b c='d e'" into [["a", "b"], ["c", "d e"]].
@@ -131,8 +142,10 @@
           text.push(...pairs(item.dataset.text));
         }
       });
-      back.disabled = at === 0;
-      next.disabled = at === items.length - 1;
+      keepFocus(bar, () => {
+        back.disabled = at === 0;
+        next.disabled = at === items.length - 1;
+      }, () => [next, back]);
       const own = pairs(items[at].dataset.set).map((p) => p[0]);
       apply(figure, {
         set,
@@ -239,14 +252,25 @@
     return "";
   }
 
-  // The steps a node goes through in an upgrade or a reboot, as the engine's lines tell them.
+  // The steps a node goes through in an upgrade or a reboot, as the engine's lines tell them:
+  // the lines a step shows in, and which of a node's lines passes it. A step of several hooks is
+  // passed with its last one. The node is held once it goes on to activate or to reboot, and
+  // released once its last afterReboot hook answers OK.
+  const first = (re) => (texts) => texts.findIndex((t) => re.test(t));
+  const last = (re, texts) => texts.reduce((at, t, i) => (re.test(t) ? i : at), -1);
   const phases = [
-    ["staged", /^installed /],
-    ["held", /^beforeReboot .*: OK\b/],
-    ["activated", /^activated /],
-    ["rebooting", /^rebooting /],
-    ["healthy", /found healthy/],
-    ["released", /^afterReboot .*: OK\b/],
+    ["staged", /^installed /, first(/^installed /)],
+    ["held", /^beforeReboot /, (texts) => {
+      const on = texts.findIndex((t) => /^(activated|rebooting) /.test(t));
+      return on < 0 ? -1 : last(/^beforeReboot /, texts.slice(0, on));
+    }],
+    ["activated", /^activated /, first(/^activated /)],
+    ["rebooting", /^rebooting /, first(/^rebooting /)],
+    ["healthy", /found healthy/, first(/found healthy/)],
+    ["released", /^afterReboot /, (texts) => {
+      const at = last(/^afterReboot /, texts);
+      return at >= 0 && answerOf(texts[at]) === "ok" ? at : -1;
+    }],
   ];
 
   function answerOf(text) {
@@ -268,12 +292,16 @@
     const tiles = el("div", "course-tiles");
     const tile = {};
     const pips = {};
+    // For each node, the number of its lines that must show before each step counts as passed.
+    const passed = {};
     [""].concat(parsed.nodes).forEach((name) => {
       const t = el("div", "course-tile");
       t.append(el("span", "course-tile__name", name || "run"));
       if (name && used.length) {
         const row = el("ol", "course-pips");
         pips[name] = used.map(([phase]) => row.appendChild(el("li", "course-pip", phase)));
+        const texts = parsed.lines.filter((l) => l.lane === name).map((l) => l.text);
+        passed[name] = used.map(([, , at]) => at(texts) + 1);
         t.append(row);
       }
       t.append(el("span", "course-tile__line"));
@@ -300,7 +328,7 @@
         t.lastChild.textContent = last || "waits";
         if (name) t.dataset.state = last ? nodeState(mine.map((l) => l.text).reverse().find(nodeState) || "") : "";
         (pips[name] || []).forEach((pip, i) => {
-          const done = mine.some((l) => used[i][1].test(l.text));
+          const done = passed[name][i] > 0 && mine.length >= passed[name][i];
           pip.classList.toggle("is-done", done);
           if (done) pip.setAttribute("aria-label", used[i][0] + ", done");
           else pip.removeAttribute("aria-label");
@@ -318,9 +346,11 @@
       }));
       log.scrollTop = log.scrollHeight;
       count.textContent = shown + " of " + parsed.lines.length + " lines";
-      back.disabled = shown === 0;
-      next.disabled = shown === parsed.lines.length;
-      reset.disabled = shown === 0;
+      keepFocus(bar, () => {
+        back.disabled = shown === 0;
+        next.disabled = shown === parsed.lines.length;
+        reset.disabled = shown === 0;
+      }, () => [next, reset, play]);
       if (shown === parsed.lines.length) stop();
     }
 
@@ -381,15 +411,17 @@
       says.textContent = path[path.length - 1].says || state.says || "";
       status.textContent = state.status || "";
       status.hidden = !state.status;
-      actions.replaceChildren(...(state.actions || []).map((action) => {
-        const b = button(action.label, "course-btn course-btn--primary");
-        b.addEventListener("click", () => {
-          path.push({ state: action.to, label: action.label, says: action.says });
-          show();
-        });
-        return b;
-      }));
-      back.disabled = reset.disabled = path.length === 1;
+      keepFocus(box, () => {
+        actions.replaceChildren(...(state.actions || []).map((action) => {
+          const b = button(action.label, "course-btn course-btn--primary");
+          b.addEventListener("click", () => {
+            path.push({ state: action.to, label: action.label, says: action.says });
+            show();
+          });
+          return b;
+        }));
+        back.disabled = reset.disabled = path.length === 1;
+      }, () => [actions.firstElementChild, reset]);
       taken.textContent = path.slice(1).map((p) => p.label).join(" → ");
       apply(figure, {
         set: Object.entries(state.set || {}),

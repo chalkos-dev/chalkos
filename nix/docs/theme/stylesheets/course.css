@@ -536,10 +536,23 @@
   }
 }
 
+/* On paper a container shows what its source holds: every step, every entry, the whole trail. */
 @media print {
   .course-bar,
   .course-chips,
-  .course-tiles {
+  .course-panel,
+  .course-tiles,
+  .course-sim__actions,
+  .md-typeset .course-trail ol.course-log {
     display: none;
+  }
+
+  .md-typeset .course-steps.is-enhanced > ol > li[hidden] {
+    display: list-item;
+  }
+
+  .md-typeset .course-explore.is-enhanced > dl[hidden],
+  .md-typeset .course-trail.is-enhanced > [hidden] {
+    display: block;
   }
 }

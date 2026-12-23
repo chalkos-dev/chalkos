@@ -36,8 +36,9 @@ Five ideas carry both mechanisms:
   boot.
 - PCR 7 holds one digest of the Secure Boot state: on or off, the four variables and the db entry
   that verified the boot binaries. It does not hold the binaries.
-- Each encrypted volume has two keyslots. The TPM opens the first only while PCR 7 holds the
-  value of the install. An operator opens the second at the console.
+- Each encrypted volume has a keyslot that the TPM opens only while PCR 7 holds the value of the
+  install. Unless the fallback is `none`, it has a second keyslot, which an operator opens at
+  the console.
 
 ### The keys and who holds each
 
@@ -258,7 +259,9 @@ Reinstall { data-lit="pcr7 tpm slot-tpm slot-fallback volume" }
 
 A refusal costs an operator's time and no data, as long as the node has a fallback. The console
 asks for the second key of STATE, then of VAR and of each volume, and the node boots on. With
-the fallback `none`, a refusal for STATE or VAR ends in a reinstall.
+the fallback `none`, nothing opens STATE or VAR after a refusal. The node boots again once the
+change is undone and PCR 7 holds the value of the install. A change that cannot be undone ends
+in a reinstall.
 
 Two more limits follow from what the TPM compares:
 

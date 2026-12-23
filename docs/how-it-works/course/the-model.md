@@ -140,7 +140,7 @@ carry trust and when.
    { data-lit="cluster-files chalkctl" }
 6. The machine boots the installer or the image and waits in maintenance mode. `chalkctl install`
    sends it its config and its certificates, and to an installer the image too. Its materials
-   follow with the first `chalkctl config apply`.
+   follow with the first `chalkctl config apply` that reaches it.
    { data-lit="chalkctl f-api chalkd" }
 7. chalkd lays out the disk and seals the keys of STATE and VAR to the TPM. This is the second
    trust anchor: the disk opens only on this machine, under these Secure Boot keys.

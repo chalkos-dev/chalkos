@@ -73,7 +73,8 @@ it already.
    records as applied on every node. Had node2 not answered, the phase would have stopped with
    an error that names the node and the command that continues. From this moment
    `chalkctl client new` issues from the new CA and puts both CAs into the file it writes. A
-   client file issued during the rotation therefore works before and after the finish.
+   client file issued from then on therefore works before and after the finish. One issued
+   earlier in the rotation still comes from the old CA, and ends with it.
    { data-lit="f-n2" data-set="n2-trust=trusted new-client=trusted f-new=trusted" data-text="n2-cas='cluster CAs: old and new' n2-cross='cross certificate: held' n2-serves='serves: certificate, issuer, cross' s-record-note='ca: accept, applied'" }
 5. The switch changes the secrets file alone. The new CA becomes the one that issues. Of the old
    CA the file keeps the certificate and drops the key, which only `<file>.prev` still holds. The
@@ -94,8 +95,8 @@ it already.
 7. Every party still reaches every other. The client file from before the rotation trusts the
    old CA alone. It follows a node's chain through the cross certificate, which the old CA
    signed, up to the root it holds. The node accepts the file's certificate, because its bundle
-   still holds the old CA. The file issued during the rotation trusts both CAs and stops at the
-   new one.
+   still holds the old CA. The file issued after the accept trusts both CAs and stops at the new
+   one.
    { data-lit="n1-cert n2-cert n1-trust n2-trust new-client f-new" data-set="old-client=trusted f-old=trusted" }
 8. The finish would remove the old CA, and the client file from before would stop working. So
    chalkctl asks the guard `clientCertificates` first. It prints `rotation lab/ca: the finish
@@ -108,7 +109,7 @@ it already.
    bundle again, now with one CA. A node refuses a bundle whose cluster CAs fail to verify its
    own certificate or the caller's. It takes this one because the refresh gave it a chain to the
    new CA. The nodes refuse the certificate of the client file from before, and that file can
-   no longer verify a node. The file issued during the rotation works on. It still trusts the
+   no longer verify a node. The file issued after the accept works on. It still trusts the
    old CA when it verifies a node, so after a leak of the old key it is issued again too. The
    record of the rotation is removed.
    { data-lit="chalkctl f-n1 f-n2 n1-cert n2-cert" data-set="old-client=refused f-old=absent s-record=empty" data-text="ctl-phase='rotation lab/ca is finished' s-ca-also='accepts: nothing else' s-record-note='none' n1-cas='cluster CAs: new' n2-cas='cluster CAs: new' n1-cross='cross certificate: none' n2-cross='cross certificate: none' n1-serves='serves: certificate, issuer' n2-serves='serves: certificate, issuer' old-reach='refused by every node'" }
@@ -357,11 +358,11 @@ Answer each question before you open it.
 
 ??? question "The key of the old cluster CA has leaked, and the operator finishes the rotation with --finish-now. Who is cut off, and what is still exposed?"
 
-    Every client file issued before the switch is cut off, also those of honest holders, and
-    whatever the thief issued with the old key. The client files issued during the rotation
-    still work. They are the exposed part: each trusts the old CA besides the new one when it
-    verifies a node, so the thief could pose as a node to it. chalkctl says so when the rotation
-    ends, and those files are issued again.
+    Every client file that the old CA issued is cut off, also those of honest holders, and
+    whatever the thief issued with the old key. The old CA issued until every node had applied
+    the accept. The client files issued after that still work. They are the exposed part: each
+    trusts the old CA besides the new one when it verifies a node, so the thief could pose as a
+    node to it. chalkctl says so when the rotation ends, and those files are issued again.
 
 ??? question "A node that holds the node issuer renews w1's certificate. One minute later the operator revokes w1, on a workstation whose clock runs two minutes behind that node's. Does the fresh certificate pass?"
 
@@ -417,6 +418,7 @@ cluster CA's key, how many cluster CA certificates each client file carries, whe
 issuer's key changed, and which CA issued the certificate of `during.json`. Then read the files:
 
 ```sh
+(
 cd /tmp/course-rotation
 jq '.rotation | del(.crossSigned)' site.json
 jq -c '.ca | {current: (.current | keys), accepted: (.accepted | map(keys))}' site.json
@@ -431,7 +433,10 @@ jq -c '[.trustGeneration, .revocations.version, .revocations.signature[0:12]]' \
 jq -r .ca.current.certificate site.json > new-ca.pem
 jq -r .certificate during.json | openssl verify -CAfile new-ca.pem
 jq -r .certificate before.json | openssl verify -CAfile new-ca.pem
+)
 ```
+
+The parentheses keep the shell in the checkout, where the later commands run.
 
 ??? success "What the rotation printed and what the files hold"
 

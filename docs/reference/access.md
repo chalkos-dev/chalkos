@@ -32,8 +32,9 @@ caller without a certificate may install it and run every diagnostic.
 
 ## Methods
 
-chalkd checks the certificate first, then the mode, then the role. A method chalkd does not serve
-fails with `UNIMPLEMENTED` and `<method> is not served`. A
+chalkd checks the certificate first, then the mode, then the role. A method that neither service
+has fails before these checks, with `UNIMPLEMENTED` and `procedure "<method>" not registered`.
+A path outside the two services gets HTTP 404. A
 certificate that does not chain to a cluster CA the node trusts at that moment fails with
 `the client certificate does not verify against the cluster CAs the node trusts: ...`, whatever the
 mode, so a client the node refuses does not learn the mode. A method called in a mode it is not
