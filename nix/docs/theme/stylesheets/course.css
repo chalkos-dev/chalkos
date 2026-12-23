@@ -68,6 +68,12 @@
   font-weight: 400;
 }
 
+/* Text with cf-mono alone takes the colour of a label. :where() keeps the rule below cf-label,
+   cf-sub and cf-note, so a second class still decides. */
+.course-figure :where(.cf-mono) {
+  fill: var(--md-default-fg-color);
+}
+
 .course-figure .cf-middle {
   text-anchor: middle;
 }
