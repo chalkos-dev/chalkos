@@ -22,6 +22,10 @@ runs, and the TPM releases the disk keys only under the Secure Boot state the no
 under. This page also covers where each key lives, what the chain proves on bare metal and in a
 virtual machine, and what it does not prove yet. [Security model](security.md) covers each
 mechanism in more detail.
+[Boot, disks and the chain of trust](../course/boot-disks-and-the-chain-of-trust.md), a chapter
+of the course, steps through one boot along this chain.
+[Secure Boot and TPM sealing](../course/secure-boot-and-tpm-sealing.md), a deep dive of the
+course, covers the firmware's keys and what the TPM compares.
 
 ## Each stage verifies the next before it runs
 

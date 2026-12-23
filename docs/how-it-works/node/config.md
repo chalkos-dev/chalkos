@@ -32,6 +32,8 @@ files name the clusters' nodes and, for each, the address chalkctl reaches it at
 it runs and the files whose documents form its config. chalkctl checks the config against the
 node's image and delivers it. chalkd checks it again, keeps it on STATE for the image it is for
 and applies it at every boot of that image.
+[Config kinds](../course/config-kinds.md), a chapter of the course, follows one kind from its
+declaration in a module to a unit that reads its documents.
 
 ## A config document is an object of one kind
 

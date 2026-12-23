@@ -97,7 +97,7 @@ reaches the node through what its NixOS module declares:
 | Reactions to a change | `chalkos.effects` on the flavor's units and programs |
 | Background work | the flavor's own systemd units, which run its own binary |
 | Materials and the node credential | `chalkos.secrets.grantTo`, as systemd credentials of a unit |
-| A healthy boot | `chalkos.health.units`, and node health hooks in the descriptor |
+| A healthy boot | `chalkos.upgrade.healthUnits`, and node health hooks in the descriptor |
 | Facts of the image | `chalkos.flavorFacts`, as `flavor-facts.json` |
 
 `go list -deps ./cmd/chalkd` lists no package of `pkg/sdk`; keep it so.
