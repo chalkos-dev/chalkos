@@ -20,6 +20,8 @@ chalkd writes the image into the node's inactive slot and stages it there once t
 checker accepted the node's config. Activating the image gives its UKI a boot entry's name with a
 fixed number of tries. The node then boots the new image, and an image that does not become
 healthy is replaced by the one before. This page follows one node's upgrade.
+[Upgrades, rollback and runs](../course/upgrades-rollback-and-runs.md), a chapter of the course,
+teaches the same mechanism step by step.
 
 For recovery while chalkd answers but the cluster does not, `chalkctl upgrade <node>
 --recover` skips cluster version checks and flavor coordination. It still validates the image and

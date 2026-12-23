@@ -17,6 +17,9 @@ the API through which a node is installed and operated. Secure Boot and dm-verit
 the TPM covers the disks, and mutual TLS with the cluster's own certificate authority covers the
 API. [Chain of trust](trust.md) follows the three from the firmware to the API in one picture, and
 compares bare metal with virtual machines.
+Two pages of the course go one level below this one:
+[The node API](../course/the-node-api.md) follows one request through chalkd's checks, and
+[Sandboxes on a node](../course/sandboxes-on-a-node.md) compares the sandboxes side by side.
 
 ## A node trusts three anchors
 

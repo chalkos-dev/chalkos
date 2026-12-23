@@ -174,8 +174,7 @@ func TestApplyConfigRecordsNodeIssuerWithoutRestarts(t *testing.T) {
 	}
 }
 
-// Delivering the same materials again changes no file that a unit reads. Nothing restarts and no
-// flavor action runs.
+// Delivering the same materials again changes no file that a unit reads, so nothing restarts.
 func TestApplyConfigTheSameShareAgainDoesNothing(t *testing.T) {
 	s, r := materialsServer(t, true)
 	ms := labMaterials(t, false, "n1")
