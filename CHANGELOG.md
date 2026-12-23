@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.40.0](https://github.com/chalkos-dev/chalkos/compare/v0.39.0...v0.40.0) (2026-12-23)
+
+
+### Features
+
+* **rotation:** record when every node accepted the new values ([#629](https://github.com/chalkos-dev/chalkos/issues/629)) ([6c7f1a2](https://github.com/chalkos-dev/chalkos/commit/6c7f1a2aa84c336f37a4d718cfba893f230050ee))
+
+
+### Bug Fixes
+
+* **chalkd:** refuse write hooks on the console and close untrusted connections ([#625](https://github.com/chalkos-dev/chalkos/issues/625)) ([3cea902](https://github.com/chalkos-dev/chalkos/commit/3cea902012bf0dcfb472b47d69e88e052f22f5ef)), refs [#515](https://github.com/chalkos-dev/chalkos/issues/515)
+* **rotation:** renew leaves on nodes that do not hold the rotated CA ([#626](https://github.com/chalkos-dev/chalkos/issues/626)) ([ca8c13d](https://github.com/chalkos-dev/chalkos/commit/ca8c13dce3b991a8ae2775c11764eb45ca1a6130)), refs [#522](https://github.com/chalkos-dev/chalkos/issues/522)
+
 ## [0.39.0](https://github.com/chalkos-dev/chalkos/compare/v0.38.0...v0.39.0) (2026-12-22)
 
 
