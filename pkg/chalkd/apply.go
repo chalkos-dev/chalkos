@@ -458,9 +458,13 @@ func (d *delivery) apply(ctx context.Context) (_ *nodev1.ApplyConfigResponse, er
 	restarted, warnings, err := s.consume(ctx, d.fx, d.staged, activation, !d.keep, m.FallbackSecret, m.IgnoreReadiness)
 	if err != nil {
 		// The units' files are already written, so restart the units even though the effects
-		// failed.
-		if grantedChanged {
-			s.restartGranted(ctx, granted, nil)
+		// failed. They may have failed because ctx ended, so the restart gets its own time.
+		if grantedChanged && s.lifetime().Err() == nil {
+			restartCtx, cancel := deliveryContext(context.WithoutCancel(ctx), s.lifetime(), time.Now().Add(grantedRestartTimeout))
+			defer cancel()
+			if w := s.restartGranted(restartCtx, granted, nil); w != "" {
+				err = fmt.Errorf("%w; %s", err, w)
+			}
 		}
 		return nil, err
 	}
