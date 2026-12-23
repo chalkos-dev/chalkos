@@ -179,7 +179,7 @@ Each expression sees the variables of its place:
 | `cluster.name`, `cluster.nodes` | every node of the cluster with `node`'s fields, `role`, and in `constraints` `after` | everywhere but `roles`, `changes` and `status` |
 | `facts` | the `health.cluster` hooks' facts, merged by top-level field | `health.expect`, `expectDegraded` |
 | `stage.name`, `stage.versions` | the stage and the values its plan gave it | a stage's `select`, `requires` and `done` |
-| `rotation.target`, `rotation.phase`, `rotation.materials`, `rotation.switched`, `rotation.refreshed` | the material or group that rotates, the phase it is in, the materials it changes, and when the switch and the refresh were applied, timestamps | `rotations` |
+| `rotation.target`, `rotation.phase`, `rotation.materials`, `rotation.accepted`, `rotation.switched`, `rotation.refreshed` | the material or group that rotates, the phase it is in, the materials it changes, and when the accept, the switch and the refresh were applied, timestamps | `rotations` |
 | `flags` | the run's flags of the descriptor | everywhere but `status` |
 
 Two `health.cluster` hooks that give the same top-level fact fail the build.
