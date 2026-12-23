@@ -5,8 +5,8 @@ description: "Chapter 8 of the course: where an image extends chalkos, and how a
 
 # Extension points and flavors
 
-Chapter 8 of [the course](../index.md), and the last of Part 1. It takes about 45 minutes: 15 for
-this page and 30 for its readings. The homework is optional.
+Chapter 8 of [the course](../index.md), and the last one. It takes about 45 minutes: 15 for this
+page and 30 for its readings. The homework is optional.
 
 ## The problem
 
@@ -17,7 +17,7 @@ every image runs the same chalkd. Yet the run of chapter 7 moved a leader away b
 a node.
 
 That knowledge enters somewhere. This chapter shows where it enters, who calls it and when, and
-what keeps an extension's mistake from reaching a node. The two flavors of Parts 2 and 3 are built
+what keeps an extension's mistake from reaching a node. The Kubernetes and router flavors are built
 from these points alone.
 
 ## The picture
@@ -393,7 +393,7 @@ answer:
 
 ### Change: give acmedb a ready gate
 
-About 75 minutes. This is the capstone of Part 1. It adds a hook to a flavor, puts it into the
+About 75 minutes. This is the capstone of the course. It adds a hook to a flavor, puts it into the
 descriptor and proves the result with the simulator of chapter 7.
 
 acmedb reboots its next voter as soon as the one before is found healthy. A voter fresh from
@@ -509,13 +509,14 @@ The exercise is done when the second command passes for both scenarios.
 
 ## Next
 
-Part 1 ends here. The other parts of the course each take one project built on these points, and
-are not written yet:
+The course ends here. Two flavors are built on these points, and each explains itself on its own
+site:
 
-- Part 2 follows chalkos-k8s, a flavor with an agent, materials and rotations. Until it exists,
-  start with [How Kubernetes runs on a node](https://k8s.chalkos.dev/how-it-works/overview/).
-- Part 3 follows chalkos-router, a flavor from kinds, outputs, effects and hooks alone. Until it
-  exists, start with [How a router works](https://router.chalkos.dev/how-it-works/overview/).
+- [The course on chalkos-k8s](https://k8s.chalkos.dev/how-it-works/#the-course) follows a flavor
+  with an agent, materials and rotations. Its first chapter fills in this chapter's figure for
+  that flavor.
+- [How a router works](https://router.chalkos.dev/how-it-works/overview/) explains chalkos-router,
+  a flavor from kinds, outputs, effects and hooks alone.
 
 To go deeper from here:
 
