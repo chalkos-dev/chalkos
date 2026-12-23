@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.40.1](https://github.com/chalkos-dev/chalkos/compare/v0.40.0...v0.40.1) (2026-12-23)
+
+
+### Bug Fixes
+
+* **config:** let a rollback succeed if the staged image keeps its config ([#631](https://github.com/chalkos-dev/chalkos/issues/631)) ([6500333](https://github.com/chalkos-dev/chalkos/commit/65003330afcce4a527ad801bc1736b844c236562))
+* **upgrade:** check the fence before writing the config ([#632](https://github.com/chalkos-dev/chalkos/issues/632)) ([0a01c2c](https://github.com/chalkos-dev/chalkos/commit/0a01c2c5d4d01e83d1e89ca719d808c309970797)), refs [#553](https://github.com/chalkos-dev/chalkos/issues/553)
+
 ## [0.40.0](https://github.com/chalkos-dev/chalkos/compare/v0.39.0...v0.40.0) (2026-12-23)
 
 
