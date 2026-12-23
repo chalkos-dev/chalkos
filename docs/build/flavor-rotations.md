@@ -90,9 +90,11 @@ Four settings shape a guard:
   `spec.rotate.finishNow` pass the guard. Set it to false for a guard that keeps data readable:
   `--finish-now` then asks it like any other, and the finish waits until it answers `OK`.
 
-The guard's hook sees the CEL of the rotation's steps. `rotation.switched` and
-`rotation.refreshed` are when the switch and the refresh were applied, so a hook can tell what
-started before the switch. A flavor whose kubelets renew service-account tokens, and whose
+The guard's hook sees the CEL of the rotation's steps. `rotation.accepted`, `rotation.switched` and
+`rotation.refreshed` are when every node had applied the accept, the switch and the refresh. A hook
+can tell from them what started before the nodes accepted the new value, or before the switch. In a
+rotation that an older chalkctl or controller took through the accept, `rotation.accepted` is a time
+in the year 1. A flavor whose kubelets renew service-account tokens, and whose
 encryption key protects stored objects, declares:
 
 ```nix

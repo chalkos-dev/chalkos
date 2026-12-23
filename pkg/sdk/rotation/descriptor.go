@@ -81,7 +81,7 @@ func (x descriptorRotations) varsOf(r *Run) runVars {
 	}
 	v.cluster = map[string]any{"name": r.cluster, "nodes": list}
 	v.rotation = map[string]any{"target": rot.Target, "phase": string(rot.Phase), "materials": materials,
-		"switched": rot.Switched, "refreshed": rot.Refreshed}
+		"accepted": rot.Accepted, "switched": rot.Switched, "refreshed": rot.Refreshed}
 	return v
 }
 
