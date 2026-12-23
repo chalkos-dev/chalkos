@@ -17,8 +17,8 @@ course assigns them as reading, and each one stands alone.
 ## The course
 
 The course is for new contributors and for anyone who wants to know chalkos in depth. It assumes
-a reader who has written NixOS modules, administered Linux servers and, for the part on
-Kubernetes, run a cluster. It assumes nothing about chalkos.
+a reader who has written NixOS modules and administered Linux servers. It assumes nothing about
+chalkos.
 
 A chapter states a problem, shows the mechanism in a figure to step through, assigns sections
 of the mechanism pages, maps the mechanism to its code and ends with questions. It takes 35 to 50
@@ -31,12 +31,11 @@ minutes. Each chapter also has optional homework of three kinds:
 Most homework needs only a checkout of chalkos and Nix, because it runs against simulated nodes.
 An exercise that needs a virtual machine says so.
 
-The course has four parts, one for each project. Part 1, on this site, covers chalkos itself.
-The parts on [chalkos-k8s](https://k8s.chalkos.dev/),
-[chalkos-router](https://router.chalkos.dev/) and the
-[chalkos controller](https://controller.chalkos.dev/) build on it and are not written yet.
+The course covers chalkos itself. chalkos-k8s has
+[a course of its own](https://k8s.chalkos.dev/how-it-works/#the-course), which builds on this one
+and teaches how a flavor is built.
 
-Part 1 has eight chapters, to read in this order. Each one builds on the chapters before it.
+The course has eight chapters, to read in this order. Each one builds on the chapters before it.
 
 1. [The model](course/the-model.md): the three machines, and what each one holds.
 2. [From modules to an image](course/from-modules-to-an-image.md): what an image holds, how Nix
