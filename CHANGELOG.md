@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.40.2](https://github.com/chalkos-dev/chalkos/compare/v0.40.1...v0.40.2) (2026-12-23)
+
+
+### Bug Fixes
+
+* **sim:** check a released expectation of a run without a record ([#643](https://github.com/chalkos-dev/chalkos/issues/643)) ([ea426a7](https://github.com/chalkos-dev/chalkos/commit/ea426a7572c88d57eabb4df16fee364ef84d8682))
+
 ## [0.40.1](https://github.com/chalkos-dev/chalkos/compare/v0.40.0...v0.40.1) (2026-12-23)
 
 
