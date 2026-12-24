@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.40.3](https://github.com/chalkos-dev/chalkos/compare/v0.40.2...v0.40.3) (2026-12-23)
+
+
+### Bug Fixes
+
+* **chalkd:** restart granted units after a delivery's effects time out ([#654](https://github.com/chalkos-dev/chalkos/issues/654)) ([6039398](https://github.com/chalkos-dev/chalkos/commit/6039398a33089d2e8c29dcdb36c06bc962a54dd5)), refs [#513](https://github.com/chalkos-dev/chalkos/issues/513)
+* **docs:** give code-font figure text the label colour ([#647](https://github.com/chalkos-dev/chalkos/issues/647)) ([5eb54cc](https://github.com/chalkos-dev/chalkos/commit/5eb54ccdd7d5bbad092cb53b3e977ed3ea4678f7))
+* **pki:** set the authority key of a cross certificate ([#653](https://github.com/chalkos-dev/chalkos/issues/653)) ([abcdc9d](https://github.com/chalkos-dev/chalkos/commit/abcdc9d3d1fef9bac395fee579cee7d7c6e258eb)), refs [#638](https://github.com/chalkos-dev/chalkos/issues/638)
+
 ## [0.40.2](https://github.com/chalkos-dev/chalkos/compare/v0.40.1...v0.40.2) (2026-12-23)
 
 
