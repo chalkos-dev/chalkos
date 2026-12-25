@@ -261,10 +261,10 @@ func keepNodes(rec, old *Record) {
 	for i := range rec.Plan {
 		st := &rec.Plan[i]
 		same := i < len(old.Plan) && old.Plan[i].Stage == st.Stage
-		// A stage that ran keeps its state. A stage that was skipped because it was done is checked
-		// again, so that the nodes it moved to the rest stage go there again.
-		if same && old.Plan[i].State == Succeeded && old.Plan[i].Skipped == "" {
-			st.State = Succeeded
+		// A stage that started keeps its state. A stage that was skipped because it was done is
+		// checked again, so that the nodes it moved to the rest stage go there again.
+		if same && old.Plan[i].Skipped == "" {
+			st.State = old.Plan[i].State
 		}
 		for name, nr := range st.Nodes {
 			was := resumedNode(old, name)
@@ -367,16 +367,10 @@ func (e *Engine) settleTrial(ctx context.Context, name string, nr *NodeRecord, s
 		e.say("%s: config %s was rolled back by the node before the run confirmed it", name, version)
 		state = Pending
 	}
-	// Record that the delivered actions are still owed, because this resume can stop before its wave
-	// runs them.
-	step := ""
-	if n := e.nodes[name]; n != nil && n.policy != nil && st.GetConfigVersion() == version && len(n.policy.Phase(Delivered).Actions) > 0 {
-		state, step = Releasing, finishDelivery
-	}
 	e.mu.Lock()
 	if r := e.nodeRecord(name); r != nil {
-		r.State, r.Step = state, step
-		if state == Pending || state == Releasing {
+		r.State, r.Step = state, ""
+		if state == Pending {
 			r.Trial, r.Expect = nil, nil
 		}
 	}

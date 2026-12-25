@@ -108,30 +108,26 @@ func (e *Engine) waitRunning(ctx context.Context, n *node, coordinator, describe
 	return nil
 }
 
-// finishDelivery is the step of a node whose delivered actions run or are still owed.
-const finishDelivery = "finish-delivery"
-
-// deliveryActions runs the delivered actions once the gates passed and any trial is confirmed.
-// changed says that this run gave the node its config. Without it, the actions run only if the
-// node's record still owes them, after a lost answer or an interrupted action.
+// deliveryActions runs the delivered actions once the gates passed, unless the run leaves the
+// node's trial open. changed says that this run gave the node its config. A resume also runs them
+// for a node that has the config already, because the interrupted run may not have finished them.
+// chalkd answers an action that did finish from its stored result.
 func (e *Engine) deliveryActions(ctx context.Context, n *node, changed bool) error {
-	if n.policy == nil {
+	if n.policy == nil || !changed && e.req.Resume == nil {
 		return nil
 	}
 	spec := n.policy.Phase(Delivered)
 	if len(spec.Actions) == 0 {
 		return nil
 	}
-	if !changed {
-		e.mu.Lock()
-		r := e.nodeRecord(n.name)
-		owed := r != nil && r.Step == finishDelivery
-		e.mu.Unlock()
-		if !owed {
-			return nil
-		}
+	e.mu.Lock()
+	r := e.nodeRecord(n.name)
+	open := r != nil && r.State == Trial
+	e.mu.Unlock()
+	if open {
+		return nil
 	}
-	return e.phaseActions(ctx, n, Delivered, spec, finishDelivery)
+	return e.phaseActions(ctx, n, Delivered, spec, "finish-delivery")
 }
 
 // deliveredUntil returns when to stop retrying the delivered gates of a node without a trial. This
