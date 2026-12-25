@@ -148,7 +148,7 @@ func (e *Engine) finishDeliveries(ctx context.Context, names []string) error {
 			e.markFailed(ctx, n, err)
 			return err
 		}
-		if err := e.mark(ctx, n, Pending, ""); err != nil {
+		if err := e.mark(ctx, n, Done, ""); err != nil {
 			return err
 		}
 	}

@@ -30,7 +30,7 @@ func deliverAll(c *simnode.Cluster) Request {
 
 // resumeOn resumes rec with a new engine on the same cluster and store. versions are the configs
 // that an upgrade gives its nodes with the image.
-func resumeOn(t *testing.T, c *simnode.Cluster, e *Engine, d []byte, req Request, rec *Record, versions map[string]string) (*Record, error) {
+func resumeOn(t *testing.T, c *simnode.Cluster, e *Engine, d []byte, req Request, rec *Record, versions map[string]string) error {
 	t.Helper()
 	_, e2, out := acmeLab(t, d)
 	e2.Nodes, e2.Dial, e2.Store = c, c.Dial, e.Store
@@ -46,7 +46,7 @@ func resumeOn(t *testing.T, c *simnode.Cluster, e *Engine, d []byte, req Request
 		err = e2.Run(ctx)
 	}
 	t.Logf("resume: %v\n%s", err, out)
-	return e2.Record(), err
+	return err
 }
 
 func giveConfigs(t *testing.T, e *Engine, versions map[string]string) {
@@ -74,7 +74,6 @@ func TestDeliveredActions(t *testing.T) {
 			testwait.Bubble(t, func(t *testing.T) {
 				d := reserving(t)
 				c, e, out, _ := stagesLab(t, d, desiredConfig, stagesNode(t, "cp1", 9, d))
-				e.FrontEnd = &stageFront{e: e}
 				req := deliverAll(c)
 				req.Until = tt.until
 				if _, err := runAll(t, e, req); err != nil {
@@ -97,12 +96,11 @@ func TestResumeRetriesADeniedRelease(t *testing.T) {
 		cp1 := stagesNode(t, "cp1", 9, d)
 		cp1.Script = map[string][]string{"uncordon": {"OK", "DENIED acmedb/BUSY busy", "OK"}}
 		c, e, _, _ := stagesLab(t, d, desiredConfig, cp1)
-		e.FrontEnd = &stageFront{e: e}
 		rec, err := runAll(t, e, deliverAll(c))
 		if err == nil {
 			t.Fatal("the first run went through")
 		}
-		if _, err := resumeOn(t, c, e, d, deliverAll(c), rec, nil); err != nil {
+		if err := resumeOn(t, c, e, d, deliverAll(c), rec, nil); err != nil {
 			t.Errorf("the resume got the stored answer: %v", err)
 		}
 		// The first run reserved and was denied the release, and the resume released.
@@ -120,7 +118,6 @@ func TestResumeReservesForASecondDelivery(t *testing.T) {
 		cp1, cp2 := stagesNode(t, "cp1", 9, d), stagesNode(t, "cp2", 9, d)
 		cp2.Script = map[string][]string{"uncordon": {"FAILED broken", "OK"}}
 		c, e, _, _ := stagesLab(t, d, desiredConfig, cp1, cp2)
-		e.FrontEnd = &stageFront{e: e}
 		rec, err := runAll(t, e, deliverAll(c))
 		if err == nil {
 			t.Fatal("the first run went through")
@@ -129,7 +126,7 @@ func TestResumeReservesForASecondDelivery(t *testing.T) {
 		cp1.Activation = &nodev1.ConfigActivation{State: nodev1.ActivationState_ACTIVATION_STATE_FAILED, TargetVersion: "v2"}
 		unlock()
 		before := len(c.Events())
-		if _, err := resumeOn(t, c, e, d, deliverAll(c), rec, nil); err != nil {
+		if err := resumeOn(t, c, e, d, deliverAll(c), rec, nil); err != nil {
 			t.Fatal(err)
 		}
 		events := c.Events()[before:]
@@ -158,10 +155,10 @@ func TestResumeFinishesADoneStage(t *testing.T) {
 		cp1.Facts = map[string]any{"member": true, "leader": false}
 		unlock()
 		before := len(c.Events())
-		if _, err := resumeOn(t, c, e, d, deliverAll(c), rec, nil); err != nil {
+		if err := resumeOn(t, c, e, d, deliverAll(c), rec, nil); err != nil {
 			t.Fatalf("the resume is stuck: %v", err)
 		}
-		// The first event is the release of the patch stage, before the rest stage reserves again.
+		// The first event is the release of the patch stage, before the final stage reserves again.
 		events := slices.DeleteFunc(c.Events()[before:], func(ev string) bool {
 			return !strings.HasPrefix(ev, "hook uncordon") && !strings.HasPrefix(ev, "apply")
 		})
@@ -179,8 +176,7 @@ func TestResumedUpgradeReleasesNothing(t *testing.T) {
 		d := []byte(strings.Replace(string(stagesDescriptor(t, "t")), `"afterReboot"`, `"delivered"`, 1))
 		w1, w2 := stagesNode(t, "w1", 1, d), stagesNode(t, "w2", 1, d)
 		w2.Unhealthy = true
-		c, e, _, req := stagesLab(t, d, `{"name": "all", "select": "true", "image": "desired", "config": "desired",
-			"order": [{"select": "node.name == 'w1'"}, {"select": "true"}]}`, w1, w2)
+		c, e, _, req := stagesLab(t, d, workersStage, w1, w2)
 		versions := map[string]string{"w1": "v2", "w2": "v2"}
 		planned, err := e.Plan(t.Context(), req)
 		if err != nil {
@@ -198,7 +194,7 @@ func TestResumedUpgradeReleasesNothing(t *testing.T) {
 		unlock := c.Lock()
 		w1.Version, w2.Version, w2.Unhealthy = "v2", "v2", false
 		unlock()
-		if _, err := resumeOn(t, c, e, d, req, e.Record(), versions); err != nil {
+		if err := resumeOn(t, c, e, d, req, e.Record(), versions); err != nil {
 			t.Fatal(err)
 		}
 		if got := callsOf(c, "uncordon"); len(got) != 0 {

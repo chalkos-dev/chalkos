@@ -398,6 +398,7 @@ names them:
 | `ensure-delivered` | the config version with its activation finished, or a trial of it | `ApplyConfig`, on trial for an ordered coordinator |
 | `delivered` | the flavor's `delivered` gates pass | wait until the trial's deadline, then roll back |
 | `ensure-confirmed` | no trial, the config version runs | `ConfirmConfig` over a new connection |
+| `finish-delivery` | (recorded) | the flavor's `delivered` actions, such as a release of what `beforeDelivery` reserved |
 
 A flavor's constraint, such as a database's rule that its nodes run at most one minor version
 apart, bounds how far apart the versions its

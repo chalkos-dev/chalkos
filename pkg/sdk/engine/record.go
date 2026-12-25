@@ -349,8 +349,8 @@ type NodeRecord struct {
 	// Holds counts the holds of the node that the run started. The current hold's steps have the
 	// count in their names.
 	Holds int `json:"holds,omitempty"`
-	// Unreleased is set from the start of a live delivery until its delivered actions have run, if
-	// the node's policy has such actions.
+	// Unreleased says that a live delivery of the run still needs its delivered actions. It is set
+	// once the beforeDelivery gates passed.
 	Unreleased bool `json:"unreleased,omitempty"`
 	// Releases counts how often the node's delivered actions ended, with success or not. The names of
 	// the delivery phases' steps have the next number from 2 on.
