@@ -524,6 +524,9 @@ func (e *Engine) beginStage(ctx context.Context) (bool, error) {
 	e.mu.Lock()
 	st.State = Running
 	for name, nr := range st.Nodes {
+		if nr.Delivery == "" {
+			nr.Stage = number
+		}
 		nr.Delivery = e.nodeDelivery(st, name)
 		// In a planned stage, the stage's own order decides which nodes go first. In any other
 		// stage, the plan's waves decide.
@@ -591,6 +594,8 @@ func (e *Engine) toRest(names []string) {
 	if len(names) == 0 {
 		return
 	}
+	// Keep each node's record, because a resumed run may have left the node held or rebooting.
+	kept := map[string]*NodeRecord{}
 	last := len(e.rec.Plan) - 1
 	rest := names
 	if e.rec.Plan[last].Stage == orchestration.RestStage && last > e.at {
@@ -601,20 +606,13 @@ func (e *Engine) toRest(names []string) {
 				}
 			}
 		}
+		maps.Copy(kept, e.rec.Plan[last].Nodes)
 		e.rec.Plan = e.rec.Plan[:last]
 		e.planners = e.planners[:last]
 	}
-	// Keep each node's record, because a resumed run may have left the node held or rebooting.
-	kept := map[string]*NodeRecord{}
-	for _, st := range e.rec.Plan[e.at:] {
-		for name, nr := range st.Nodes {
-			if slices.Contains(rest, name) && kept[name] == nil {
-				kept[name] = nr
-			}
-		}
-	}
 	skipped := &e.rec.Plan[e.at]
 	for _, name := range names {
+		kept[name] = skipped.Nodes[name]
 		delete(skipped.Nodes, name)
 	}
 	skipped.Waves = [][]string{}

@@ -337,8 +337,11 @@ type NodeRecord struct {
 	Architecture string `json:"architecture,omitempty"`
 	// Delivery is how the node's stage of a plan changes it, set once the stage has started. It is
 	// "reboot" for another image, or "live" for config only.
-	Delivery string    `json:"delivery,omitempty"`
-	State    NodeState `json:"state"`
+	Delivery string `json:"delivery,omitempty"`
+	// Stage is the number of the plan's stage in which the node's steps started. The node keeps it
+	// if a resume moves it to the rest stage. The names of its steps have the number from 2 on.
+	Stage int       `json:"stage,omitempty"`
+	State NodeState `json:"state"`
 	// Step is the node's current ensure step, for example "ensure-booted".
 	Step string `json:"step,omitempty"`
 	// Held is set while the node's policy holds it, from the hold until the release.

@@ -256,7 +256,8 @@ func planNodes(rec *Record) map[string]*NodeRecord {
 // keepNodes copies each node's state from old, the resumed run, into rec's plan. Only the role
 // comes from rec. The state stays until reconcile settles it, so that the next resume has what it
 // needs if this one fails before that. For a stage that old's plan also has, the node's state and
-// the stage's state come from that stage. Otherwise planNodes chooses the node's record.
+// the stage's state come from that stage, or from the rest stage if old moved the node there.
+// Otherwise planNodes chooses the node's record.
 func keepNodes(rec, old *Record) {
 	for i := range rec.Plan {
 		st := &rec.Plan[i]
@@ -269,7 +270,7 @@ func keepNodes(rec, old *Record) {
 		for name, nr := range st.Nodes {
 			was := resumedNode(old, name)
 			if same {
-				was = old.Plan[i].Nodes[name]
+				was = cmp.Or(old.Plan[i].Nodes[name], old.Plan[len(old.Plan)-1].Nodes[name])
 			}
 			if was != nil {
 				kept := *was
