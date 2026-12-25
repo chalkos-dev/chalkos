@@ -525,8 +525,10 @@ func TestResumeInTheRestStageReplaysHooks(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		d := stagesDescriptor(t, "t")
 		cp1, w1 := stagesNode(t, "cp1", 1, d), stagesNode(t, "w1", 1, d)
-		c, e, out, req := stagesLab(t, d, `{"name": "coordinators", "select": "role.coordinator", "image": "desired", "config": "desired", "done": "cluster.nodes.all(n, !n.status.acmedb.leader)"},
+		c, e, out, req := stagesLab(t, d, patchStage+`,
+			{"name": "coordinators", "select": "role.coordinator", "image": "desired", "config": "desired", "done": "cluster.nodes.all(n, !n.status.acmedb.leader)"},
 			{"name": "workers", "select": "!role.coordinator", "image": "desired", "config": "desired", "done": "cluster.nodes.exists(n, !n.status.acmedb.member)"}`, cp1, w1)
+		e.FrontEnd = &stageFront{e: e}
 		stopAfterUncordon := func(node string) context.Context {
 			ctx, cancel := context.WithCancel(t.Context())
 			c.OnEvent = func(ev simnode.Event) {
@@ -539,6 +541,7 @@ func TestResumeInTheRestStageReplaysHooks(t *testing.T) {
 		resume := func(ctx context.Context, rec *Record) (*Record, error) {
 			_, next, _ := acmeLab(t, d)
 			next.Nodes, next.Dial, next.Store, next.Say = c, c.Dial, e.Store, out.say
+			next.FrontEnd = &stageFront{e: next}
 			req.Resume = rec
 			return resumeIn(ctx, next, req)
 		}
