@@ -80,7 +80,7 @@ func TestDeliveredActions(t *testing.T) {
 				if _, err := runAll(t, e, req); err != nil {
 					t.Fatalf("%v\n%s", err, out)
 				}
-				got := slices.DeleteFunc(c.Events(), func(ev string) bool { return !slices.Contains(tt.want, ev) && ev != hook })
+				got := slices.DeleteFunc(c.Events(), func(ev string) bool { return !slices.Contains(tt.want, ev) })
 				if !slices.Equal(got, tt.want) {
 					t.Errorf("events %q, want %q\n%s", got, tt.want, out)
 				}
@@ -103,7 +103,11 @@ func TestResumeRetriesADeniedRelease(t *testing.T) {
 			t.Fatal("the first run went through")
 		}
 		if _, err := resumeOn(t, c, e, d, deliverAll(c), rec, nil); err != nil {
-			t.Errorf("the resume got the stored answer: %v; calls %q", err, callsOf(c, "uncordon"))
+			t.Errorf("the resume got the stored answer: %v", err)
+		}
+		// The first run reserved and was denied the release, and the resume released.
+		if got := callsOf(c, "uncordon"); len(got) != 3 {
+			t.Errorf("calls %q, want 3", got)
 		}
 	})
 }
@@ -153,8 +157,17 @@ func TestResumeFinishesADoneStage(t *testing.T) {
 		unlock := c.Lock()
 		cp1.Facts = map[string]any{"member": true, "leader": false}
 		unlock()
+		before := len(c.Events())
 		if _, err := resumeOn(t, c, e, d, deliverAll(c), rec, nil); err != nil {
-			t.Errorf("the resume is stuck: %v", err)
+			t.Fatalf("the resume is stuck: %v", err)
+		}
+		// The first event is the release of the patch stage, before the rest stage reserves again.
+		events := slices.DeleteFunc(c.Events()[before:], func(ev string) bool {
+			return !strings.HasPrefix(ev, "hook uncordon") && !strings.HasPrefix(ev, "apply")
+		})
+		hook := "hook uncordon on cp1 for cp1: OK"
+		if want := []string{hook, hook, "apply cp1 on trial", hook}; !slices.Equal(events, want) {
+			t.Errorf("events %q, want %q", events, want)
 		}
 	})
 }

@@ -677,7 +677,8 @@ func (e *Engine) applies(ctx context.Context, n *node, p Phase, h Hook) (bool, e
 // It does not increase if the record says that the node is still held and its release has not
 // started. A resume then continues the same hold.
 //
-// Before a delivery, the record says from here on that the node's delivered actions must run.
+// Before a delivery, the record says once the gates passed that the node's delivered actions must
+// run.
 func (e *Engine) hold(ctx context.Context, n *node, p Phase) error {
 	if n.policy == nil {
 		return nil
@@ -687,11 +688,6 @@ func (e *Engine) hold(ctx context.Context, n *node, p Phase) error {
 	step := "hold"
 	if p == BeforeDelivery {
 		step = "hold-delivery"
-		e.mu.Lock()
-		if r := e.nodeRecord(n.name); r != nil && len(n.policy.Phase(Delivered).Actions) > 0 {
-			r.Unreleased = true
-		}
-		e.mu.Unlock()
 	}
 	if p == BeforeReboot {
 		e.mu.Lock()
@@ -703,6 +699,13 @@ func (e *Engine) hold(ctx context.Context, n *node, p Phase) error {
 	}
 	if err := e.gates(ctx, n, p, spec); err != nil {
 		return err
+	}
+	if p == BeforeDelivery {
+		e.mu.Lock()
+		if r := e.nodeRecord(n.name); r != nil && len(n.policy.Phase(Delivered).Actions) > 0 {
+			r.Unreleased = true
+		}
+		e.mu.Unlock()
 	}
 	return e.phaseActions(ctx, n, p, Holding, step)
 }
