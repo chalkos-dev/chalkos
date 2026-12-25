@@ -108,6 +108,32 @@ func (e *Engine) waitRunning(ctx context.Context, n *node, coordinator, describe
 	return nil
 }
 
+// finishDelivery is the step of a node whose delivered actions run or are still owed.
+const finishDelivery = "finish-delivery"
+
+// deliveryActions runs the delivered actions once the gates passed and any trial is confirmed.
+// changed says that this run gave the node its config. Without it, the actions run only in a
+// resume that still owes them, after a lost answer or an interrupted action.
+func (e *Engine) deliveryActions(ctx context.Context, n *node, changed bool) error {
+	if n.policy == nil {
+		return nil
+	}
+	spec := n.policy.Phase(Delivered)
+	if len(spec.Actions) == 0 {
+		return nil
+	}
+	if !changed {
+		if e.req.Resume == nil {
+			return nil
+		}
+		old := resumedNode(e.req.Resume, n.name)
+		if old == nil || old.State == Done || (old.Step != finishDelivery && runTrial(old) == "") {
+			return nil
+		}
+	}
+	return e.phaseActions(ctx, n, Delivered, spec, finishDelivery)
+}
+
 // deliveredUntil returns when to stop retrying the delivered gates of a node without a trial. This
 // is after the phase's timeout, or else the run's GateWait.
 func (e *Engine) deliveredUntil(n *node) time.Time {
