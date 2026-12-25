@@ -493,9 +493,10 @@ func (e *Engine) beginStage(ctx context.Context) (bool, error) {
 			return false, err
 		}
 		vars := map[string]any{"cluster": cluster, "stage": stageVars(st.Stage, st.Versions), "flags": p.flags}
-		// A config stage that the resumed run started is finished even if its done holds, because its
-		// nodes may still need their delivered phase.
-		if st.Done != "" && (st.State == "" || st.Delivery != DeliveryLive) {
+		// A config stage that the resumed run started, which gave its nodes a Delivery, is finished even
+		// if its done holds, because they may still need their delivered phase.
+		started := st.Delivery == DeliveryLive && slices.ContainsFunc(names, func(name string) bool { return st.Nodes[name].Delivery != "" })
+		if st.Done != "" && !started {
 			done, err := p.c.Bool(orchestration.PlaceStageRule, st.Done, vars)
 			if err != nil {
 				return false, fmt.Errorf("stage %s: done: %w", st.Stage, err)
