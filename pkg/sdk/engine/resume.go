@@ -222,11 +222,11 @@ func imagesByNode(in Inputs) map[string]nodeImage {
 // short returns the first 12 digits of a root hash in hex, as used in messages.
 func short(root string) string { return root[:min(len(root), 12)] }
 
-// trialOpen is like TrialOpen, but a resume accepts the trial that the resumed run left open on the
-// node. Resume settles that trial.
-func (e *Engine) trialOpen(name string, st *nodev1.StatusResponse) error {
-	if tr, _ := TrialHold(st); tr != nil && e.req.Resume != nil {
-		if nr := resumedNode(e.req.Resume, name); nr != nil && runTrial(nr) == tr.Version {
+// CheckTrial is like TrialOpen, but accepts the trial that the unfinished run of r left open on
+// the node, because Resume settles it. A nil r accepts no open trial.
+func (r *Record) CheckTrial(name string, st *nodev1.StatusResponse) error {
+	if tr, _ := TrialHold(st); tr != nil && r.Unfinished() {
+		if nr := trialNode(r, name, tr); nr != nil && nr.State != Done {
 			return nil
 		}
 	}
@@ -358,6 +358,7 @@ func (e *Engine) settleTrial(ctx context.Context, name string, nr *NodeRecord, s
 			return err
 		}
 		if err := e.ConfirmTrial(ctx, name, tr.Version, tr.PreviousVersion, deadline, !time.Now().Before(deadline)); err != nil {
+			e.markFailed(ctx, e.runNode(name), err)
 			return err
 		}
 	case nr.Trial == nil:

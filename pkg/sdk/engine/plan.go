@@ -223,6 +223,9 @@ func (e *Engine) planUpgrade(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
+		if err := e.req.Resume.CheckTrial(name, o.Status); err != nil {
+			return err
+		}
 		obs[name] = o
 		img := e.req.Images[name]
 		if has, needs := o.Info.GetArchitecture(), img.Header().GetArchitecture(); has != "" && needs != "" && has != needs {
@@ -535,7 +538,7 @@ func (e *Engine) planDeliver(ctx context.Context) error {
 				if err != nil {
 					return err
 				}
-				if err := e.trialOpen(name, st); err != nil {
+				if err := e.req.Resume.CheckTrial(name, st); err != nil {
 					return err
 				}
 				if n.version, err = e.FrontEnd.Version(ctx, conn, name); err != nil {

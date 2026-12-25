@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -879,6 +880,55 @@ func TestPlanGetsTheRunsFlags(t *testing.T) {
 		}
 		if want := map[string]any{"allowDowngrade": true, "maxLag": float64(3)}; !reflect.DeepEqual(args.Flags, want) {
 			t.Errorf("the plan is given the flags %v, want %v", args.Flags, want)
+		}
+	})
+}
+
+// TestResumeAfterARolledBackTrial covers an upgrade that stopped with cp1's config on trial. The
+// resume cannot confirm the trial and rolls it back. Once the cause is fixed, the next resume
+// delivers the config again.
+func TestResumeAfterARolledBackTrial(t *testing.T) {
+	testwait.Bubble(t, func(t *testing.T) {
+		d := bytes.Replace(stagesDescriptor(t, "t"), []byte(`"phases": {`),
+			[]byte(`"phases": {"delivered": {"gates": [{"hook": "serves", "on": "target"}]}, `), 1)
+		hooks := simnode.Table(t, "acmedb", readHook[none, acmeFacts]("facts"), readHook[planArgs, planFacts]("plan"),
+			writeHook[none]("uncordon"), readHook[none, none]("serves"))
+		cp1 := stagesNode(t, "cp1", 1, d)
+		cp1.Hooks = hooks
+		setPlan(t, cp1, patchStage+", "+coordinatorsStage)
+		c, e, _ := acmeLab(t, d, cp1)
+		img := simnode.Image{ImageName: "t", Root: root(9), Orchestration: d, Hooks: hooks}
+		c.Images = []simnode.Image{img}
+		req := acmeUpgrade(c, img)
+		e.FrontEnd = &stageFront{e: e}
+		ctx, cancel := context.WithCancel(t.Context())
+		c.OnEvent = func(ev simnode.Event) {
+			if ev.Kind == simnode.KindApply {
+				cancel()
+			}
+		}
+		rec, err := runIn(ctx, e, req)
+		if err == nil {
+			t.Fatal("the first run went through")
+		}
+		c.OnEvent = nil
+		resume := func(serves string) error {
+			unlock := c.Lock()
+			cp1.Script = map[string][]string{"serves": {serves}}
+			unlock()
+			_, e2, out := acmeLab(t, d)
+			e2.Nodes, e2.Dial, e2.Store = c, c.Dial, e.Store
+			e2.FrontEnd = &stageFront{e: e2}
+			req.Resume = rec
+			rec, err = resumeIn(t.Context(), e2, req)
+			t.Logf("resume while serves answers %s: %v\n%s", serves, err, out)
+			return err
+		}
+		if err := resume("RETRY 5s"); err == nil {
+			t.Fatal("the resume confirmed a trial whose gate did not pass")
+		}
+		if err := resume("OK"); err != nil {
+			t.Errorf("the next resume did not deliver again: %v", err)
 		}
 	})
 }
