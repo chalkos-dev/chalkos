@@ -358,6 +358,7 @@ func (e *Engine) settleTrial(ctx context.Context, name string, nr *NodeRecord, s
 			return err
 		}
 		if err := e.ConfirmTrial(ctx, name, tr.Version, tr.PreviousVersion, deadline, !time.Now().Before(deadline)); err != nil {
+			e.markFailed(ctx, e.runNode(name), err)
 			return err
 		}
 	case nr.Trial == nil:
