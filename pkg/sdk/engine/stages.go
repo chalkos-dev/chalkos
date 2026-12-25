@@ -499,6 +499,9 @@ func (e *Engine) beginStage(ctx context.Context) (bool, error) {
 				return false, fmt.Errorf("stage %s: done: %w", st.Stage, err)
 			}
 			if done {
+				if err := e.finishDeliveries(ctx, names); err != nil {
+					return false, err
+				}
 				e.toRest(names)
 				return skip("done")
 			}

@@ -108,6 +108,53 @@ func (e *Engine) waitRunning(ctx context.Context, n *node, coordinator, describe
 	return nil
 }
 
+// deliveryActions runs the node's delivered actions if a delivery of the run still needs them. It
+// does nothing while the config is on trial.
+//
+// Once they ended, with success or not, the record's Releases increases. The next attempt or
+// delivery then gets no stored results. After a stop it does not increase, so a resume gets the
+// results of the actions that ran.
+func (e *Engine) deliveryActions(ctx context.Context, n *node) error {
+	e.mu.Lock()
+	r := e.nodeRecord(n.name)
+	due := r != nil && r.Unreleased && r.State != Trial
+	e.mu.Unlock()
+	if !due {
+		return nil
+	}
+	err := e.phaseActions(ctx, n, Delivered, Releasing, "finish-delivery")
+	e.mu.Lock()
+	r.Unreleased = err != nil
+	if ctx.Err() == nil {
+		r.Releases++
+	}
+	e.mu.Unlock()
+	return err
+}
+
+// finishDeliveries passes the delivered phase of the nodes that still need its actions. A resume
+// calls it for a stage whose done holds by now and which it therefore skips.
+func (e *Engine) finishDeliveries(ctx context.Context, names []string) error {
+	for _, name := range names {
+		n := e.nodes[name]
+		if !e.nodeRecord(name).Unreleased {
+			continue
+		}
+		err := e.waitDelivered(ctx, name, e.deliveredUntil(n))
+		if err == nil {
+			err = e.deliveryActions(ctx, n)
+		}
+		if err != nil {
+			e.markFailed(ctx, n, err)
+			return err
+		}
+		if err := e.mark(ctx, n, Pending, ""); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // deliveredUntil returns when to stop retrying the delivered gates of a node without a trial. This
 // is after the phase's timeout, or else the run's GateWait.
 func (e *Engine) deliveredUntil(n *node) time.Time {
