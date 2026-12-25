@@ -112,8 +112,8 @@ func (e *Engine) waitRunning(ctx context.Context, n *node, coordinator, describe
 const finishDelivery = "finish-delivery"
 
 // deliveryActions runs the delivered actions once the gates passed and any trial is confirmed.
-// changed says that this run gave the node its config. Without it, the actions run only in a
-// resume that still owes them, after a lost answer or an interrupted action.
+// changed says that this run gave the node its config. Without it, the actions run only if the
+// node's record still owes them, after a lost answer or an interrupted action.
 func (e *Engine) deliveryActions(ctx context.Context, n *node, changed bool) error {
 	if n.policy == nil {
 		return nil
@@ -123,19 +123,15 @@ func (e *Engine) deliveryActions(ctx context.Context, n *node, changed bool) err
 		return nil
 	}
 	if !changed {
-		if e.req.Resume == nil || n.released {
-			return nil
-		}
-		old := resumedNode(e.req.Resume, n.name)
-		if old == nil || old.State == Done || (old.Step != finishDelivery && runTrial(old) == "") {
+		e.mu.Lock()
+		r := e.nodeRecord(n.name)
+		owed := r != nil && r.Step == finishDelivery
+		e.mu.Unlock()
+		if !owed {
 			return nil
 		}
 	}
-	if err := e.phaseActions(ctx, n, Delivered, spec, finishDelivery); err != nil {
-		return err
-	}
-	n.released = true
-	return nil
+	return e.phaseActions(ctx, n, Delivered, spec, finishDelivery)
 }
 
 // deliveredUntil returns when to stop retrying the delivered gates of a node without a trial. This

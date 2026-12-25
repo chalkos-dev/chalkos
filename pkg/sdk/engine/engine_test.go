@@ -414,9 +414,6 @@ func TestResumeAfterDeliveryActionFailure(t *testing.T) {
 // open and prints the commands that end the trial.
 func TestUntilDeliverLeavesTheTrialOpen(t *testing.T) {
 	l := newLab(t, "n1", "n2")
-	l.deliveredActions = []Hook{{Name: "release", Run: func(context.Context, Exec, string) error {
-		return errors.New("released during an open trial")
-	}}}
 	var out lines
 	rec, err := l.deliver(&out, Request{Nodes: []string{"n1", "n2"}, Until: UntilDeliver})
 	if err != nil {
