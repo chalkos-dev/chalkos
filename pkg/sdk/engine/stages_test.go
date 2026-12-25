@@ -518,39 +518,52 @@ func TestStagesRunANodesHooksAgain(t *testing.T) {
 	})
 }
 
-// TestResumeInTheRestStageReplaysHooks covers an upgrade that stops after cp1's uncordon answered.
-// The stage's done holds on the resume, so cp1 moves to the rest stage. There it must get the
-// stored result.
+// TestResumeInTheRestStageReplaysHooks covers an upgrade that stops after cp1's uncordon answered,
+// and its resume, which stops after w1's. Before each resume the done of the stopped stage comes to
+// hold, so the stage's node moves to the rest stage. There it must get the stored result.
 func TestResumeInTheRestStageReplaysHooks(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		d := stagesDescriptor(t, "t")
-		cp1 := stagesNode(t, "cp1", 1, d)
+		cp1, w1 := stagesNode(t, "cp1", 1, d), stagesNode(t, "w1", 1, d)
 		c, e, out, req := stagesLab(t, d, `{"name": "coordinators", "select": "role.coordinator", "image": "desired", "config": "desired", "done": "cluster.nodes.all(n, !n.status.acmedb.leader)"},
-			{"name": "workers", "select": "!role.coordinator", "image": "desired", "config": "desired"}`, cp1, stagesNode(t, "w1", 1, d))
-		e.FrontEnd = &stageFront{e: e}
-		ctx, cancel := context.WithCancel(t.Context())
-		c.OnEvent = func(ev simnode.Event) {
-			if ev.Kind == simnode.KindHook && ev.Hook == "uncordon" {
-				cancel()
+			{"name": "workers", "select": "!role.coordinator", "image": "desired", "config": "desired", "done": "cluster.nodes.exists(n, !n.status.acmedb.member)"}`, cp1, w1)
+		stopAfterUncordon := func(node string) context.Context {
+			ctx, cancel := context.WithCancel(t.Context())
+			c.OnEvent = func(ev simnode.Event) {
+				if ev.Kind == simnode.KindHook && ev.Hook == "uncordon" && ev.Node == node {
+					cancel()
+				}
 			}
+			return ctx
 		}
-		first, err := runIn(ctx, e, req)
+		resume := func(ctx context.Context, rec *Record) (*Record, error) {
+			_, next, _ := acmeLab(t, d)
+			next.Nodes, next.Dial, next.Store, next.Say = c, c.Dial, e.Store, out.say
+			req.Resume = rec
+			return resumeIn(ctx, next, req)
+		}
+		rec, err := runIn(stopAfterUncordon("cp1"), e, req)
 		if err == nil {
 			t.Fatalf("the first run went through\n%s", out)
 		}
-		c.OnEvent = nil
 		unlock := c.Lock()
 		cp1.Facts = map[string]any{"member": true, "leader": false}
 		unlock()
-		_, e2, out2 := acmeLab(t, d)
-		e2.Nodes, e2.Dial, e2.Store = c, c.Dial, e.Store
-		e2.FrontEnd = &stageFront{e: e2}
-		req.Resume = first
-		if _, err := resumeIn(t.Context(), e2, req); err != nil {
-			t.Fatalf("%v\n%s", err, out2)
+		if rec, err = resume(stopAfterUncordon("w1"), rec); err == nil {
+			t.Fatalf("the first resume went through\n%s", out)
 		}
-		if got := callsOf(c, "uncordon"); !slices.Contains(got, "uncordon on cp1 (replayed): OK") {
-			t.Errorf("uncordon ran again on cp1: %q\n%s", got, out2)
+		unlock = c.Lock()
+		w1.Facts = map[string]any{"member": false, "leader": false}
+		unlock()
+		if _, err := resume(t.Context(), rec); err != nil {
+			t.Fatalf("%v\n%s", err, out)
+		}
+		want := []string{
+			"uncordon on cp1 for cp1 (attempt 1): OK", "uncordon on w1 for w1 (attempt 1): OK",
+			"uncordon on cp1 (replayed): OK", "uncordon on w1 (replayed): OK",
+		}
+		if got := callsOf(c, "uncordon"); !slices.Equal(got, want) {
+			t.Errorf("calls %q, want %q\n%s", got, want, out)
 		}
 	})
 }
