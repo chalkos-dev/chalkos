@@ -507,9 +507,10 @@ and the step's place there, as `upgrade/db-1/beforeReboot/actions[1]/drain`. cha
 hook's result by run and step, so a resume after a crash gets the result of a step that ran
 rather than running it again. A node released and then held again in the same run, as when a
 stopped run is resumed, has steps of its second hold, `upgrade/db-1/h2/beforeReboot/…`, which run
-anew. The record counts a hold when it starts, unless the node is still held by a hold the resume
-continues; a resumed hold or release keeps its steps and gets the results of those that ran. Two
-steps of one hook in a phase have a result and a pinned node each.
+anew. So has a node in a later stage of a plan, `upgrade/db-1/s2/beforeReboot/…`. The record counts
+a hold when it starts, unless the node is still held by a hold the resume continues; a resumed hold
+or release keeps its steps and gets the results of those that ran. Two steps of one hook in a phase
+have a result and a pinned node each.
 
 `--resume` calls a failed step again. Once an action of a phase ran, the phase's gates run again,
 so a gate checks the state the action left. A phase whose `onTimeout` is `pause` pauses the run at

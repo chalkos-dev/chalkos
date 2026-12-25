@@ -388,6 +388,9 @@ type node struct {
 	// handedOver is set just before a disruption calls HandOver for the node. From then on, a stop
 	// keeps the node held.
 	handedOver bool
+	// released is set once this run finished the node's delivered actions. A later stage then does
+	// not take them as still owed by the resumed run.
+	released bool
 	// version is the config that a delivery gives the node, and runs is the config it runs.
 	version, runs string
 	// refresh is set if a Refresher asks for a delivery although the node already runs the config.

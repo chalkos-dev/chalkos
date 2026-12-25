@@ -123,7 +123,7 @@ func (e *Engine) deliveryActions(ctx context.Context, n *node, changed bool) err
 		return nil
 	}
 	if !changed {
-		if e.req.Resume == nil {
+		if e.req.Resume == nil || n.released {
 			return nil
 		}
 		old := resumedNode(e.req.Resume, n.name)
@@ -131,7 +131,11 @@ func (e *Engine) deliveryActions(ctx context.Context, n *node, changed bool) err
 			return nil
 		}
 	}
-	return e.phaseActions(ctx, n, Delivered, spec, finishDelivery)
+	if err := e.phaseActions(ctx, n, Delivered, spec, finishDelivery); err != nil {
+		return err
+	}
+	n.released = true
+	return nil
 }
 
 // deliveredUntil returns when to stop retrying the delivered gates of a node without a trial. This

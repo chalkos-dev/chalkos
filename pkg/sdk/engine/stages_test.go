@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -493,6 +494,41 @@ func TestDeliveryWithPatches(t *testing.T) {
 		}
 		if len(rec.Plan) != 2 {
 			t.Errorf("plan %+v", rec.Plan)
+		}
+	})
+}
+
+// TestDeliveryActionsRunPerStage proves that every config stage holds and releases a node anew. The
+// node must not replay the results of an earlier stage. A resume runs a failed release again, but
+// not once more in a stage that does not change the node.
+func TestDeliveryActionsRunPerStage(t *testing.T) {
+	testwait.Bubble(t, func(t *testing.T) {
+		action := `{"actions": [{"hook": "uncordon", "on": "target"}]}`
+		d := bytes.Replace(stagesDescriptor(t, "t"), []byte(`"phases": {`),
+			[]byte(`"phases": {"beforeDelivery": `+action+`, "delivered": `+action+`, `), 1)
+		stages := patchStage + `, {"name": "final", "select": "true", "image": "running", "config": "desired"},
+			{"name": "unchanged", "select": "true", "image": "running", "config": "desired"}`
+		cp1 := stagesNode(t, "cp1", 9, d)
+		cp1.Script = map[string][]string{"uncordon": {"OK", "FAILED broken", "OK"}}
+		c, e, out, _ := stagesLab(t, d, stages, cp1)
+		e.FrontEnd = &stageFront{e: e}
+		names := c.Cluster().NodeNames()
+		req := Request{Kind: KindDeliver, Nodes: names, Named: names, All: names}
+		first, err := runAll(t, e, req)
+		if err == nil {
+			t.Fatalf("the first run went through\n%s", out)
+		}
+		_, e2, out2 := acmeLab(t, d)
+		e2.Nodes, e2.Dial, e2.Store = c, c.Dial, e.Store
+		e2.FrontEnd = &stageFront{e: e2}
+		req.Resume = first
+		if _, err := resumeIn(t.Context(), e2, req); err != nil {
+			t.Fatalf("%v\n%s", err, out2)
+		}
+		call := "uncordon on cp1 for cp1 (attempt 1): "
+		want := []string{call + "OK", call + "FAILED broken", call + "OK", call + "OK", call + "OK"}
+		if got := callsOf(c, "uncordon"); !slices.Equal(got, want) {
+			t.Errorf("calls %q, want %q\n%s", got, want, out2)
 		}
 	})
 }
