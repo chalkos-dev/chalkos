@@ -498,26 +498,47 @@ func TestDeliveryWithPatches(t *testing.T) {
 	})
 }
 
-// TestDeliveryActionsRunPerStage proves that every config stage holds and releases a node anew. The
-// node must not replay the results of an earlier stage. A resume runs a failed release again, even
-// if the stage's done holds by then.
-func TestDeliveryActionsRunPerStage(t *testing.T) {
+// TestStagesRunANodesHooksAgain proves that a node's hooks run in each of its stages, and that a
+// later stage does not get the stored results of an earlier one.
+func TestStagesRunANodesHooksAgain(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
-		action := `{"actions": [{"hook": "uncordon", "on": "target"}]}`
 		d := bytes.Replace(stagesDescriptor(t, "t"), []byte(`"phases": {`),
-			[]byte(`"phases": {"beforeDelivery": `+action+`, "delivered": `+action+`, `), 1)
-		stages := strings.Replace(patchStage, `"config",`, `"config", "done": "cluster.nodes.all(n, !n.status.acmedb.leader)",`, 1) +
-			`, {"name": "final", "select": "true", "image": "running", "config": "desired"}`
-		cp1 := stagesNode(t, "cp1", 9, d)
-		cp1.Script = map[string][]string{"uncordon": {"OK", "FAILED broken", "OK"}}
-		c, e, out, _ := stagesLab(t, d, stages, cp1)
+			[]byte(`"phases": {"beforeDelivery": {"actions": [{"hook": "uncordon", "on": "target"}]}, `), 1)
+		stages := patchStage + `, {"name": "final", "select": "true", "image": "running", "config": "desired"}`
+		c, e, out, _ := stagesLab(t, d, stages, stagesNode(t, "cp1", 9, d))
 		e.FrontEnd = &stageFront{e: e}
 		names := c.Cluster().NodeNames()
-		req := Request{Kind: KindDeliver, Nodes: names, Named: names, All: names}
-		first, err := runAll(t, e, req)
+		if _, err := runAll(t, e, Request{Kind: KindDeliver, Nodes: names, Named: names, All: names}); err != nil {
+			t.Fatalf("%v\n%s", err, out)
+		}
+		call := "uncordon on cp1 for cp1 (attempt 1): OK"
+		if got := callsOf(c, "uncordon"); !slices.Equal(got, []string{call, call}) {
+			t.Errorf("calls %q\n%s", got, out)
+		}
+	})
+}
+
+// TestResumeInTheRestStageReplaysHooks covers an upgrade that stops after cp1's uncordon answered.
+// The stage's done holds on the resume, so cp1 moves to the rest stage. There it must get the
+// stored result.
+func TestResumeInTheRestStageReplaysHooks(t *testing.T) {
+	testwait.Bubble(t, func(t *testing.T) {
+		d := stagesDescriptor(t, "t")
+		cp1 := stagesNode(t, "cp1", 1, d)
+		c, e, out, req := stagesLab(t, d, `{"name": "coordinators", "select": "role.coordinator", "image": "desired", "config": "desired", "done": "cluster.nodes.all(n, !n.status.acmedb.leader)"},
+			{"name": "workers", "select": "!role.coordinator", "image": "desired", "config": "desired"}`, cp1, stagesNode(t, "w1", 1, d))
+		e.FrontEnd = &stageFront{e: e}
+		ctx, cancel := context.WithCancel(t.Context())
+		c.OnEvent = func(ev simnode.Event) {
+			if ev.Kind == simnode.KindHook && ev.Hook == "uncordon" {
+				cancel()
+			}
+		}
+		first, err := runIn(ctx, e, req)
 		if err == nil {
 			t.Fatalf("the first run went through\n%s", out)
 		}
+		c.OnEvent = nil
 		unlock := c.Lock()
 		cp1.Facts = map[string]any{"member": true, "leader": false}
 		unlock()
@@ -528,10 +549,8 @@ func TestDeliveryActionsRunPerStage(t *testing.T) {
 		if _, err := resumeIn(t.Context(), e2, req); err != nil {
 			t.Fatalf("%v\n%s", err, out2)
 		}
-		call := "uncordon on cp1 for cp1 (attempt 1): "
-		want := []string{call + "OK", call + "FAILED broken", call + "OK", call + "OK", call + "OK"}
-		if got := callsOf(c, "uncordon"); !slices.Equal(got, want) {
-			t.Errorf("calls %q, want %q\n%s", got, want, out2)
+		if got := callsOf(c, "uncordon"); !slices.Contains(got, "uncordon on cp1 (replayed): OK") {
+			t.Errorf("uncordon ran again on cp1: %q\n%s", got, out2)
 		}
 	})
 }

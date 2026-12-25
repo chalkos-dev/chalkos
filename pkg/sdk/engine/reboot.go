@@ -351,7 +351,7 @@ func (e *Engine) deliverInstalled(ctx context.Context, n *node) error {
 	case unfinished(st.GetConfigActivation(), d.Version):
 		e.say("%s: runs %s already, with config %s, but its activation did not finish; delivering it again", n.name, image, d.Version)
 	case described:
-		return e.finishInstalled(ctx, n, false)
+		return e.waitDelivered(ctx, n.name, e.deliveredUntil(n))
 	default:
 		return nil
 	}
@@ -381,18 +381,9 @@ func (e *Engine) deliverInstalled(ctx context.Context, n *node) error {
 	}
 	e.say("%s runs config %s", n.name, d.Version)
 	if described {
-		return e.finishInstalled(ctx, n, true)
+		return e.waitDelivered(ctx, n.name, e.deliveredUntil(n))
 	}
 	return nil
-}
-
-// finishInstalled waits for the delivered gates of a node that runs its config for good, then runs
-// the delivered actions.
-func (e *Engine) finishInstalled(ctx context.Context, n *node, changed bool) error {
-	if err := e.waitDelivered(ctx, n.name, e.deliveredUntil(n)); err != nil {
-		return err
-	}
-	return e.deliveryActions(ctx, n, changed)
 }
 
 // pendingOutcome describes what the upgrade did with the node's pending config p: the image took
@@ -706,11 +697,6 @@ func (e *Engine) hold(ctx context.Context, n *node, p Phase) error {
 	if err := e.gates(ctx, n, p, spec); err != nil {
 		return err
 	}
-	return e.phaseActions(ctx, n, p, spec, step)
-}
-
-// phaseActions runs the phase's actions for the node and records step before the first of them.
-func (e *Engine) phaseActions(ctx context.Context, n *node, p Phase, spec PhaseSpec, step string) error {
 	dispatched := false
 	for _, h := range spec.Actions {
 		if ok, err := e.applies(ctx, n, p, h); err != nil || !ok {
@@ -722,13 +708,9 @@ func (e *Engine) phaseActions(ctx context.Context, n *node, p Phase, spec PhaseS
 		// The record marks the node as held before its first action, so that a resume continues the
 		// hold.
 		if !dispatched {
-			state := Holding
-			if p == Delivered {
-				state = Releasing
-			}
 			held := n.held
 			n.held = n.held || p == BeforeReboot
-			if err := e.dispatch(ctx, n, state, step, nil); err != nil {
+			if err := e.dispatch(ctx, n, Holding, step, nil); err != nil {
 				n.held = held
 				return err
 			}

@@ -54,7 +54,7 @@ run as a whole. Element by element:
 | `changes` | evaluates the fields per node, in the order they read each other |
 | `roles`, `coordinator`, `member` | names each node's roles; `coordinator` and `member` decide the record's role column, and a coordinator found in the cluster files' declared roles counts too |
 | `order` | makes the waves, entry by entry; an entry of `maxParallel: 1` puts a delivery's nodes on trial one at a time |
-| `beforeDelivery`, `delivered` | runs for every node a delivery gives its config: the gates of `delivered` until the trial's deadline, or until `timeout` for a delivery for good, and its actions once the run kept the config, so not after a trial that it leaves open; a resume can run them again |
+| `beforeDelivery`, `delivered` | runs for every node a delivery gives its config: the gates of `delivered` until the trial's deadline, or until `timeout` for a delivery for good |
 | `phases.<phase>` | runs the gates, then the actions, then the gates again once an action ran; `DENIED` retries a gate until `timeout` and fails an action |
 | `done` | counts a `DENIED` with one of its reasons as `OK` |
 | `completion` | runs the action also after a stop, or after a hold that failed once its first action started |
@@ -769,7 +769,7 @@ hook answers `OK` with the stages as its facts:
 | `image` | `desired`, which only an upgrade gives, or `running` |
 | `config` | `desired`, or `{"patches": [{kind, name, patch}]}`: RFC 7386 merge patches on the node's running documents; a stage on the running image needs one |
 | `requires` | CEL that must hold when the stage starts, else the run fails |
-| `done` | CEL that, when it holds as the stage starts, skips the stage; its nodes go through the rest stage. A resume finishes a config stage that had started |
+| `done` | CEL that, when it holds as the stage starts, skips the stage; its nodes go through the rest stage |
 | `versions` | values `requires` and `done` read as `stage.versions` |
 
 The engine checks the answer as it reads it. An unknown field, a stage without a name, `select` or

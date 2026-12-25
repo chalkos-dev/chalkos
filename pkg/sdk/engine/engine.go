@@ -999,9 +999,6 @@ func (e *Engine) step(ctx context.Context) (progress, error) {
 			default:
 				err = e.upgradeNode(ctx, n)
 			}
-			if err == nil && deliveries {
-				err = e.deliveryActions(ctx, n, delivered[i])
-			}
 			// Renew the certificate after the node's other steps. chalkd accepts a certificate on
 			// its own only from a node with config, so a first config must come before it.
 			if err == nil {
