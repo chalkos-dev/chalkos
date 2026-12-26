@@ -398,6 +398,7 @@ names them:
 | `ensure-delivered` | the config version with its activation finished, or a trial of it | `ApplyConfig`, on trial for an ordered coordinator |
 | `delivered` | the flavor's `delivered` gates pass | wait until the trial's deadline, then roll back |
 | `ensure-confirmed` | no trial, the config version runs | `ConfirmConfig` over a new connection |
+| `finish-delivery` | (recorded) | the flavor's `delivered` actions, such as a release of what `beforeDelivery` reserved |
 
 A flavor's constraint, such as a database's rule that its nodes run at most one minor version
 apart, bounds how far apart the versions its
@@ -510,8 +511,9 @@ stopped run is resumed, has steps of its second hold, `upgrade/db-1/h2/beforeReb
 anew. So has a node in a later stage of a plan, `upgrade/db-1/s2/beforeReboot/…`; it keeps the
 number if a resume moves it to the rest stage. The record counts a hold when it starts, unless the
 node is still held by a hold the resume continues; a resumed hold or release keeps its steps and
-gets the results of those that ran. Two steps of one hook in a phase have a result and a pinned node
-each.
+gets the results of those that ran. Once the actions of `delivered` ended, with success or not, the
+next attempt or delivery has steps of its own too, `deliver/db-1/d2/delivered/…`. Two steps of one
+hook in a phase have a result and a pinned node each.
 
 `--resume` calls a failed step again. Once an action of a phase ran, the phase's gates run again,
 so a gate checks the state the action left. A phase whose `onTimeout` is `pause` pauses the run at

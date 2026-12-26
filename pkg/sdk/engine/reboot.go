@@ -676,6 +676,9 @@ func (e *Engine) applies(ctx context.Context, n *node, p Phase, h Hook) (bool, e
 // Each hold before a reboot increases the record's Holds, which is part of the names of its steps.
 // It does not increase if the record says that the node is still held and its release has not
 // started. A resume then continues the same hold.
+//
+// Before a delivery, the record says once the gates passed that the node's delivered actions must
+// run.
 func (e *Engine) hold(ctx context.Context, n *node, p Phase) error {
 	if n.policy == nil {
 		return nil
@@ -697,6 +700,20 @@ func (e *Engine) hold(ctx context.Context, n *node, p Phase) error {
 	if err := e.gates(ctx, n, p, spec); err != nil {
 		return err
 	}
+	if p == BeforeDelivery {
+		e.mu.Lock()
+		if r := e.nodeRecord(n.name); r != nil && len(n.policy.Phase(Delivered).Actions) > 0 {
+			r.Unreleased = true
+		}
+		e.mu.Unlock()
+	}
+	return e.phaseActions(ctx, n, p, Holding, step)
+}
+
+// phaseActions runs the phase's actions for the node. The record gets state and step before the
+// first of them.
+func (e *Engine) phaseActions(ctx context.Context, n *node, p Phase, state NodeState, step string) error {
+	spec := n.policy.Phase(p)
 	dispatched := false
 	for _, h := range spec.Actions {
 		if ok, err := e.applies(ctx, n, p, h); err != nil || !ok {
@@ -710,7 +727,7 @@ func (e *Engine) hold(ctx context.Context, n *node, p Phase) error {
 		if !dispatched {
 			held := n.held
 			n.held = n.held || p == BeforeReboot
-			if err := e.dispatch(ctx, n, Holding, step, nil); err != nil {
+			if err := e.dispatch(ctx, n, state, step, nil); err != nil {
 				n.held = held
 				return err
 			}

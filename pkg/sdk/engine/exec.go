@@ -33,6 +33,10 @@ type exec struct {
 // A plan can have a node in several stages, and each must run its hooks. If the node's steps
 // started in a later stage than the first, the step therefore contains the number of that stage, as
 // in "upgrade/cp3/s2/beforeReboot/etcd-quorum".
+//
+// Once the actions after a delivery ended, a further attempt or delivery must run its hooks again.
+// The steps of both delivery phases then contain its number, as in
+// "deliver/cp3/d2/delivered/release".
 func (e *Engine) execFor(n *node, p Phase, h Hook) exec {
 	step := string(e.req.Kind) + "/" + n.name + "/"
 	e.mu.Lock()
@@ -42,6 +46,9 @@ func (e *Engine) execFor(n *node, p Phase, h Hook) exec {
 		}
 		if r.Holds > 1 {
 			step += fmt.Sprintf("h%d/", r.Holds)
+		}
+		if r.Releases > 0 && (p == BeforeDelivery || p == Delivered) {
+			step += fmt.Sprintf("d%d/", r.Releases+1)
 		}
 	}
 	e.mu.Unlock()

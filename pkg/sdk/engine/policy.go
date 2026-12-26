@@ -26,7 +26,8 @@ const (
 	// BeforeDelivery holds a coordinator before an ordered delivery changes what it runs.
 	BeforeDelivery Phase = "beforeDelivery"
 	// Delivered checks that a node serves its cluster with the config on trial. Its gates are
-	// retried until the trial's deadline.
+	// retried until the trial's deadline. Its actions run once the config is kept, on a node that
+	// passed BeforeDelivery.
 	Delivered Phase = "delivered"
 )
 
