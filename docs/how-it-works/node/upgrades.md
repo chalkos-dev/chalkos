@@ -203,7 +203,8 @@ earlier entry used up its tries, which the retirement then removes.
 The UKI is checked when it arrives, before anything can boot it. Its SHA-256 must match the
 header. Its os-release must name the same image ID and platform as the header and set
 `IMAGE_VERSION` empty. Its `usrhash=` must equal the header's root hash, and its boot tries must be
-a positive number. With Secure Boot enforced, chalkd checks its signature as
+from 1 to 2147483647, the most that systemd-boot counts. With Secure Boot enforced, chalkd checks
+its signature as
 [The UKI is checked against db and dbx before anything runs it](image.md#the-uki-is-checked-against-db-and-dbx-before-anything-runs-it)
 describes.
 

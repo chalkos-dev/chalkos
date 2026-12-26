@@ -32,7 +32,7 @@ about to install, and `/etc/os-release` for the image a node runs.
 | `IMAGE_VERSION` | empty | `modules/node/upgrade.nix`; `system.image.version` must stay unset | every image |
 | `CHALKOS_IMAGE` | the image's name, such as `node-metal` | `chalkos.image.name` | node images; not the installer |
 | `CHALKOS_PLATFORM` | the platform's name, such as `metal` or `kvm` | `chalkos.platform.name` | node images; not the installer |
-| `CHALKOS_BOOT_TRIES` | a positive integer, `3` by default | `chalkos.upgrade.bootTries` | every image |
+| `CHALKOS_BOOT_TRIES` | an integer from 1 to 2147483647, `3` by default | `chalkos.upgrade.bootTries` | every image |
 
 [Image options](image-options.md) describes the options in the Source column.
 
@@ -92,7 +92,7 @@ The installer's carries `IMAGE_ID="chalkos-installer"` and `CHALKOS_BOOT_TRIES`,
 | `CHALKOS_PLATFORM` | chalkctl install and upgrade | The image is built for the platform of the image the node runs, or, on the installer, of the node's image in the cluster files, as its directory's `metadata.json` gives it. |
 | `CHALKOS_PLATFORM` | chalkd's Install in place and ApplyConfig | The config is translated for the running image's platform: changing a node's platform is a reinstall. |
 | `CHALKOS_IMAGE`, `CHALKOS_PLATFORM` | chalkd's Contract | Reported as they are, with the image's schemas and its flavor's facts. chalkctl's install in place, `config apply` and `storage reset` refuse a node whose image is built for another platform than its image in the cluster files. |
-| `CHALKOS_BOOT_TRIES` | chalkd's upgrade, on the UKI | A positive integer, which becomes the boot counter in the UKI's name, `+3` by default. An install writes no counter. |
+| `CHALKOS_BOOT_TRIES` | chalkd's upgrade, on the UKI | An integer from 1 to 2147483647, which becomes the boot counter in the UKI's name, `+3` by default. An install writes no counter. |
 | `IMAGE_ID`, `CHALKOS_IMAGE`, `CHALKOS_PLATFORM` | chalkd's Info | Reported as they are; empty on an image that sets none. |
 | `CHALKOS_PLATFORM` | chalkd's Status | Reported, and shown by `chalkctl status` beside the platform of the node's image in the cluster files. |
 

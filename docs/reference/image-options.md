@@ -148,7 +148,7 @@ How many times systemd-boot boots a new image before it falls back, and when a b
 
 ### `chalkos.upgrade.bootTries` { #chalkosupgradeboottries }
 
-Type: integer of at least 1 · Default: `3` · Declared in: [modules/node/upgrade.nix](https://github.com/chalkos-dev/chalkos/blob/main/modules/node/upgrade.nix)
+Type: integer between 1 and 2147483647 (both inclusive) · Default: `3` · Declared in: [modules/node/upgrade.nix](https://github.com/chalkos-dev/chalkos/blob/main/modules/node/upgrade.nix)
 
 How often systemd-boot boots this image after an upgrade installed it before it falls
 back to the image the node ran before, unless a boot was found healthy first.
