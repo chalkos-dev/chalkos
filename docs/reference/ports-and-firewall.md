@@ -24,6 +24,11 @@ on this port alone.
 | --- | --- | --- | --- | --- |
 | 50000 | TCP | chalkd's node API, mutual TLS | every node, the installer too | chalkctl and chalklab; nodes whose flavor renews node certificates through another node of the cluster |
 
+The port lies in the range from which the kernel picks the source ports of outgoing connections.
+Every image therefore reserves it with the sysctl `net.ipv4.ip_local_reserved_ports`, which holds
+for IPv6 too, so no outgoing connection takes the port before chalkd listens on it. A module that
+reserves more ports sets the whole list, port 50000 included, with `lib.mkForce`.
+
 ## Listeners the firewall keeps closed
 
 These services listen on a loopback address. They are reachable from the node itself.

@@ -1109,6 +1109,27 @@ in
       };
     };
   };
+  # No outgoing connection may take chalkd's port as its source port, on any platform.
+  testChalkdPortReserved = {
+    expr =
+      let
+        reserved = c: c.boot.kernel.sysctl."net.ipv4.ip_local_reserved_ports" or null;
+        container = mkImage {
+          name = "worker-container";
+          platform = "container";
+        };
+      in
+      {
+        node = reserved w;
+        installer = reserved (mkInstaller { }).nixos.config;
+        container = reserved container.nixos.config;
+      };
+    expected = {
+      node = "50000";
+      installer = "50000";
+      container = "50000";
+    };
+  };
   # An image has its platform's modules, the modules for every image and its own. The installer only
   # has its own. In a list that both define, the image's entries come before those for every image.
   testMkImagesAppliesModules = {
