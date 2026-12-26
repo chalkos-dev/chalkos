@@ -395,6 +395,8 @@ A report someone can act on holds:
 - the archive of `chalkctl debug-bundle`, or of `chalkctl debug-bundle <node>` when one node is
   involved. It has the nodes' status, logs and network state, as
   [Collect a debug bundle](status-and-logs.md#collect-a-debug-bundle) describes;
+- for a node in maintenance mode, such as after a failed install, the output of
+  `chalkctl logs <node> --insecure`, because `chalkctl debug-bundle` reads installed nodes only;
 - the chalkos version, from `flake.lock`;
 - for a node that does not boot or does not answer, the console output, from the BMC or
   `chalklab console <node> --follow=false`;

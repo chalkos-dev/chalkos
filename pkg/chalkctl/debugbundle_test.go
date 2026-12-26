@@ -210,6 +210,14 @@ func TestDebugBundleHoldsNoSecret(t *testing.T) {
 	if want := []string{"status"}; !slices.Equal(hooks, want) {
 		t.Errorf("debug-bundle runs the hooks %q, want %q", hooks, want)
 	}
+	var commands []string
+	for _, diagnostic := range f.recorded() {
+		commands = append(commands, strings.Join(diagnostic.Argv[1:], " "))
+	}
+	slices.Sort(commands)
+	if want := []string{"-family inet route show table all", "-family inet6 route show table all", "address", "list ruleset"}; !slices.Equal(commands, want) {
+		t.Errorf("the diagnostics run %q, want %q", commands, want)
+	}
 	for name, content := range files {
 		for _, v := range []string{bundleSecret, fmt.Sprintf("%x", sha256.Sum256([]byte(bundleSecret))), "PRIVATE KEY", base64.StdEncoding.EncodeToString(ta.secrets.RecoverySecret), ta.dir} {
 			if strings.Contains(content, v) {
@@ -259,7 +267,7 @@ func TestDebugBundleRefusesItsFile(t *testing.T) {
 // The reasons name the client file, but no file of the archive names the directory it is in.
 func TestDebugBundleNamesWhatIsMissing(t *testing.T) {
 	ta := newTestApp(t)
-	addr, node := bundledNodeAt(t, ta, &fakeDiagnose{stdout: "printed\n", exit: diagnostics.Exit{Code: 1}})
+	addr, node := bundledNodeAt(t, ta, &fakeDiagnose{stdout: "printed\n", stderr: "the reason\n", exit: diagnostics.Exit{Code: 1}})
 	node.refuses = true
 	out := filepath.Join(ta.dir, "n1.tar.gz")
 	reader := ta.writeConfig(t, "alice", pki.RoleReader, 24*time.Hour, time.Now())
@@ -295,7 +303,7 @@ func TestDebugBundleNamesWhatIsMissing(t *testing.T) {
 	if !strings.Contains(ta.stderr.String(), "n1: diagnostics/nft-ruleset.txt: the diagnostic nft-ruleset needs the operator role; the client file "+reader) {
 		t.Errorf("stderr:\n%s", ta.stderr)
 	}
-	if got := missing["diagnostics/addresses.txt"]; got != "addresses exited with status 1" || files["n1/diagnostics/addresses.txt"] != "printed\n" {
+	if got := missing["diagnostics/addresses.txt"]; got != "addresses exited with status 1" || files["n1/diagnostics/addresses.txt"] != "printed\nthe reason\n" {
 		t.Errorf("addresses: %q, file %q", got, files["n1/diagnostics/addresses.txt"])
 	}
 	if _, ok := files["n1/diagnostics/nft-ruleset.txt"]; ok {

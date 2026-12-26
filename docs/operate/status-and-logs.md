@@ -574,6 +574,9 @@ chalkctl debug-bundle
 chalkctl debug-bundle node1 --out node1.tar.gz
 ```
 
+The command reads installed nodes only. For a node in maintenance mode, use `chalkctl logs` and
+`chalkctl node diag` with `--fingerprint` or `--insecure`.
+
 Without `--out`, the archive is a new file in the current directory, such as
 `chalkos-debug-site-20261226T101500Z.tar.gz`. Its mode is 0600. It holds `bundle.json` and a
 directory for each node:
