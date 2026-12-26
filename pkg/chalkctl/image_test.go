@@ -169,12 +169,11 @@ func TestSameBuildAfterRelink(t *testing.T) {
 	if err := os.Symlink(testUpgradeImage(t, "test-metal", "0.2.0"), link); err != nil {
 		t.Fatal(err)
 	}
-	img, err := openImage(context.Background(), nil, link, false)
-	if err != nil {
-		t.Fatal(err)
+	img, err := ta.installerImage(context.Background(), &target{cluster: c, name: "n1"}, "")
+	if err == nil {
+		img.Close()
 	}
-	defer img.Close()
-	if err := c.sameBuild("n1", img); err == nil || !strings.Contains(err.Error(), "link its directory again") {
-		t.Errorf("sameBuild = %v, want a refusal of the new build", err)
+	if err == nil || !strings.Contains(err.Error(), "link its directory again") {
+		t.Errorf("installerImage = %v, want a refusal of the new build", err)
 	}
 }
