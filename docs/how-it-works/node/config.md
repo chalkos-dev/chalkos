@@ -449,14 +449,15 @@ record says what the confirmation writes. ConfirmConfig first removes the record
 rollback undoes the trial any more, and then writes the staged slot from that copy, or the pending
 slot from the running slot. The confirmation drops the copy and warns when the image is no longer
 staged in the inactive slot, is the running image after a boot into it, or is now the node's
-known-good image. A crash in between leaves both slots as they were, as a failed write does, and
-delivering the config again writes them. A confirmation sent again after such a crash finds the
-copy and warns that the staged slot was not written. Every other end of a trial, a rollback at the
-deadline or on request or a boot, removes the copy with the record, so the staged slot and the
-pending slot keep what they held before the trial. A copy without a record is never written; the
-next boot or chalkd start removes it. Nothing else writes either slot
-during a trial: chalkd refuses deliveries, upgrades, activations and image rollbacks until the
-trial ends.
+known-good image. A crash in between leaves both slots as they were. A failed write does so too,
+unless it fails after it replaced the config, for example while it syncs the directory; the warning
+then says that the slot has the confirmed config. Delivering the config again repeats the write. A
+confirmation sent again after such a crash finds the copy and warns that the staged slot was not
+written. Every other end of a trial, a rollback at the deadline or on request or a boot, removes the
+copy with the record, so the staged slot and the pending slot keep what they held before the trial.
+A copy without a record is never written; the next boot or chalkd start removes it. Nothing else
+writes either slot during a trial: chalkd refuses deliveries, upgrades, activations and image
+rollbacks until the trial ends.
 
 The checker of another image compares the config with the running slot's documents as they were
 delivered and fills in its own schemas' defaults, as chalkctl's own check of the rules does. The
