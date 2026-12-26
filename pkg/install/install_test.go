@@ -777,14 +777,28 @@ func TestRemoveState(t *testing.T) {
 // The image is activated once STATE has its config slot, before the node is marked as installed. If
 // the activation fails, the node is not installed. Repeating the install activates the image and
 // marks the node.
+//
+// udev drops its links to the boot disk once the ESP has another partition UUID than the one the
+// node booted from. The activation and a repeated install both need the links.
 func TestInPlaceActivatesBeforeTheMarker(t *testing.T) {
 	placed := bytes.Repeat([]byte{0xcd}, 32)
 	r := &fakeRunner{}
 	i := newTestInstaller(t, r, vda, vdb)
 	r.add(inPlaceRules(i)...)
+	link := filepath.Join(i.Host.DevRoot, "disk", "chalk-boot-disk")
+	r.Before = func(call string) {
+		if strings.HasPrefix(call, "sfdisk --lock=nonblock --part-uuid /dev/vda 1 ") {
+			if err := os.Remove(link); err != nil {
+				t.Error(err)
+			}
+		}
+	}
 	req := testRequest(t, testSection(storage.EncryptionTPM2, "recovery-key", "/dev/vda"))
 	fail := true
 	req.ActivateImage = func(context.Context) error {
+		if _, err := os.Lstat(link); err != nil {
+			t.Errorf("activated without the boot disk's link: %v", err)
+		}
 		if _, found, err := slot.Read(slot.Dir(filepath.Join(i.StateDir, "config"), placed)); err != nil || !found {
 			t.Errorf("activated without the image's config slot: %v", err)
 		}

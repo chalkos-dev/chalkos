@@ -2606,6 +2606,21 @@ in
       ];
     };
   };
+  # systemd-boot counts at most 2^31-1 tries.
+  testBootTriesRange = {
+    expr =
+      map (tries: fails (worker [ { chalkos.upgrade.bootTries = tries; } ]).chalkos.upgrade.bootTries)
+        [
+          0
+          2147483647
+          2147483648
+        ];
+    expected = [
+      true
+      false
+      true
+    ];
+  };
   # When the boot loader counts a boot, the boot is only blessed after the health check passes
   # within the image's timeout.
   testHealthGate = {
