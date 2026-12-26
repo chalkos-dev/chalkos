@@ -18,8 +18,7 @@ touches.
 3. [Common changes](common-changes.md) gives the steps of a frequent change.
 4. [Testing](testing.md) says which tests a change needs.
 
-The [roadmap](roadmap.md) lists [good first changes](roadmap.md#good-first-changes), what chalkos
-does not do yet and the known limits of what it does.
+The [roadmap](roadmap.md) lists what chalkos does not do yet and the known limits of what it does.
 
 ## Start
 
