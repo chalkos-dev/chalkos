@@ -2,6 +2,7 @@ package chalkctl
 
 import (
 	"bytes"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -344,6 +345,32 @@ func TestClusterImportOut(t *testing.T) {
 	// The files exist now, so a second --out into the directory refuses to overwrite them.
 	if err := ta.run(t.Context(), args); err == nil || !strings.Contains(err.Error(), "lab.yaml") {
 		t.Errorf("a second --out: %v", err)
+	}
+}
+
+// TestClusterImportOutLeavesNoHalf checks that import --out leaves neither file if one of them
+// cannot be written, so it can run again.
+func TestClusterImportOutLeavesNoHalf(t *testing.T) {
+	for held, other := range map[string]string{"lab.yaml": "lab-secrets.yaml", "lab-secrets.yaml": "lab.yaml"} {
+		t.Run(held, func(t *testing.T) {
+			ta, _ := importApp(t, behaving)
+			out := t.TempDir()
+			writeFile(t, filepath.Join(out, held), "held")
+			args := []string{"cluster", "import", "-c", "lab", "--file", ta.fleetFile, "--out", out}
+			if err := ta.run(t.Context(), args); err == nil || !strings.Contains(err.Error(), held) {
+				t.Fatalf("import --out over %s = %v", held, err)
+			}
+			if data, _ := os.ReadFile(filepath.Join(out, held)); string(data) != "held" {
+				t.Errorf("%s was changed: %q", held, data)
+			}
+			if _, err := os.Lstat(filepath.Join(out, other)); !errors.Is(err, os.ErrNotExist) {
+				t.Errorf("%s was left behind: %v", other, err)
+			}
+			os.Remove(filepath.Join(out, held))
+			if err := ta.run(t.Context(), args); err != nil {
+				t.Errorf("import --out again: %v", err)
+			}
+		})
 	}
 }
 

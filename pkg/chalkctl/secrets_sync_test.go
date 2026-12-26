@@ -297,6 +297,38 @@ func TestSecretsPrune(t *testing.T) {
 	}
 }
 
+// TestSecretsPruneKeepsWhatARotationChanges checks that prune keeps an orphaned material that a
+// rotation in progress changes, says so, and still removes the other orphaned materials.
+func TestSecretsPruneKeepsWhatARotationChanges(t *testing.T) {
+	ta := newTestApp(t)
+	dir := t.TempDir()
+	path := syncFleet(t, dir, syncCluster{"lab", "chalktest", [][2]string{{"cp", "node-metal"}}})
+	declared := secretstest.Declarations()
+	s := secretstest.Cluster(t, "lab", time.Now())
+	if err := s.BeginRotation(clustersecrets.Target{Cluster: "lab", Name: "tokenKey"}, declared, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	s.Materials["tokenKey"].Orphaned = true
+	s.Materials["oldToken"] = &clustersecrets.Material{Type: materials.Random, Current: clustersecrets.Value{Value: []byte("an old token")}, Orphaned: true}
+	delete(declared.Materials, "tokenKey")
+	for i, share := range declared.Shares {
+		declared.Shares[i].Key = slices.DeleteFunc(share.Key, func(name string) bool { return name == "tokenKey" })
+	}
+	writeDeclarations(t, filepath.Join(dir, "images", "node-metal"), declared)
+	secrets := writePlainSecrets(t, dir, s)
+	if err := ta.run(context.Background(), []string{"secrets", "prune", "--file", path, "--secrets", secrets}); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"kept: rotation lab/tokenKey changes it; finish the rotation and prune again", "removed"} {
+		if !strings.Contains(ta.stdout.String(), want) {
+			t.Errorf("stdout lacks %q:\n%s", want, ta.stdout)
+		}
+	}
+	if pruned := readSecretsAt(t, secrets); pruned.Materials["tokenKey"] == nil || pruned.Materials["oldToken"] != nil {
+		t.Error("the prune removed tokenKey or kept oldToken")
+	}
+}
+
 // TestSecretsPruneKeepsWhatIsDeclaredAgain checks that prune keeps an orphaned material if the
 // cluster's images declare it again. Deliveries still ask for a sync until one removes the mark.
 func TestSecretsPruneKeepsWhatIsDeclaredAgain(t *testing.T) {

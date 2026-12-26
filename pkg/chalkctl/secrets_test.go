@@ -314,6 +314,33 @@ func TestGenSecretsPublicOut(t *testing.T) {
 	}
 }
 
+// TestGenSecretsLeavesNoHalf checks that gen secrets leaves neither the secrets file nor its public
+// half if one of them cannot be written, so it can run again. A link to a missing file stands for
+// a path that cannot be written.
+func TestGenSecretsLeavesNoHalf(t *testing.T) {
+	for blocked, other := range map[string]string{"lab.json": "lab.pub.json", "lab.pub.json": "lab.json"} {
+		t.Run(blocked, func(t *testing.T) {
+			ta := newTestApp(t)
+			out := filepath.Join(ta.dir, "out")
+			os.Mkdir(out, 0o700)
+			if err := os.Symlink("missing", filepath.Join(out, blocked)); err != nil {
+				t.Fatal(err)
+			}
+			args := []string{"gen", "secrets", "--cluster", "lab", "--plaintext", "--out", out}
+			if err := ta.run(context.Background(), args); err == nil {
+				t.Fatalf("gen secrets wrote %s", blocked)
+			}
+			if _, err := os.Lstat(filepath.Join(out, other)); !errors.Is(err, os.ErrNotExist) {
+				t.Errorf("%s was left behind: %v", other, err)
+			}
+			os.Remove(filepath.Join(out, blocked))
+			if err := ta.run(context.Background(), args); err != nil {
+				t.Errorf("gen secrets again: %v", err)
+			}
+		})
+	}
+}
+
 func TestGenSecretsPlaintext(t *testing.T) {
 	ta := newTestApp(t)
 	out := filepath.Join(ta.dir, "new")

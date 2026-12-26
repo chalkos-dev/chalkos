@@ -13,7 +13,8 @@ Removes from the secrets file the materials marked orphaned, which no image of t
 declares any more, of the cluster -c/--cluster names, else of the context's, else of
 the cluster files' only cluster. It reads what the cluster's images declare first: a material they
 declare again keeps its value and loses the mark, and a cluster whose image is not built yet is
-refused. It changes the secrets file in place, keeping its previous version as &lt;file>.prev. Prune
+refused. A material that a rotation in progress changes is kept: finish the rotation and prune
+again. It changes the secrets file in place, keeping its previous version as &lt;file>.prev. Prune
 once no node runs an image that declares the material.
 
 The command needs the secrets file.
