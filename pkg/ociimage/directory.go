@@ -53,7 +53,7 @@ func FromDirectory(ctx context.Context, dir string) (_ v1.Image, closeImage func
 		Revision:     md.Revision,
 		Tag:          md.Tag,
 	}
-	if err := describes(md, h); err != nil {
+	if err := md.Describes(h.RootHash, h.Platform); err != nil {
 		return nil, nil, fmt.Errorf("%s: %w", dir, err)
 	}
 	store, err := SectionBlob(StoreType, p.Store.Data)
@@ -84,15 +84,4 @@ func FromDirectory(ctx context.Context, dir string) (_ v1.Image, closeImage func
 		return nil, nil, fmt.Errorf("%s: %w", dir, err)
 	}
 	return img, p.Close, nil
-}
-
-// describes refuses a metadata.json whose root hash or platform differs from the header's.
-func describes(md schema.Metadata, h Header) error {
-	switch {
-	case md.RootHash != h.RootHash:
-		return fmt.Errorf("metadata.json names the root hash %q, but the image's store has %s", md.RootHash, h.RootHash)
-	case md.Platform != h.Platform:
-		return fmt.Errorf("metadata.json names the platform %q, but the image's UKI names %q", md.Platform, h.Platform)
-	}
-	return nil
 }

@@ -350,7 +350,7 @@ func contractOf(img v1.Image, h Header) (Contract, schema.Metadata, error) {
 	}
 	md, err := schema.ParseMetadata(c.Metadata)
 	if err == nil {
-		err = describes(md, h)
+		err = md.Describes(h.RootHash, h.Platform)
 	}
 	if err != nil {
 		return Contract{}, schema.Metadata{}, fmt.Errorf("the contract layer's %w", err)

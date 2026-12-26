@@ -349,7 +349,7 @@ func (a *app) installerImage(ctx context.Context, t *target, path string) (*disk
 		}
 		path = nc.ImageDir
 	}
-	img, err := openImage(ctx, t.cluster.flavors, path, true, a.stderr)
+	img, err := openImage(ctx, t.cluster.flavors, path, true)
 	if err != nil {
 		return nil, err
 	}

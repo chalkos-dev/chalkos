@@ -64,7 +64,9 @@ root hash stays on the operator's machine, so a new build changes no node's conf
 needs no `chalkctl config apply` after it.
 
 With `--image`, chalkctl takes a prebuilt image: a raw image with `repart-output.json` beside it, or
-an image directory. It installs the image on the nodes that run an image of its name, or on the
+an image directory. It refuses an image next to the `metadata.json` of another build, because the
+schemas and the orchestration descriptor in that directory are the other build's too. It installs
+the image on the nodes that run an image of its name, or on the
 nodes the command names, whatever they run. Nodes on another platform than the image's are skipped
 and named. chalkctl prints each node that gets an image of another name than the one it runs. The
 check of the node's config against the image's schemas decides whether such an image suits it. In

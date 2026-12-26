@@ -197,7 +197,7 @@ func (a *app) upgradeCluster(ctx context.Context, f upgradeFlags, named []string
 	}
 	var img *diskImage
 	if f.image != "" {
-		if img, err = openImage(ctx, a.sdk, f.image, false, a.stderr); err != nil {
+		if img, err = openImage(ctx, a.sdk, f.image, false); err != nil {
 			return err
 		}
 		defer img.Close()
@@ -218,7 +218,7 @@ func (a *app) upgradeCluster(ctx context.Context, f upgradeFlags, named []string
 			}
 			return cli.Usagef("--pool %s=…: the cluster %s has no pool %s; its pools are %s", pool, c.name, pool, strs.And(names))
 		}
-		pimg, err := openImage(ctx, a.sdk, pools[pool], false, a.stderr)
+		pimg, err := openImage(ctx, a.sdk, pools[pool], false)
 		if err != nil {
 			return err
 		}
@@ -247,7 +247,7 @@ func (a *app) upgradeCluster(ctx context.Context, f upgradeFlags, named []string
 			return c.sameImageFlavor("--image "+img.path, img)
 		},
 		Open: func(ctx context.Context, node, dir string) (deliver.Image, error) {
-			img, err := openImage(ctx, c.flavors, dir, false, a.stderr)
+			img, err := openImage(ctx, c.flavors, dir, false)
 			if err != nil {
 				return nil, err
 			}
