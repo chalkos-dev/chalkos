@@ -39,12 +39,16 @@ func testLab(t *testing.T) (string, *Lab) {
 	if err := os.WriteFile(vars, []byte("vars"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	// StartVM checks that the ports are free, so fixed ones could fail the test on a busy host.
+	// StartVM checks that the ports are free, so fixed ones could fail the test on a busy host. The
+	// listeners stay open until both ports are picked, so that they differ.
 	var ports [2]int
 	for i := range ports {
-		if ports[i], err = FreePort(); err != nil {
+		listener, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
 			t.Fatal(err)
 		}
+		defer listener.Close()
+		ports[i] = listener.Addr().(*net.TCPAddr).Port
 	}
 	l := &Lab{Dir: dir, Name: "lab", FirmwareCode: "/fw/CODE.fd", FirmwareVars: vars, Nodes: []Node{
 		{Name: "cp1", MAC: "52:54:00:7b:00:11", MemoryMB: 3072, CPUs: 2, ChalkdPort: ports[0], Disks: []Disk{{Size: "16G"}}},
@@ -247,9 +251,14 @@ func TestSupervisorRunsTheLab(t *testing.T) {
 }
 
 // TestStopLabWithoutSupervisor checks that VMs, TPMs and a switch are stopped if they are still
-// running without the supervisor that started them, for example after it was killed.
+// running without the supervisor that started them, for example after it was killed. That is so even
+// if the ready file cannot be removed, which StopLab reports.
 func TestStopLabWithoutSupervisor(t *testing.T) {
 	dir, l := testLab(t)
+	stuck := filepath.Join(dir, readyFile, "file")
+	if err := os.MkdirAll(stuck, 0o700); err != nil {
+		t.Fatal(err)
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	sw, err := StartSwitch(ctx, filepath.Join(dir, "switch"))
@@ -264,7 +273,10 @@ func TestStopLabWithoutSupervisor(t *testing.T) {
 		}
 		vm.Detach()
 	}
-	if err := StopLab(ctx, dir); err != nil {
+	if err := StopLab(ctx, dir); err == nil || !strings.Contains(err.Error(), readyFile) {
+		t.Errorf("StopLab = %v, want an error that names %s", err, readyFile)
+	}
+	if err := os.Remove(stuck); err != nil {
 		t.Fatal(err)
 	}
 	for _, n := range l.Nodes {
@@ -795,12 +807,13 @@ func TestSupervisorWaitsForAProbe(t *testing.T) {
 // TestBusyPort checks that the lab does not start while another process holds a port it forwards,
 // and that the error names the node and the port.
 func TestBusyPort(t *testing.T) {
-	dir, l := testLab(t)
+	// The port is taken before testLab picks those of the nodes, so that it is none of them.
 	busy, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer busy.Close()
+	dir, l := testLab(t)
 	l.Nodes[1].ChalkdPort = busy.Addr().(*net.TCPAddr).Port
 	if err := l.Write(); err != nil {
 		t.Fatal(err)

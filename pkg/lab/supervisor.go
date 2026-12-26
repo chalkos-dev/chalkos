@@ -337,11 +337,6 @@ func StopLab(ctx context.Context, dir string) error {
 			return err
 		}
 	}
-	// A supervisor that was killed leaves its ready file behind. The lab would count as ready before
-	// the next supervisor has started the VMs.
-	if err := os.Remove(filepath.Join(dir, readyFile)); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
 	l, err := ReadLab(dir)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
@@ -366,6 +361,11 @@ func StopLab(ctx context.Context, dir string) error {
 	stopDaemonIn(sw+".pid", sw)
 	if len(left) > 0 {
 		return fmt.Errorf("the VMs of %s still run", strings.Join(left, ", "))
+	}
+	// A supervisor that was killed leaves its ready file behind. The lab would count as ready before
+	// the next supervisor has started the VMs.
+	if err := os.Remove(filepath.Join(dir, readyFile)); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
 	}
 	return nil
 }
