@@ -98,7 +98,7 @@ func TestConfigApplyBootstrapsAndJoins(t *testing.T) {
 func TestConfigApplyJoinFails(t *testing.T) {
 	l := bootstrapLab(t, "1ns", "")
 	l.Nodes["cp2"].HookFacts["facts"] = map[string]any{"id": "c1", "joined": false}
-	if err := l.run("config", "apply"); err == nil || !strings.Contains(err.Error(), `cp2 did not join within 1ns: joined "node.status.chalktest.joined" does not hold`) {
+	if err := l.run("config", "apply"); err == nil || !strings.Contains(err.Error(), "cp2 did not join within 1ns: joined needs node.status.chalktest.joined, which does not hold") {
 		t.Errorf("a node that does not join: %v", err)
 	}
 	l = bootstrapLab(t, "1ns", `, "endpoints": "['nope']"`)

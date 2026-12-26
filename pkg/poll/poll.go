@@ -14,9 +14,9 @@ import (
 // Each check gets a context that ends at the timeout, so a blocked call cannot exceed it. The
 // single check of a timeout of 0 or less gets ctx itself. A Permanent error ends the wait at once.
 //
-// A failed wait returns the error of the last check. If the timeout interrupted that check, it
-// returns the error of the one before. If ctx ended the wait, the error includes its cause. If what
-// is not empty, the error starts with "waiting for <what>: ".
+// A failed wait returns the error of the last check. If the timeout cut that check off, it returns
+// the error of the one before. If ctx ended the wait, the error includes its cause. If what is not
+// empty, the error starts with "waiting for <what>: ".
 func Until(ctx context.Context, what string, timeout, interval time.Duration, check func(context.Context) error) error {
 	return wait(ctx, what, time.Now().Add(timeout), interval, check)
 }
@@ -40,11 +40,13 @@ func wait(ctx context.Context, what string, deadline time.Time, interval time.Du
 		if err == nil {
 			return nil
 		}
-		// If the timeout interrupted this check, the previous error says more.
-		if prev != nil && checkCtx.Err() != nil && ctx.Err() == nil {
+		p, permanent := errors.AsType[Permanent](err)
+		// If the timeout cut this check off, the previous error says more. A Permanent error that
+		// came before the timeout is still the answer.
+		if prev != nil && CutOff(checkCtx) && !CutOff(ctx) && !(permanent && checkCtx.Err() == nil) {
 			return named(what, prev)
 		}
-		if p, ok := errors.AsType[Permanent](err); ok {
+		if permanent {
 			return p.Err
 		}
 		pause := interval
@@ -82,6 +84,14 @@ func named(what string, err error) error {
 		return err
 	}
 	return fmt.Errorf("waiting for %s: %w", what, err)
+}
+
+// CutOff reports whether the end of ctx cut off a check that has just returned. ctx is the check's
+// context. The error of such a check says nothing about what it looked at. A node gets the deadline
+// rounded down to whole milliseconds, so its own deadline_exceeded can arrive just before ctx ends.
+func CutOff(ctx context.Context) bool {
+	deadline, ok := ctx.Deadline()
+	return ctx.Err() != nil || ok && time.Until(deadline) < time.Millisecond
 }
 
 // Permanent wraps a check's error that waiting will not fix.

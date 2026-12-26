@@ -196,3 +196,31 @@ func TestNodeMaterials(t *testing.T) {
 		t.Error("the changes see node.materials")
 	}
 }
+
+// Unmet returns the first operand of the outermost && that does not hold, on one line. An operand
+// that cannot be evaluated does not hold either.
+func TestUnmet(t *testing.T) {
+	c := compiled(t)
+	node := func(member, leader bool) map[string]any {
+		return map[string]any{"name": "db-1", "status": map[string]any{"acmedb": map[string]any{"member": member, "leader": leader}}}
+	}
+	const joined = `node.name == "db-1" &&
+	(!role.voter || node.status.acmedb.member && node.status.acmedb.leader) && node.name != "db-2"`
+	for _, tc := range []struct {
+		expr string
+		node map[string]any
+		want string
+	}{
+		{"node.status.acmedb.member", node(false, false), "node.status.acmedb.member"},
+		{joined, node(true, false), "!role.voter || node.status.acmedb.member && node.status.acmedb.leader"},
+		{joined, map[string]any{"name": "db-2", "status": map[string]any{}}, `node.name == "db-1"`},
+		{joined, map[string]any{"name": "db-1", "status": map[string]any{}}, "!role.voter || node.status.acmedb.member && node.status.acmedb.leader"},
+		{"has(node.status.acmedb) && node.name in ['db-2']", node(true, true), `node.name in ["db-2"]`},
+		{"['db-2'].exists(n, n == node.name)", node(true, true), `["db-2"].exists(n, n == node.name)`},
+		{"cel.bind(acmedb, node.status.acmedb,\n\tacmedb.member &&\n\tacmedb.leader) && node.name == 'db-1'", node(true, false), "cel.bind(acmedb, node.status.acmedb, acmedb.member && acmedb.leader)"},
+	} {
+		if got := c.Unmet(PlaceJoined, tc.expr, map[string]any{"node": tc.node, "role": map[string]any{"voter": true, "leader": false}}); got != tc.want {
+			t.Errorf("%s: got %s, want %s", tc.expr, got, tc.want)
+		}
+	}
+}

@@ -204,17 +204,59 @@ func TestClusterWithoutSecretsOrFleet(t *testing.T) {
 	}
 }
 
-// TestClusterJoinFails proves that the bring-up stops when a node does not join within
-// join.timeout. It also stops, before any node joins, when join.endpoints names an endpoint without
-// an Endpoint document.
+// TestClusterJoinTimesOut proves that the bring-up stops when a node does not join within
+// join.timeout. The error is that of the last look which the timeout did not cut off.
+func TestClusterJoinTimesOut(t *testing.T) {
+	const failed = "FAILED etcd certificate expired"
+	for name, tc := range map[string]struct {
+		// facts are the facts that cp2 reports.
+		facts map[string]any
+		// answer, if set, is what cp2's facts hook answers instead. From 5 seconds after the start
+		// it answers later, if that is set too.
+		answer, later string
+		// slow is set if each answer of cp2 arrives after the timeout.
+		slow bool
+		want string
+	}{
+		"not joined": {
+			facts: map[string]any{"id": "c1", "joined": false},
+			want:  "joined needs node.status.chalktest.joined, which does not hold",
+		},
+		"joined cannot be evaluated":      {facts: map[string]any{"id": "c1"}, want: "joined needs node.status.chalktest.joined: no such key: joined"},
+		"facts hook fails":                {answer: failed, want: "internal: hook failed: etcd certificate expired"},
+		"facts hook fails and then hangs": {answer: failed, later: "HANG", want: "internal: hook failed: etcd certificate expired"},
+		"facts hook hangs":                {answer: "HANG", want: "it did not answer in time"},
+		"joined after the timeout":        {facts: map[string]any{"id": "c1", "joined": true}, slow: true, want: "it did not answer in time"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			testwait.Bubble(t, func(t *testing.T) {
+				l := newLab(t, "")
+				start := time.Now()
+				l.sim.Nodes["cp2"].HookFacts["facts"] = tc.facts
+				l.sim.Answer = func(c simnode.Call) (string, bool) {
+					if c.Node != "cp2" || c.Hook != "facts" || tc.answer == "" {
+						return "", false
+					}
+					if tc.later != "" && time.Since(start) >= 5*time.Second {
+						return tc.later, true
+					}
+					return tc.answer, true
+				}
+				if tc.slow {
+					l.Setup.Nodes = slowNodes{Nodes: l.sim, slow: map[string]bool{"cp2": true}, delay: 20 * time.Second}
+				}
+				want := "cp2 did not join within 10s: " + tc.want + "; chalkctl status cp2 shows where it stands"
+				if err := l.Run(t.Context(), &engine.MemoryStore{}); err == nil || err.Error() != want {
+					t.Errorf("got %v\nwant %s", err, want)
+				}
+			})
+		})
+	}
+}
+
+// TestClusterJoinFails proves that the bring-up stops, before any node joins, when join.endpoints
+// names an endpoint without an Endpoint document.
 func TestClusterJoinFails(t *testing.T) {
-	testwait.Bubble(t, func(t *testing.T) {
-		l := newLab(t, "")
-		l.sim.Nodes["cp2"].HookFacts["facts"] = map[string]any{"id": "c1", "joined": false}
-		if err := l.Run(t.Context(), &engine.MemoryStore{}); err == nil || !strings.Contains(err.Error(), `cp2 did not join within 10s: joined "node.status.chalktest.joined" does not hold`) {
-			t.Errorf("a node that does not join: %v", err)
-		}
-	})
 	l := newLab(t, `, "endpoints": "['nope']"`)
 	if err := l.Run(t.Context(), &engine.MemoryStore{}); err == nil || err.Error() != "join.endpoints names nope, which no Endpoint document of cluster lab is" {
 		t.Errorf("an unknown endpoint: %v", err)

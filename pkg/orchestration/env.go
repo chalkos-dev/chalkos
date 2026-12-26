@@ -2,6 +2,7 @@ package orchestration
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,9 +12,12 @@ import (
 	"time"
 
 	"cel.dev/cel-go/cel"
+	celast "cel.dev/cel-go/common/ast"
+	"cel.dev/cel-go/common/operators"
 	"cel.dev/cel-go/common/types"
 	"cel.dev/cel-go/common/types/ref"
 	"cel.dev/cel-go/common/types/traits"
+	"cel.dev/cel-go/parser"
 	"github.com/santhosh-tekuri/jsonschema/v6"
 	"google.golang.org/protobuf/types/known/structpb"
 
@@ -522,6 +526,44 @@ func (c *Compiled) eval(place Place, op, expr string, vars map[string]any) (ref.
 // Bool is Eval for an expression that gives a bool.
 func (c *Compiled) Bool(place Place, expr string, vars map[string]any) (bool, error) {
 	return c.BoolOp(place, "", expr, vars)
+}
+
+// Unmet returns the part of expr that keeps it from holding with vars: the first operand of its
+// outermost && that does not hold. The part is on one line. It returns expr if expr has no such
+// part.
+func (c *Compiled) Unmet(place Place, expr string, vars map[string]any) string {
+	env, err := c.envs.envOf(c.Bundle, place, "")
+	if err != nil {
+		return expr
+	}
+	// Without the macro calls, a part with a macro such as exists cannot be written as CEL again.
+	if env, err = env.Extend(cel.EnableMacroCallTracking()); err != nil {
+		return expr
+	}
+	parsed, iss := env.Parse(expr)
+	if iss.Err() != nil {
+		return expr
+	}
+	var unmet func(e celast.Expr) string
+	unmet = func(e celast.Expr) string {
+		if e.Kind() == celast.CallKind && e.AsCall().FunctionName() == operators.LogicalAnd {
+			for _, operand := range e.AsCall().Args() {
+				if part := unmet(operand); part != "" {
+					return part
+				}
+			}
+			return ""
+		}
+		part, err := parser.Unparse(e, parsed.NativeRep().SourceInfo(), parser.WrapOnColumn(2*len(expr)))
+		if err != nil {
+			return expr
+		}
+		if ok, err := c.Bool(place, part, vars); err == nil && ok {
+			return ""
+		}
+		return part
+	}
+	return cmp.Or(unmet(parsed.NativeRep().Expr()), expr)
 }
 
 // BoolOp is EvalOp for an expression that gives a bool.

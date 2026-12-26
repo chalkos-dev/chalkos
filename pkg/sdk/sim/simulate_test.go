@@ -36,6 +36,27 @@ func lab(t *testing.T) Scenario {
 	return sc
 }
 
+// A wait for a node that runs out prints the node as unreachable only if a look could not reach it,
+// and not for the look that the wait's end cut off.
+func TestSimulateWaitRunsOut(t *testing.T) {
+	for _, tc := range []struct {
+		fault       FaultKind
+		want        string
+		unreachable bool
+	}{
+		{FallsBack, "db-3: it runs ", false},
+		{BootHangs, "db-3: unreachable: ", true},
+	} {
+		sc := lab(t)
+		sc.Hooks, sc.Health = nil, nil
+		sc.Faults = []Fault{{Node: "db-3", Do: tc.fault}}
+		trail := Simulate(t, sc).Trail("upgrade")
+		if !strings.Contains(trail, tc.want) || strings.Contains(trail, "unreachable") != tc.unreachable || strings.Contains(trail, "context deadline exceeded") {
+			t.Errorf("%s: want %q, unreachable %v, and no deadline in the trail:\n%s", tc.fault, tc.want, tc.unreachable, trail)
+		}
+	}
+}
+
 // A scenario can have groups of nodes, two clusters that run at once, and a permanent fault from
 // the start. A node that falls back only fails the upgrade of its own cluster.
 func TestSimulateGroupsClustersAndFaults(t *testing.T) {
