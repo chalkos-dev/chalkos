@@ -74,12 +74,17 @@ func TestUntilBoundsABlockedCheck(t *testing.T) {
 }
 
 // If the timeout cuts a check off, the error of the check before it is returned. This includes a
-// check that a node ended up to a millisecond early, at the deadline it got.
+// check that a node ended up to a millisecond early, at the deadline it got, and a Permanent error
+// that comes only once the timeout is over.
 func TestUntilKeepsTheErrorBeforeACutCheck(t *testing.T) {
 	for name, cut := range map[string]func(context.Context) error{
 		"at the deadline": func(ctx context.Context) error {
 			<-ctx.Done()
 			return ctx.Err()
+		},
+		"at the deadline with a Permanent error": func(ctx context.Context) error {
+			<-ctx.Done()
+			return Permanent{Err: ctx.Err()}
 		},
 		"just before the deadline": func(ctx context.Context) error {
 			deadline, _ := ctx.Deadline()
