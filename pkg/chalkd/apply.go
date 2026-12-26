@@ -242,15 +242,14 @@ func (s *Server) planDelivery(ctx context.Context, r applyRequest) (*delivery, e
 	if err != nil {
 		return nil, err
 	}
-	// The materials are checked against the running image's declarations. The flavors then check
-	// them, together with what the config provides, before the rules run.
+	// The materials are checked against the running image's declarations.
 	if d.materials, err = planMaterials(m.Materials, s.Loader.Contract.Secrets, materialsDir(s.Paths.StateDir)); err != nil {
 		return nil, err
 	}
 	if err := s.checkMaterialsTrust(m.Materials, m.Trust); err != nil {
 		return nil, err
 	}
-	// The image's delivery check runs before the rules.
+	// The image's delivery check, if it has one, runs before the rules.
 	check := hook.Delivery{Phase: hook.PhaseApply, DryRun: m.DryRun, Materials: deliveryMaterials(m.Materials),
 		Trust: hook.DeliveryTrust{Cluster: s.cluster(m.Trust), Replaced: m.Trust != nil, ClusterCA: d.clusterCA}, NodeCertificate: len(m.NodeCertificate) > 0}
 	if found {
@@ -323,9 +322,9 @@ func (s *Server) planDelivery(ctx context.Context, r applyRequest) (*delivery, e
 }
 
 // commit applies a planned delivery. The changes come in this order:
-//  1. the cluster CAs, which the flavor checked against what it keeps;
-//  2. the machine's storage, the identity and what the flavor derives from the config;
-//  3. the node certificate, the materials and what the flavor keeps of them;
+//  1. the cluster CAs;
+//  2. the machine's storage and the identity;
+//  3. the node certificate and the materials;
 //  4. the running slot, which keeps the replaced config as the image's previous one;
 //  5. the effects.
 //

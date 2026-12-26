@@ -121,7 +121,7 @@ func rollbackResponse(resp *nodev1.ApplyConfigResponse) *nodev1.RollbackConfigRe
 // rollbackConfig delivers the previous config in the running image's slot, which must have this
 // version. The config is translated again for the running image and goes through all steps of a
 // delivery. The replaced config becomes the slot's previous one. Only the documents are rolled
-// back. The cluster CAs, the node certificate and the flavor's payloads belong to the node and not
+// back. The cluster CAs, the node certificate and the node's materials belong to the node and not
 // to the slot.
 //
 // how says what else the rollback does. If the rollback fails, changed reports whether it had begun

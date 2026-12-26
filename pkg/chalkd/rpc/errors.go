@@ -9,9 +9,9 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/reason"
 )
 
-// Errorf returns an error that answers an RPC with code. The handlers of chalkd and its plugins use
-// it for their own decisions, such as refusing an argument. They wrap all other errors with
-// fmt.Errorf. The format works like fmt.Errorf's, including %w.
+// Errorf returns an error that answers an RPC with code. chalkd's handlers use it for their own
+// decisions, such as refusing an argument. They wrap all other errors with fmt.Errorf. The format
+// works like fmt.Errorf's, including %w.
 func Errorf(code connect.Code, format string, args ...any) error {
 	return &codedError{code: code, err: fmt.Errorf(format, args...)}
 }
@@ -53,7 +53,7 @@ func (e *codedError) Code() connect.Code { return e.code }
 func (e *codedError) ReasonDetail() (reason.Reason, map[string]string) { return e.reason, e.metadata }
 
 // Coded is an error with a code of its own. It is a *connect.Error, an error from Errorf, or a
-// flavor's domain error with a Code method.
+// domain error with a Code method.
 type Coded interface {
 	error
 	Code() connect.Code

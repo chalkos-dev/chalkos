@@ -1,6 +1,5 @@
 // Package daemon is the chalkd program, the node agent. It serves the node API on port 50000 and
-// applies the node's config at boot. Programs call Main with the flavors they are built with;
-// cmd/chalkd passes chalkos's own.
+// applies the node's config at boot. cmd/chalkd calls Main.
 package daemon
 
 import (
@@ -112,8 +111,7 @@ func (d daemon) checkCommand() *cobra.Command {
 
 // checkConfig runs chalkd check. The image with the NixOS system system checks the config on stdin
 // and writes the result to stdout. The chalkd of another image runs this in a sandbox before the
-// image boots. The facts of the image's flavor come only from the flavors this chalkd is built
-// with, because the sandbox's /etc belongs to the running system.
+// image boots.
 func (d daemon) checkConfig(system, socket string, stdin io.Reader, stdout io.Writer) error {
 	dir, err := os.MkdirTemp("", "chalkos-check-")
 	if err != nil {

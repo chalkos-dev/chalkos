@@ -298,7 +298,7 @@ func TestHookOnConsole(t *testing.T) {
 }
 
 // TestHookNodeRole checks that a node peer may call only hooks of the node role, and that no other
-// client may call those. A built-in hook gets the caller's certificate.
+// client may call those.
 func TestHookNodeRole(t *testing.T) {
 	s, _, _ := hookServer(t)
 	c := newCreds(t)

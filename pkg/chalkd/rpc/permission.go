@@ -1,5 +1,5 @@
-// Package rpc has what chalkd's own handlers and its flavors' handlers share for serving RPCs: the
-// permission of a procedure, errors with codes and reasons, and the verified peer of a call.
+// Package rpc has what chalkd's handlers share for serving RPCs: the permission of a procedure,
+// errors with codes and reasons, and the verified peer of a call.
 package rpc
 
 import (

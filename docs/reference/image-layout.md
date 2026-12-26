@@ -537,7 +537,7 @@ another disk carrying the same image or the same labels for its own.
 | `/etc/chalkos/repart.d` | The system region's definitions. |
 | `/etc/chalkos/schemas` | The schemas of the config kinds the image accepts; chalkcfg reads their names to know the kinds. |
 | `/etc/chalkos/bootstrap-ca.pem` | The Bootstrap CA certificates the image carries, when the image is built with the mkImages argument `bootstrapCA`; chalkd in maintenance mode accepts only their clients. |
-| `/etc/chalkos/flavor` | The name of the flavor the image carries and a line break, such as `chalktest`; a plain image lacks the file. chalkd reads it when it starts and serves no method of a flavor the file does not name. |
+| `/etc/chalkos/flavor` | The name of the flavor the image carries and a line break, such as `chalktest`; a plain image lacks the file. chalkd reads it when it starts and reports it in Info and Contract. |
 | `/etc/chalkos/services.json` | The units granted config kinds, from `systemd.services.<unit>.chalkos.kinds`. |
 | `/etc/chalkos/outputs.json` | The image's outputs, from `chalkos.outputs`: each one's input kinds, renderer, check, directory, owner and mode. |
 | `/etc/chalkos/validators.json` | The image's validators, from `chalkos.validators`: each one's input kinds and program. |

@@ -1,7 +1,6 @@
 # The flavor of an image. A flavor's module sets chalkos.flavor to its name. The image then has
-# /etc/chalkos/flavor with the name and a line break, from which chalkd learns which flavor's API to
-# serve. An image has at most one flavor: two flavor modules fail the merge of the option, which
-# names both.
+# /etc/chalkos/flavor with the name and a line break, which chalkd reads and reports. An image has
+# at most one flavor: two flavor modules fail the merge of the option, which names both.
 {
   chalkosLib,
   config,

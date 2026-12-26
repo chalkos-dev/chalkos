@@ -224,9 +224,8 @@ type Server struct {
 	// Renewal renews the node certificate in normal mode, using the image's issuer if there is one.
 	// It is nil in maintenance mode.
 	Renewal *renewal.Renewal
-	// RenewOnApplyConfig renews the node certificate and the flavor's certificates after each
-	// ApplyConfig with config, even if they are not due. Only test images set it, so that a test
-	// sees a renewal.
+	// RenewOnApplyConfig renews the node certificate after each ApplyConfig with config, even if it
+	// is not due. Only test images set it, so that a test sees a renewal.
 	RenewOnApplyConfig bool
 	// ConsoleActions lets the console reboot and shut down the node, roll back its image and
 	// config, clear its fence, and run the diagnostics of operators. It is set by the image's
@@ -285,9 +284,8 @@ type Server struct {
 	streamIdle time.Duration
 }
 
-// Offline returns a Server for commands that do not serve the API, such as check, health and the
-// flavors' own. Their plugins are bound to it. It runs commands on the node and reads the files at
-// paths.
+// Offline returns a Server for commands that do not serve the API, such as check and health. It runs
+// commands on the node and reads the files at paths.
 func Offline(paths Paths) *Server {
 	return &Server{Paths: paths, Run: tool.ExecRunner{}}
 }
@@ -337,11 +335,9 @@ func dryRunRequest(req any) bool {
 // Permissions returns the permissions of the node API's procedures, for the tests of its clients.
 func Permissions() map[string]rpc.Permission { return maps.Clone(permissions) }
 
-// gate says where a procedure may be called. It has the procedure's permission and its flavor,
-// which is imageflavor.None for the node API.
+// gate says where a procedure may be called.
 type gate struct {
 	rpc.Permission
-	flavor string
 	// authorize is for procedures with Permission.Unfenced. It refuses a request that the caller
 	// may not make before the request's token is admitted. Such a caller can then not raise the
 	// fence.
@@ -351,21 +347,19 @@ type gate struct {
 	nodePeers bool
 }
 
-// gates returns the permissions of the node API and of every plugin's API. If the image does not
-// have a procedure's flavor, the authorizer refuses the procedure as unimplemented. A flavor's
-// handlers therefore run only on images with that flavor.
+// gates returns the gates of NodeService and HookService by procedure.
 func (s *Server) gates() map[string]gate {
 	g := map[string]gate{}
 	for procedure, p := range permissions {
-		g[procedure] = gate{Permission: p, flavor: imageflavor.None}
+		g[procedure] = gate{Permission: p}
 	}
-	g[hookv1connect.HookServiceRunProcedure] = gate{rpc.Permission{
+	g[hookv1connect.HookServiceRunProcedure] = gate{Permission: rpc.Permission{
 		Modes: rpc.NormalOnly, Role: pki.RoleReader, Console: rpc.ConsoleAllowed,
 		// The request decides whether the hook reads or writes. A read hook is not fenced. A write
 		// hook is admitted by its token after its caller's role was checked. Run checks each hook's
 		// role again.
 		Fenced: true, Unfenced: s.readHook,
-	}, imageflavor.None, s.hookFenceRole, true}
+	}, authorize: s.hookFenceRole, nodePeers: true}
 	return g
 }
 
@@ -388,7 +382,7 @@ type unverifiedKey struct{}
 // another cluster, or the node's lists refuse it.
 type refusedPeerKey struct{}
 
-// Handler serves the node API and every plugin's API. The role comes from the chains of the client
+// Handler serves NodeService and HookService. The role comes from the chains of the client
 // certificate, see pki.ClientRole.
 //
 // The chains are verified again for every request, against the cluster CAs the node trusts at that
@@ -445,9 +439,8 @@ func (s *Server) checkPeer(role pki.Role, chain []*x509.Certificate) error {
 	return s.Certificate.CheckRevoked(chain[0])
 }
 
-// ConsoleHandler serves the node API and every plugin's API to the console on chalkd's local
-// socket. Its calls have no role. Each procedure's Permission.Console decides whether they are
-// allowed.
+// ConsoleHandler serves NodeService and HookService to the console on chalkd's local socket. Its
+// calls have no role. Each procedure's Permission.Console decides whether they are allowed.
 func (s *Server) ConsoleHandler() http.Handler {
 	mux := s.mux()
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -459,7 +452,7 @@ func (s *Server) ConsoleHandler() http.Handler {
 // its reads.
 type responseKey struct{}
 
-// mux serves the node API and every plugin's API behind the authorizer.
+// mux serves NodeService and HookService behind the authorizer.
 func (s *Server) mux() http.Handler {
 	server := connect.NewServer(authorizer{s: s, gates: s.gates()}.intercept, errorCodes)
 	nodev1connect.RegisterNodeServiceHandler(server, s)
@@ -497,7 +490,7 @@ func (s *Server) verifyClient(presented []*x509.Certificate) ([][]*x509.Certific
 }
 
 // authorizer decides whether a call may run. It refuses, in this order:
-//   - a procedure of a flavor the image does not have
+//   - a procedure without a gate
 //   - a client whose certificate does not verify, or whose node is refused
 //   - what the node's platform cannot do, see refuseOnContainer
 //   - a call in the wrong mode
@@ -646,10 +639,9 @@ var domainCodes = rpc.Codes{
 	refusalCode,
 }
 
-// errorCodes turns the error of a handler, chalkd's or a plugin's, into the *connect.Error for the
-// response. It has the whole text. The code is the error's own, that of a domain error it wraps, or
-// else CodeInternal. Handlers set a code with rpc.Errorf and wrap everything else with fmt.Errorf,
-// which keeps the error chain.
+// errorCodes turns a handler's error into the *connect.Error for the response. It has the whole
+// text. The code is the error's own, that of a domain error it wraps, or else CodeInternal. Handlers
+// set a code with rpc.Errorf and wrap everything else with fmt.Errorf, which keeps the error chain.
 func errorCodes(next connect.ServerFunc) connect.ServerFunc {
 	return func(ctx context.Context, spec connect.Spec, stream connect.ServerStream) error {
 		if err := next(ctx, spec, stream); err != nil {

@@ -6,12 +6,10 @@
 // program.
 //
 // A hook is a gate, an action, a facts or health check, or a plan step in the flavor's
-// orchestration descriptor. There are two kinds, and both describe themselves with a Description:
-//
-//   - Built-in hooks are written in Go in chalkd's flavor plugin and run in chalkd's own process.
-//   - Hook programs are shipped by the image. chalkd runs one process per call in a transient
-//     systemd unit. It writes a ProgramRequest as JSON to the program's standard input and reads one
-//     ProgramResponse from its standard output.
+// orchestration descriptor. The image ships it in a program, which describes its hooks with a
+// Description. chalkd runs one process per call in a transient systemd unit. It writes a
+// ProgramRequest as JSON to the program's standard input and reads one ProgramResponse from its
+// standard output.
 package hookv1connect
 
 import (

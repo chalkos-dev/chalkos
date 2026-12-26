@@ -178,20 +178,19 @@ func checkOrchestration(flavorName, spec, out, secrets, deliveryCheck, descripto
 	return orchestration.Check(b, decl), nil
 }
 
-// readDescription reads a Description. The file is either the output of chalkd hooks describe or
-// the ProgramResponse of a program that answered METHOD_DESCRIBE.
+// readDescription reads the Description in the ProgramResponse with which a hook program answered
+// METHOD_DESCRIBE.
 func readDescription(file string) (*hookv1.Description, error) {
 	data, err := os.ReadFile(file)
 	if err != nil {
 		return nil, err
 	}
 	var resp hookv1.ProgramResponse
-	if err := protojson.Unmarshal(data, &resp); err == nil && resp.GetDescription() != nil {
-		return resp.GetDescription(), nil
+	if err := protojson.Unmarshal(data, &resp); err != nil {
+		return nil, fmt.Errorf("%s holds no response of a hook program: %w", file, err)
 	}
-	var d hookv1.Description
-	if err := protojson.Unmarshal(data, &d); err != nil {
-		return nil, fmt.Errorf("%s holds no description: %w", file, err)
+	if resp.GetDescription() == nil {
+		return nil, fmt.Errorf("%s holds no description", file)
 	}
-	return &d, nil
+	return resp.GetDescription(), nil
 }

@@ -87,8 +87,8 @@ func TestParseTableRefuses(t *testing.T) {
 		"another version": {func(m map[string]any) { m["apiVersion"] = "hooks.chalkos.dev/v2" },
 			"hooks.json is of hooks.chalkos.dev/v2; this chalkd reads hooks.chalkos.dev/v1"},
 		"an unknown field": {func(m map[string]any) { m["extra"] = 1 }, `unknown field "extra"`},
-		"a built-in hook": {func(m map[string]any) { hookOf(m, "facts")["builtin"] = true },
-			`unknown field "builtin"`},
+		"an unknown field of a hook": {func(m map[string]any) { hookOf(m, "facts")["extra"] = true },
+			`unknown field "extra"`},
 		"no program": {func(m map[string]any) { delete(hookOf(m, "facts"), "program") },
 			"hook facts: it names no program"},
 		"a role": {func(m map[string]any) { hookOf(m, "facts")["role"] = "root" },
@@ -123,8 +123,7 @@ func TestParseTableRefuses(t *testing.T) {
 	}
 }
 
-// TestHooksTakeTheNodeRole checks that nodes may call both a program and a built-in hook. chalkd
-// tells both which node calls.
+// TestHooksTakeTheNodeRole checks that a hook's role may be node, which lets nodes call it.
 func TestHooksTakeTheNodeRole(t *testing.T) {
 	table, err := ParseTable(edit(t, func(m map[string]any) {
 		hookOf(m, "caught-up")["role"] = RoleNode
