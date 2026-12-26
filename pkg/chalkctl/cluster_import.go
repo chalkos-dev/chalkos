@@ -22,6 +22,7 @@ import (
 	ctrlclient "sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/apiutil"
 
+	"github.com/chalkos-dev/chalkos/pkg/atomicfile"
 	"github.com/chalkos-dev/chalkos/pkg/chalkctl/flavor"
 	"github.com/chalkos-dev/chalkos/pkg/cli"
 	"github.com/chalkos-dev/chalkos/pkg/clustersecrets"
@@ -213,6 +214,8 @@ func checkTarget(ctx context.Context, kc ctrlclient.Client, loc kube.Location, i
 //   - <cluster>.yaml has the paused Cluster, its pools, Machines and MachineConfigs.
 //   - <cluster>-secrets.yaml has the Secrets, including the secrets store. Only its owner can read
 //     it.
+//
+// If one of them cannot be written, it leaves neither, so the command can run again.
 func (a *app) writeImport(ctx context.Context, f clusterImportFlags, fc *fleet.Cluster) error {
 	secrets, err := a.loadSecrets(ctx, f.node.Secrets)
 	if err != nil {
@@ -237,14 +240,23 @@ func (a *app) writeImport(ctx context.Context, f clusterImportFlags, fc *fleet.C
 	plaintext = append([]ctrlclient.Object{store}, plaintext...)
 	name := fc.Name()
 	objectsFile, secretsFile := filepath.Join(f.out, name+".yaml"), filepath.Join(f.out, name+"-secrets.yaml")
-	if err := os.MkdirAll(f.out, 0o755); err != nil {
-		return err
-	}
-	if err := writeObjects(objectsFile, 0o644, "", objects); err != nil {
+	objectsYAML, err := encodeObjects("", objects)
+	if err != nil {
 		return err
 	}
 	header := "# The Secrets of cluster " + name + " in plaintext, the secrets store with the cluster's CA keys among\n# them. Keep this file out of version control.\n"
-	if err := writeObjects(secretsFile, 0o600, header, plaintext); err != nil {
+	secretsYAML, err := encodeObjects(header, plaintext)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(f.out, 0o755); err != nil {
+		return err
+	}
+	if err := atomicfile.WriteNew(objectsFile, objectsYAML, 0o644); err != nil {
+		return err
+	}
+	if err := atomicfile.WriteNew(secretsFile, secretsYAML, 0o600); err != nil {
+		os.Remove(objectsFile)
 		return err
 	}
 	w := a.table()
@@ -259,23 +271,23 @@ func (a *app) writeImport(ctx context.Context, f clusterImportFlags, fc *fleet.C
 	return nil
 }
 
-// writeObjects writes the header and then the objects as YAML documents to a new file. Each object
-// has its kind but not the fields the API server fills in.
-func writeObjects(path string, perm os.FileMode, header string, objs []ctrlclient.Object) error {
+// encodeObjects returns the header and then the objects as YAML documents. Each object has its kind
+// but not the fields the API server fills in.
+func encodeObjects(header string, objs []ctrlclient.Object) ([]byte, error) {
 	var values []any
 	for _, o := range objs {
 		gvk, err := apiutil.GVKForObject(o, kube.Scheme())
 		if err != nil {
-			return err
+			return nil, err
 		}
 		o.GetObjectKind().SetGroupVersionKind(gvk)
 		raw, err := json.Marshal(o)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		docs, err := config.Parse(bytes.NewReader(raw))
 		if err != nil {
-			return err
+			return nil, err
 		}
 		obj := docs[0].Object
 		if m, ok := obj["metadata"].(map[string]any); ok && m["creationTimestamp"] == nil {
@@ -286,18 +298,11 @@ func writeObjects(path string, perm os.FileMode, header string, objs []ctrlclien
 		}
 		values = append(values, obj)
 	}
-	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, perm)
-	if err != nil {
-		return err
+	out := bytes.NewBufferString(header)
+	if err := config.DumpYAML(out, values...); err != nil {
+		return nil, err
 	}
-	defer file.Close()
-	if _, err := file.WriteString(header); err != nil {
-		return err
-	}
-	if err := config.DumpYAML(file, values...); err != nil {
-		return err
-	}
-	return file.Close()
+	return out.Bytes(), nil
 }
 
 // sayRead prints what import read from the cluster files and the run record.

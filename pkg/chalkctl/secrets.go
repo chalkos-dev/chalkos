@@ -364,14 +364,19 @@ func (a *app) genSecrets(ctx context.Context, f genSecretsFlags) error {
 	if err != nil {
 		return err
 	}
+	// Write the public half first and remove it if the secrets file cannot be written. If a crash
+	// leaves the public half on its own, it can be deleted safely, because its secrets were never
+	// written. A secrets file on its own would stay without its public half, which secrets sync
+	// writes only when it changes the secrets file.
+	if err := atomicfile.WriteNew(publicPath, public, 0o644); err != nil {
+		return err
+	}
 	if err := atomicfile.WriteNew(secretsFile, data, 0o600); err != nil {
+		os.Remove(publicPath)
 		return err
 	}
 	if !f.plaintext {
 		a.sayRecipients(secretsFile, recipients)
-	}
-	if err := atomicfile.WriteNew(publicPath, public, 0o644); err != nil {
-		return err
 	}
 	fmt.Fprintf(a.stdout, "wrote %s: %s\n", secretsFile, describeSecrets(secrets))
 	fmt.Fprintf(a.stdout, "wrote %s\n", publicPath)

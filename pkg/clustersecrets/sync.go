@@ -16,6 +16,7 @@ const (
 	DeclaredAgain      = "declared again"
 	RotateToAdopt      = "rotate to adopt"
 	Removed            = "removed"
+	Kept               = "kept"
 	DeclarationsUnread = "declarations not read"
 	Lacking            = "missing"
 	OtherType          = "of another type"
@@ -28,16 +29,17 @@ type Change struct {
 	// Description is the material's type and parameters, such as "random, 32 bytes". It is only the
 	// type if the declaration is not available.
 	Description string
-	// What is "generated", "orphaned", "declared again", "rotate to adopt", "removed",
+	// What is "generated", "orphaned", "declared again", "rotate to adopt", "removed", "kept",
 	// "declarations not read", "missing" or "of another type".
 	What   string
 	Detail string
 }
 
-// Changed reports whether the file was changed. It is false for a rotation to adopt, for
-// declarations that were not read, and for a material that is missing or of another type.
+// Changed reports whether the file was changed. It is false for a rotation to adopt, for an
+// orphaned material that was kept, for declarations that were not read, and for a material that is
+// missing or of another type.
 func (c Change) Changed() bool {
-	return c.What != RotateToAdopt && c.What != DeclarationsUnread && c.What != Lacking && c.What != OtherType
+	return c.What != RotateToAdopt && c.What != Kept && c.What != DeclarationsUnread && c.What != Lacking && c.What != OtherType
 }
 
 // AnyChanged reports whether any of the changes changed the file.
@@ -148,7 +150,8 @@ func shortDigest(digest string) string {
 }
 
 // Prune removes the orphaned materials. If d, the current declarations of the cluster's images,
-// declares one of them again, Prune keeps it and only clears its mark.
+// declares one of them again, Prune keeps it and only clears its mark. It also keeps a material that
+// the rotation in progress changes, because the rotation cannot end without it.
 func (s *Secrets) Prune(d *materials.Declarations) []Change {
 	s.own()
 	var changes []Change
@@ -163,6 +166,11 @@ func (s *Secrets) Prune(d *materials.Declarations) []Change {
 				changes = append(changes, Change{Material: m, Type: have.Type, Description: declared.Describe(), What: DeclaredAgain})
 				continue
 			}
+		}
+		if s.Rotation.covers(m) {
+			changes = append(changes, Change{Material: m, Type: have.Type, Description: string(have.Type), What: Kept,
+				Detail: fmt.Sprintf("rotation %s changes it; finish the rotation and prune again", s.RotationTarget())})
+			continue
 		}
 		delete(s.Materials, m)
 		changes = append(changes, Change{Material: m, Type: have.Type, Description: string(have.Type), What: Removed})

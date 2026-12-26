@@ -249,8 +249,9 @@ An image never replaces a value. The table shows what a sync does when the decla
 `chalkctl secrets prune` removes the orphaned materials. It reads only the images the cluster
 files name, not the images the nodes run. Before you prune, make sure that no node still
 runs an image that declares the material: a pruned value is gone, and a later sync generates a
-new one. Prune keeps a material the cluster's images declare again, and it refuses a cluster whose
-image is not built or that has no MachinePool:
+new one. Prune keeps a material the cluster's images declare again. It also keeps one that a
+rotation in progress changes: finish the rotation and prune again. It refuses a cluster whose image
+is not built or that has no MachinePool:
 
 ```console
 $ chalkctl secrets prune -c db
