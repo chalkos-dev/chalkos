@@ -46,7 +46,8 @@ func TestMain(m *testing.M) {
 }
 
 // runPlugin runs the age plugin "demo". Like the plugin of a hardware key, it asks for a PIN and
-// for a touch before it decrypts.
+// for a touch before it decrypts. It then asks for a value that is not secret and for a choice
+// between two answers.
 func runPlugin() int {
 	demo, err := plugin.New("demo")
 	if err != nil {
@@ -74,6 +75,20 @@ func (i pluginIdentity) Unwrap(stanzas []*age.Stanza) ([]byte, error) {
 	}
 	if _, err := i.demo.Confirm("touch the demo key", "touched", ""); err != nil {
 		return nil, err
+	}
+	serial, err := i.demo.RequestValue("serial of the demo key:", false)
+	if err != nil {
+		return nil, err
+	}
+	if serial != "XK-73" {
+		return nil, fmt.Errorf("wrong serial %q", serial)
+	}
+	skip, err := i.demo.Confirm("skip the demo key", "skip", "use")
+	if err != nil {
+		return nil, err
+	}
+	if skip {
+		return nil, errors.New("the demo key was skipped")
 	}
 	return i.key.Unwrap(stanzas)
 }
@@ -249,9 +264,10 @@ func sshIdentity(t *testing.T, passphrase string) ([]byte, age.Recipient) {
 	return pem.EncodeToMemory(block), recipient
 }
 
-// TestPrompts answers the prompts for an SSH key's passphrase and those of an age plugin, for a PIN
-// and for a touch. It also presses Ctrl-C at each of them instead: chalkbuild ends and writes no
-// client file. The echo is off while a prompt waits, and on again in the end.
+// TestPrompts answers the prompts for an SSH key's passphrase and those of an age plugin, for a PIN,
+// for a touch, for a value that is not secret and for a choice. It also presses Ctrl-C at each of
+// them instead: chalkbuild ends and writes no client file. The echo is off while a prompt waits, and
+// on again in the end. age itself asks for the last two. It shows the value as it is typed.
 func TestPrompts(t *testing.T) {
 	programs := t.TempDir()
 	program, err := os.Executable()
@@ -268,15 +284,24 @@ func TestPrompts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	type prompt struct{ question, answer string }
+	type prompt struct {
+		question, answer string
+		// byAge is set if age asks, which turns the echo off only after it has printed the question.
+		byAge bool
+	}
 	for _, tc := range []struct {
 		name      string
 		identity  []byte
 		recipient age.Recipient
 		prompts   []prompt
 	}{
-		{"SSH key", sshKey, sshRecipient, []prompt{{"Passphrase for ", "hunter2\n"}}},
-		{"age plugin", []byte(plugin.EncodeIdentity("demo", []byte(pluginKey.String()))), pluginKey.Recipient(), []prompt{{"PIN of the\uFFFDdemo key: ", "1234\n"}, {`touch the demo key (press enter for "touched") `, "\n"}}},
+		{"SSH key", sshKey, sshRecipient, []prompt{{question: "Passphrase for ", answer: "hunter2\n"}}},
+		{"age plugin", []byte(plugin.EncodeIdentity("demo", []byte(pluginKey.String()))), pluginKey.Recipient(), []prompt{
+			{question: "PIN of the\uFFFDdemo key: ", answer: "1234\n"},
+			{question: `touch the demo key (press enter for "touched") `, answer: "\n"},
+			{question: "serial of the demo key: ", answer: "XK-73\r", byAge: true},
+			{question: `skip the demo key (press [1] for "skip" or [2] for "use") `, answer: "2", byAge: true},
+		}},
 	} {
 		for answers := range len(tc.prompts) + 1 {
 			name := tc.name + " answered"
@@ -290,7 +315,9 @@ func TestPrompts(t *testing.T) {
 				s := start(t, append(clientArgs, "--identity", identity)...)
 				for n, p := range tc.prompts {
 					s.waitFor(t, p.question)
-					if s.echoes(t) {
+					if p.byAge {
+						testwait.Eventually(t, "the echo to go off", func() bool { return !s.echoes(t) })
+					} else if s.echoes(t) {
 						t.Errorf("the terminal echoes at the prompt %q", p.question)
 					}
 					if n == answers {
@@ -306,6 +333,9 @@ func TestPrompts(t *testing.T) {
 				s.checkEnd(t, 0)
 				if _, err := os.Stat(client); err != nil {
 					t.Error(err)
+				}
+				if tc.name == "age plugin" {
+					s.waitFor(t, "XK-73")
 				}
 			})
 		}
