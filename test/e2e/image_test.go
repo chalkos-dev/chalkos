@@ -19,7 +19,8 @@ import (
 //
 //   - the store comes from dm-verity, the root is a tmpfs and /etc is read-only,
 //   - the first boot added an empty slot B and a TPM-sealed STATE, and the install a TPM-sealed VAR,
-//   - systemd-vconsole-setup loaded the keymap and the font without warnings.
+//   - systemd-vconsole-setup loaded the keymap and the font without warnings,
+//   - the serial port shows the initrd's units.
 //
 // It then boots the node without its serial port and its TPM. STATE asks for the recovery key on
 // the screen, and the test types it on the keyboard. The console on tty1 answers a password request
@@ -36,6 +37,14 @@ func TestImageBootsWithoutSecureBoot(t *testing.T) {
 		"state_tpm2":   "1",
 		"state_boots":  "1",
 	})
+	// The initrd's units are on the serial port, for a boot that hangs before the switch to the system.
+	console, err := os.ReadFile(n.VM.Config.ConsolePath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !initrdUnitRE.Match(console) {
+		t.Errorf("the serial port does not show that the initrd opened STATE, with %s", initrdUnitRE)
+	}
 	installInPlace(t, n, "chalklab")
 
 	facts := readFacts(t, n.VM, 5*time.Minute)
@@ -88,6 +97,9 @@ func TestImageBootsWithoutSecureBoot(t *testing.T) {
 		return nil
 	})
 }
+
+// initrdUnitRE matches the journal line of the initrd's chalkos-state.service once it is done.
+var initrdUnitRE = regexp.MustCompile(`systemd\[1\]: Finished .*Unlock and mount STATE`)
 
 // passphrasePromptRE matches systemd-cryptsetup's prompt on a console. The prompt asks for a
 // passphrase, a recovery key or either, and has the volume's name.
