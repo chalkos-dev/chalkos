@@ -122,19 +122,23 @@ func TestCheck(t *testing.T) {
 		}, []string{"chalkos.orchestration.coordinator: no role boss (roles: leader, voter)"}},
 		"undeclared roles": {func(d *Descriptor, _ map[string]hook.Handler) {
 			d.Order[0].Select = "role.votter && !role.leader"
+			d.Order[1].Select = "cluster.nodes.exists(role, .role.votter)"
 			d.Phases["beforeReboot"].Gates[0].When = "has(role.votter)"
 			d.Phases["beforeReboot"].Gates[0].Args["excluding"] = "role['votter'] ? target.name : ''"
-			d.Phases["beforeReboot"].Actions[0].When = "cluster.nodes.exists(n, n.role.votter && .role.voter)"
+			d.Phases["beforeReboot"].Actions[0].When = "cluster.nodes.exists(n, n.role.votter)"
 			d.Constraints = []Rule{{Name: "guard", Rule: "cluster.nodes.all(n, 'votter' in n.role)", Message: "'blocked'"}}
 		}, []string{
 			"chalkos.orchestration.constraints[0].rule: no role votter (roles: leader, voter)",
 			"chalkos.orchestration.order[0].select: no role votter (roles: leader, voter)",
+			"chalkos.orchestration.order[1].select: no role votter (roles: leader, voter)",
 			"chalkos.orchestration.phases.beforeReboot.actions[0].when: no role votter (roles: leader, voter)",
 			"chalkos.orchestration.phases.beforeReboot.gates[0].args.excluding: no role votter (roles: leader, voter)",
 			"chalkos.orchestration.phases.beforeReboot.gates[0].when: no role votter (roles: leader, voter)",
 		}},
 		"declared roles": {func(d *Descriptor, _ map[string]hook.Handler) {
 			d.Order[0].Select = "has(role.voter) && 'leader' in role && cluster.nodes.exists(n, n.role['voter'])"
+			// Here role is a node and a field of another map, neither of which has the declared roles.
+			d.Order[1].Select = "cluster.nodes.exists(role, role.name == 'db-1') || {'role': {'any': true}}.role.any"
 		}, nil},
 		"facts clash": {func(d *Descriptor, hs map[string]hook.Handler) {
 			hs["leader"] = read[hook.None, leaderFacts]("leader")
