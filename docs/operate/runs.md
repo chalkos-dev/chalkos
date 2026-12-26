@@ -199,10 +199,12 @@ chalkctl: replacing run db-20261203-43 (upgrade, failed at db-2: ensure-booted)
 
 `--resume` continues the recorded run itself. It runs with the inputs the run recorded: its
 nodes, images, config versions, flavor options, `--until` and `--max-unavailable`, and for a
-delivery `--try` and `--no-confirm`. `--timeout` may change. A resume keeps the run's ID, takes a
-new fencing token and adds an entry to the record's `resumes`. The nodes a run's hooks chose, such
-as the node a step `on.anyOf` picked, are chosen again. `upgrade`, `node reboot` and
-`config apply` take `--resume`:
+delivery `--try` and `--no-confirm`. `--timeout` may change. A trial from the cluster files'
+`rollout.trial` is recorded as `--try` too. A resume of a delivery on trial therefore refuses a
+node that lacks its [materials](change-config.md#deliver-a-nodes-materials), even one that runs
+the config already. A resume keeps the run's ID, takes a new fencing token and adds an entry to the
+record's `resumes`. The nodes a run's hooks chose, such as the node a step `on.anyOf` picked, are
+chosen again. `upgrade`, `node reboot` and `config apply` take `--resume`:
 
 ```sh
 chalkctl upgrade --resume --secrets=db.age

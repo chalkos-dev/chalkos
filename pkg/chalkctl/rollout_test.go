@@ -500,6 +500,57 @@ func TestApplyConfigRolloutTrialBringsMaterials(t *testing.T) {
 	}
 }
 
+// A resumed run keeps the trial that it recorded, whether --try or the rollout's defaults gave it. A
+// node that runs the config but lacks its materials is then refused, and one that only has units to
+// restart gets nothing.
+func TestApplyConfigResumeKeepsTheTrial(t *testing.T) {
+	names := []string{"cp1", "w1"}
+	for _, tc := range []struct {
+		name    string
+		rollout bool
+		args    []string
+		lacks   bool
+	}{
+		{name: "try, no materials", args: []string{"--try", "5m"}, lacks: true},
+		{name: "try, pending units", args: []string{"--try", "5m"}},
+		{name: "rollout trial, no materials", rollout: true, lacks: true},
+		{name: "rollout trial, pending units", rollout: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			l := newRolloutLab(t)
+			l.useDeclarations(t, secretstest.Declarations())
+			if err := l.applyConfigTo(names, "--materials"); err != nil {
+				t.Fatalf("%v\n%s", err, l.ta.stdout)
+			}
+			l.runRelease("1.37.1", "w1")
+			if tc.rollout {
+				l.editFleet(t, "metadata: {name: lab}\nspec:\n", "metadata: {name: lab}\nspec:\n  rollout: {trial: 5m}\n")
+			}
+			l.refuseConfig = "w1"
+			if err := l.applyConfigTo(names, tc.args...); err == nil {
+				t.Fatal("the delivery w1 refuses passed")
+			}
+			want := []string{"w1 config apply staged=false", "w1 confirm"}
+			if tc.lacks {
+				l.nodes["cp1"].materials, want = nil, nil
+			} else {
+				l.nodes["cp1"].materials.PendingUnits = []string{"db.service"}
+			}
+			l.takeEvents()
+			err := l.applyConfigTo(names, "--resume")
+			if refusal := "cp1 does not hold its current materials; deliver them first with chalkctl config apply cp1 --materials"; tc.lacks && (err == nil || !strings.Contains(err.Error(), refusal)) {
+				t.Errorf("--resume = %v, want %q", err, refusal)
+			}
+			if !tc.lacks && err != nil {
+				t.Errorf("--resume: %v\n%s", err, l.ta.stdout)
+			}
+			if got := deliveries(l.takeEvents()); !slices.Equal(got, want) {
+				t.Errorf("events %q, want %q\n%s", got, want, l.ta.stdout)
+			}
+		})
+	}
+}
+
 // --address takes a bare address for one node, and NODE=ADDR for several.
 func TestApplyConfigAddresses(t *testing.T) {
 	l := newRolloutLab(t)
