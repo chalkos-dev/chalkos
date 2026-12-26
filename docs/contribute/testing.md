@@ -467,5 +467,10 @@ the same variables the check sets.
 
 The test images' initrd also writes its journal to the first serial port, and so to the console
 log. When a boot hangs in the initrd, look there for a unit with a "Starting" line and no
-"Finished", "Started" or "Failed" line. The booted system does not write its journal there; read
-it with `chalkctl logs`.
+"Finished", "Started" or "Failed" line, for a device with "Expecting device" and no "Found device",
+or for a mount with "Mounting" and no "Mounted". The lines begin once journald runs. The booted
+system does not write its journal there; read it with `chalkctl logs`.
+
+Two boots show less. The installer's initrd does not write its journal to the serial port. In a VM
+without a serial port, the screen shows the passphrase prompts and which unit of the initrd failed,
+but not the unit's own error, which would be on the serial port.
