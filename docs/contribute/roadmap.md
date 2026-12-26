@@ -10,16 +10,6 @@ has a date; the plans are ordered roughly by how much else depends on them. Each
 happens today, so a cluster can be planned around it. [Contribute](index.md) says what a
 change that takes one up needs.
 
-## Good first changes
-
-This change is small, and a check proves it. The code needs it today:
-
-- Carry the kernel modules of every `NetDev` kind. A `NetDev` document's schema accepts
-  `spec.l2tp`, `spec.macsec`, `spec.batmanAdvanced` and `spec.bareUDP`, but no group of
-  `chalkos.kernel.groups` carries their modules, so networkd cannot create the device. Add the
-  directories `net/l2tp` and `net/batman-adv` and the modules `macsec` and `bareudp` to the
-  `network` group in `modules/node/kernel.nix`, and build `kernel-modules` and `image-size`.
-
 ## Planned work
 
 Each item says what chalkos does today and what the plan changes.

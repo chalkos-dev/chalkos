@@ -17,7 +17,7 @@ let
   # The description of each kind, which goes into its schema.
   descriptions = {
     Link = "A systemd .link file, which udev applies to the network devices it matches, such as to name them or set their offloads.";
-    NetDev = "A systemd-networkd .netdev file, which creates a virtual network device, such as a VLAN, a bond or a bridge.";
+    NetDev = "A systemd-networkd .netdev file, which creates a virtual network device, such as a VLAN, a bond or a bridge. The kinds vcan and vxcan need the image's kernel module group can, ipoib needs infiniband, and wlan needs wireless.";
     Network = "A systemd-networkd .network file, which configures the network devices it matches: their addresses, routes, DHCP and the virtual devices on them.";
   };
   networkdKind = kind: {

@@ -15,8 +15,8 @@ details.
 4. [Common changes](https://chalkos.dev/contribute/common-changes/), for the
    steps of an API method, a command, a kind, a router feature or a flavor, and
    [Code conventions](https://chalkos.dev/contribute/conventions/).
-5. The [roadmap](https://chalkos.dev/contribute/roadmap/), for good first changes and
-   what chalkos does not do yet.
+5. The [roadmap](https://chalkos.dev/contribute/roadmap/), for what chalkos does not do
+   yet.
 
 ## Set up
 

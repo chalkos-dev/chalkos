@@ -75,6 +75,17 @@ let
         "ifb"
         "vrf"
         "netconsole"
+        # networkd's other NetDev kinds. net/l2tp also has PPP over L2TP, which networkd does not
+        # set up. The kinds vcan, vxcan, ipoib and wlan need the groups can, infiniband and
+        # wireless.
+        "bareudp"
+        "batman-adv"
+        "hsr"
+        "l2tp_eth"
+        "l2tp_ip"
+        "l2tp_ip6"
+        "macsec"
+        "nlmon"
       ];
     };
     virtualisation = {
