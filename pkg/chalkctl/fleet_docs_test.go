@@ -415,7 +415,7 @@ func TestInstallTakesItsImageFromTheFleet(t *testing.T) {
 	}
 	md, _ := os.ReadFile(filepath.Join(img, "metadata.json"))
 	writeFile(t, filepath.Join(img, "metadata.json"), strings.Replace(string(md), hex.EncodeToString(got.Image.RootHash), testRootHash, 1))
-	if err := ta.run(context.Background(), args); err == nil || !strings.Contains(err.Error(), "metadata.json names the root hash "+testRootHash) {
+	if err := ta.run(context.Background(), args); err == nil || !strings.Contains(err.Error(), "metadata.json names the root hash \""+testRootHash) {
 		t.Errorf("an image of another build = %v", err)
 	}
 }

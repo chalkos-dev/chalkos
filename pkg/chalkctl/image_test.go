@@ -6,7 +6,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -19,7 +18,7 @@ import (
 func TestOpenImageForInstall(t *testing.T) {
 	path := testUpgradeImage(t, "w-metal", "0.2.0")
 
-	img, err := openImage(context.Background(), nil, path, true, io.Discard)
+	img, err := openImage(context.Background(), nil, path, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -48,7 +47,7 @@ func TestOpenImageForInstall(t *testing.T) {
 		t.Errorf("sent %d bytes, want %d ending in the boot loader", sent.Len(), img.Size())
 	}
 
-	upgrade, err := openImage(context.Background(), nil, path, false, io.Discard)
+	upgrade, err := openImage(context.Background(), nil, path, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -58,54 +57,59 @@ func TestOpenImageForInstall(t *testing.T) {
 	}
 }
 
-// TestOpenImageTrustsOnlyItsOwnMetadata proves that the revision and tag are taken from the
-// metadata.json beside a raw image only if it has the image's root hash. A raw image copied next to
-// another image's metadata, of any schema version, opens without them, and a warning names the
-// file. Without a metadata.json there is no warning.
-func TestOpenImageTrustsOnlyItsOwnMetadata(t *testing.T) {
+// TestOpenImageRefusesAnotherBuildsDirectory proves that an image is opened only from its own
+// directory: a metadata.json of another root hash or platform, or one chalkctl cannot read, is an
+// error that names the directory, because the schemas and the orchestration descriptor beside it
+// are of that other build. The error says to rebuild the image or link its directory again only when
+// that helps. An image without a metadata.json opens without a revision and tag.
+func TestOpenImageRefusesAnotherBuildsDirectory(t *testing.T) {
 	path := testUpgradeImage(t, "w-metal", "0.2.0")
 	root := hex.EncodeToString(rootOf(t, path))
+	metadata := func(rootHash, platform string) string {
+		return `{"schemaVersion": 0, "rootHash": "` + rootHash + `", "platform": "` + platform + `", "revision": "a1b2c3", "tag": "v1.5.0"}`
+	}
 	for _, tc := range []struct {
-		name, metadata string
-		want           bool
+		name, metadata, want string
+		advice               bool
 	}{
-		{"its root hash", `{"schemaVersion": 0, "rootHash": "` + root + `", "revision": "a1b2c3", "tag": "v1.5.0"}`, true},
-		{"its root hash in upper case", `{"schemaVersion": 0, "rootHash": "` + strings.ToUpper(root) + `", "revision": "a1b2c3", "tag": "v1.5.0"}`, true},
-		{"another root hash", `{"schemaVersion": 0, "rootHash": "` + strings.Repeat("ab", 32) + `", "revision": "a1b2c3", "tag": "v1.5.0"}`, false},
-		{"another root hash and schema version", `{"schemaVersion": 9, "rootHash": "` + strings.Repeat("ab", 32) + `", "revision": "a1b2c3", "tag": "v1.5.0"}`, false},
-		{"no root hash", `{"schemaVersion": 0, "revision": "a1b2c3", "tag": "v1.5.0"}`, false},
-		{"no JSON", `revision=a1b2c3`, false},
+		{"its own", metadata(root, "metal"), "", false},
+		{"another root hash", metadata(strings.Repeat("ab", 32), "metal"), "metadata.json names the root hash", true},
+		{"another platform", metadata(root, "kvm"), `metadata.json names the platform "kvm"`, true},
+		{"no root hash", `{"schemaVersion": 0, "platform": "metal"}`, "metadata.json names the root hash", true},
+		{"another schema version", `{"schemaVersion": 9}`, "schemaVersion 9 is not supported", false},
+		{"no JSON", `revision=a1b2c3`, "parse metadata.json", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			writeFile(t, filepath.Join(path, "metadata.json"), tc.metadata)
-			var stderr bytes.Buffer
-			img, err := openImage(context.Background(), nil, path, false, &stderr)
-			if err != nil {
-				t.Fatal(err)
+			img, err := openImage(context.Background(), nil, path, false)
+			if tc.want == "" {
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer img.Close()
+				if img.header.Revision != "a1b2c3" || img.header.Tag != "v1.5.0" {
+					t.Errorf("revision %q and tag %q, want those of metadata.json", img.header.Revision, img.header.Tag)
+				}
+				return
 			}
-			defer img.Close()
-			if got := img.header.Revision == "a1b2c3" && img.header.Tag == "v1.5.0"; got != tc.want || !tc.want && (img.header.Revision != "" || img.header.Tag != "") {
-				t.Errorf("revision %q and tag %q; want them named: %v", img.header.Revision, img.header.Tag, tc.want)
+			if err == nil || !strings.Contains(err.Error(), tc.want) || !strings.Contains(err.Error(), path) {
+				t.Fatalf("openImage = %v, want an error that names %s and %q", err, path, tc.want)
 			}
-			if warned := strings.Contains(stderr.String(), "warning: ignoring "+filepath.Join(path, "metadata.json")) && strings.Count(stderr.String(), "\n") == 1; warned == tc.want || tc.want && stderr.Len() != 0 {
-				t.Errorf("stderr = %q; want one warning line: %v", stderr.String(), !tc.want)
+			if strings.HasSuffix(err.Error(), "; rebuild the image or link its directory again") != tc.advice {
+				t.Errorf("openImage = %v; want the advice to rebuild or link again: %v", err, tc.advice)
 			}
 		})
 	}
 	if err := os.Remove(filepath.Join(path, "metadata.json")); err != nil {
 		t.Fatal(err)
 	}
-	var stderr bytes.Buffer
-	img, err := openImage(context.Background(), nil, path, false, &stderr)
+	img, err := openImage(context.Background(), nil, path, false)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer img.Close()
 	if img.header.Revision != "" || img.header.Tag != "" {
 		t.Errorf("without metadata.json: revision %q and tag %q", img.header.Revision, img.header.Tag)
-	}
-	if stderr.Len() != 0 {
-		t.Errorf("without metadata.json: stderr = %q", stderr.String())
 	}
 }
 
@@ -135,5 +139,41 @@ func TestTenths(t *testing.T) {
 	want := []string{"w1: sent 10%, 10.0 MiB of 100.0 MiB", "w1: sent 30%, 35.0 MiB of 100.0 MiB", "w1: sent 90%, 99.0 MiB of 100.0 MiB"}
 	if !slices.Equal(lines, want) {
 		t.Errorf("lines = %q, want %q", lines, want)
+	}
+}
+
+// TestSameBuildAfterRelink proves that chalkctl refuses a node's image directory that was linked to
+// another build after chalkctl read the cluster files. The new directory is consistent in itself,
+// so openImage takes it.
+func TestSameBuildAfterRelink(t *testing.T) {
+	ta := newTestApp(t)
+	link := filepath.Join(ta.dir, "images", "node")
+	if err := os.MkdirAll(filepath.Dir(link), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(testUpgradeImage(t, "test-metal", "0.1.0"), link); err != nil {
+		t.Fatal(err)
+	}
+	path := writeFleet(t, ta.dir)
+	writeFile(t, path, strings.Replace(testFleetYAML, "directory: images/test-metal", "directory: images/node", 1))
+	c, err := ta.loadAt(context.Background(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := c.Image("n1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(link); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(testUpgradeImage(t, "test-metal", "0.2.0"), link); err != nil {
+		t.Fatal(err)
+	}
+	img, err := ta.installerImage(context.Background(), &target{cluster: c, name: "n1"}, "")
+	if err == nil {
+		img.Close()
+	}
+	if err == nil || !strings.Contains(err.Error(), "link its directory again") {
+		t.Errorf("installerImage = %v, want a refusal of the new build", err)
 	}
 }

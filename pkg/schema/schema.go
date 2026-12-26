@@ -49,6 +49,18 @@ type Metadata struct {
 	Annotations map[string]string `json:"annotations,omitempty"`
 }
 
+// Describes returns an error unless md is the metadata of the image whose store has the root hash,
+// in hex, and whose UKI names the platform.
+func (md Metadata) Describes(rootHash, platform string) error {
+	switch {
+	case md.RootHash != rootHash:
+		return fmt.Errorf("metadata.json names the root hash %q, but the image's store has %s", md.RootHash, rootHash)
+	case md.Platform != platform:
+		return fmt.Errorf("metadata.json names the platform %q, but the image's UKI names %q", md.Platform, platform)
+	}
+	return nil
+}
+
 // Kind is a config kind an image accepts.
 type Kind struct {
 	APIVersion string `json:"apiVersion"`

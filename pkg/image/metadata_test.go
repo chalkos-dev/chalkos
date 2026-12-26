@@ -10,8 +10,9 @@ import (
 )
 
 // TestProvenance checks that the revision and tag are only returned if metadata.json has the given
-// root hash and a known schema version. Metadata with another root hash or schema version, or
-// invalid JSON, is an error. A directory without metadata.json gives empty values and no error.
+// root hash and platform and a known schema version. Metadata with another root hash, platform or
+// schema version, or invalid JSON, is an error, and so is a metadata.json that links to a missing
+// file. A directory without metadata.json gives empty values and no error.
 func TestProvenance(t *testing.T) {
 	root := bytes.Repeat([]byte{0xcd}, 32)
 	hexRoot := hex.EncodeToString(root)
@@ -19,11 +20,12 @@ func TestProvenance(t *testing.T) {
 		name, metadata string
 		want           bool
 	}{
-		{"its root hash", `{"schemaVersion": 0, "rootHash": "` + hexRoot + `", "revision": "a1b2c3", "tag": "v1.5.0"}`, true},
-		{"its root hash in upper case", `{"schemaVersion": 0, "rootHash": "` + strings.ToUpper(hexRoot) + `", "revision": "a1b2c3", "tag": "v1.5.0"}`, true},
-		{"another root hash", `{"schemaVersion": 0, "rootHash": "` + strings.Repeat("ab", 32) + `", "revision": "a1b2c3", "tag": "v1.5.0"}`, false},
-		{"its root hash and another schema version", `{"schemaVersion": 9, "rootHash": "` + hexRoot + `", "revision": "a1b2c3", "tag": "v1.5.0"}`, false},
-		{"no root hash", `{"schemaVersion": 0, "revision": "a1b2c3", "tag": "v1.5.0"}`, false},
+		{"its root hash", `{"schemaVersion": 0, "rootHash": "` + hexRoot + `", "platform": "metal", "revision": "a1b2c3", "tag": "v1.5.0"}`, true},
+		{"its root hash in upper case", `{"schemaVersion": 0, "rootHash": "` + strings.ToUpper(hexRoot) + `", "platform": "metal", "revision": "a1b2c3", "tag": "v1.5.0"}`, false},
+		{"another root hash", `{"schemaVersion": 0, "rootHash": "` + strings.Repeat("ab", 32) + `", "platform": "metal", "revision": "a1b2c3", "tag": "v1.5.0"}`, false},
+		{"another platform", `{"schemaVersion": 0, "rootHash": "` + hexRoot + `", "platform": "kvm", "revision": "a1b2c3", "tag": "v1.5.0"}`, false},
+		{"its root hash and another schema version", `{"schemaVersion": 9, "rootHash": "` + hexRoot + `", "platform": "metal", "revision": "a1b2c3", "tag": "v1.5.0"}`, false},
+		{"no root hash", `{"schemaVersion": 0, "platform": "metal", "revision": "a1b2c3", "tag": "v1.5.0"}`, false},
 		{"no JSON", `revision=a1b2c3`, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -31,7 +33,7 @@ func TestProvenance(t *testing.T) {
 			if err := os.WriteFile(filepath.Join(dir, "metadata.json"), []byte(tc.metadata), 0o644); err != nil {
 				t.Fatal(err)
 			}
-			revision, tag, err := Provenance(dir, root)
+			revision, tag, err := Provenance(dir, root, "metal")
 			if tc.want {
 				if err != nil || revision != "a1b2c3" || tag != "v1.5.0" {
 					t.Errorf("Provenance = %q, %q, %v; want a1b2c3, v1.5.0, nil", revision, tag, err)
@@ -44,8 +46,14 @@ func TestProvenance(t *testing.T) {
 		})
 	}
 	dir := t.TempDir()
-	revision, tag, err := Provenance(dir, root)
+	revision, tag, err := Provenance(dir, root, "metal")
 	if err != nil || revision != "" || tag != "" {
 		t.Errorf("Provenance without metadata.json = %q, %q, %v; want empty strings and nil", revision, tag, err)
+	}
+	if err := os.Symlink("missing.json", filepath.Join(dir, "metadata.json")); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := Provenance(dir, root, "metal"); err == nil {
+		t.Error("Provenance with a metadata.json that links to a missing file = nil, want an error")
 	}
 }

@@ -64,13 +64,15 @@ root hash stays on the operator's machine, so a new build changes no node's conf
 needs no `chalkctl config apply` after it.
 
 With `--image`, chalkctl takes a prebuilt image: a raw image with `repart-output.json` beside it, or
-an image directory. It installs the image on the nodes that run an image of its name, or on the
-nodes the command names, whatever they run. Nodes on another platform than the image's are skipped
-and named. chalkctl prints each node that gets an image of another name than the one it runs. The
-check of the node's config against the image's schemas decides whether such an image suits it. In
-both cases chalkctl sends the image as the directory holds it, a copy that `chalkbuild sign` signed,
-so the signing key stays on the machine that ran chalkbuild. Without cluster files, `--address
-NODE=ADDR` names the nodes, and `--image` is needed.
+an image directory. It refuses an image next to the `metadata.json` of another build, because the
+schemas and the orchestration descriptor in that directory are the other build's too. It installs
+the image on the nodes that run an image of its name, or on the nodes the command names, whatever
+they run. Nodes on another platform than the image's are skipped and named. chalkctl prints each
+node that gets an image of another name than the one it runs. The check of the node's config against
+the image's schemas decides whether such an image suits it. In both cases chalkctl sends the image
+as the directory holds it, a copy that `chalkbuild sign` signed, so the signing key stays on the
+machine that ran chalkbuild. Without cluster files, `--address NODE=ADDR` names the nodes, and
+`--image` is needed.
 
 An image the cluster files name in a registry, by `source.oci`, is pulled by each node. chalkctl
 resolves the reference to a digest once and reads the manifest, the header and the contract. It
