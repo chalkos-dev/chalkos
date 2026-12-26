@@ -120,6 +120,9 @@ in
     environment.systemPackages = [ chalkd ];
 
     networking.firewall.allowedTCPPorts = [ 50000 ];
+    # The port is in the range from which the kernel picks the source ports of outgoing connections.
+    # Such a connection could take it before chalkd listens, and chalkd would fail to start.
+    boot.kernel.sysctl."net.ipv4.ip_local_reserved_ports" = "50000";
 
     # The file may only contain the Bootstrap CA's certificates. chalkd checks it when reading it at
     # boot. The same check here fails the build for a file that chalkd would refuse, such as a leaf
