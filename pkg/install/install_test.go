@@ -776,7 +776,7 @@ func TestRemoveState(t *testing.T) {
 // TestInPlaceActivatesBeforeTheMarker checks an install in place of an image in the inactive slot.
 // The image is activated once STATE has its config slot, before the node is marked as installed. If
 // the activation fails, the node is not installed. Repeating the install activates the image and
-// marks the node.
+// marks the node. The ESP's partition UUID changes in between, before the marker.
 //
 // udev drops its links to the boot disk once the ESP has another partition UUID than the one the
 // node booted from. The activation and a repeated install both need the links.
@@ -790,6 +790,9 @@ func TestInPlaceActivatesBeforeTheMarker(t *testing.T) {
 		if strings.HasPrefix(call, "sfdisk --lock=nonblock --part-uuid /dev/vda 1 ") {
 			if err := os.Remove(link); err != nil {
 				t.Error(err)
+			}
+			if installed(t, i.StateDir) {
+				t.Error("changed the ESP's partition UUID once the node was marked installed")
 			}
 		}
 	}
