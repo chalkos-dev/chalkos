@@ -1038,6 +1038,39 @@ func TestPlanChecksTheImages(t *testing.T) {
 	}
 }
 
+// hangingNodes is a cluster whose nodes do not answer a call that starts in the last seconds before
+// its deadline. The deadline then ends the call.
+type hangingNodes struct{ flavor.Nodes }
+
+func (n hangingNodes) Call(ctx context.Context, node string, fn func(conn *client.Conn) error) error {
+	if deadline, ok := ctx.Deadline(); ok && time.Until(deadline) < 5*time.Second {
+		<-ctx.Done()
+		return ctx.Err()
+	}
+	return n.Nodes.Call(ctx, node, fn)
+}
+
+// TestWaitForABootEndsDuringALook proves that a node is not printed as unreachable if the end of
+// the wait for its boot cuts a look off. The node answered every look before.
+func TestWaitForABootEndsDuringALook(t *testing.T) {
+	testwait.Bubble(t, func(t *testing.T) {
+		descriptor := acmeDescriptor(t, "")
+		c, e, out := acmeLab(t, descriptor, acmeNodes(1, "")...)
+		c.Nodes["db-1"].FallsBack = true
+		e.Nodes = hangingNodes{c}
+		req := acmeUpgrade(c, acmeImage(t, descriptor))
+		req.Timeout = time.Minute
+		_, err := runAll(t, e, req)
+		state := "it runs " + statusview.BootImageName(bootImage(root(1)))
+		if err == nil || !strings.Contains(err.Error(), "to be found healthy: "+state+"; ") {
+			t.Errorf("err = %v, want what the last look before the end found", err)
+		}
+		if !strings.HasSuffix(out.String(), "\ndb-1: "+state) {
+			t.Errorf("want %q as the last line:\n%s", state, out)
+		}
+	})
+}
+
 // reboot plans and runs a reboot of w1 with a timeout of 300ms.
 func (l *lab) reboot(out *lines) (*Record, error) {
 	return l.run(context.Background(), l.engineOf(out), &MemoryStore{}, Request{Kind: KindReboot, Nodes: []string{"w1"}, All: l.names(), Until: UntilReboot, Timeout: 300 * time.Millisecond})

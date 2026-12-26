@@ -1146,7 +1146,10 @@ func (e *Engine) waitHealthy(ctx context.Context, n *node, t bootTarget) error {
 	}
 	err := poll.Until(ctx, "", e.timeout(), e.poll(), func(ctx context.Context) error {
 		err := look(ctx)
-		e.sayState(n.name, err, &state)
+		// A look that the wait's end cut off says nothing about the node.
+		if !poll.CutOff(ctx) {
+			e.sayState(n.name, err, &state)
+		}
 		return err
 	})
 	switch {

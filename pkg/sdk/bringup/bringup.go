@@ -24,6 +24,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/client"
 	"github.com/chalkos-dev/chalkos/pkg/clustersecrets"
 	"github.com/chalkos-dev/chalkos/pkg/orchestration"
+	"github.com/chalkos-dev/chalkos/pkg/poll"
+	"github.com/chalkos-dev/chalkos/pkg/sdk/flavor"
 	"github.com/chalkos-dev/chalkos/pkg/sdk/hookcall"
 	"github.com/chalkos-dev/chalkos/pkg/sdk/phase"
 )
@@ -310,30 +312,32 @@ func (u *run) endpoints(ctx context.Context) error {
 // waitJoined polls the node until joined holds for it, for at most timeout. An answer that arrives
 // after the deadline does not count.
 func (u *run) waitJoined(ctx context.Context, name string, timeout time.Duration) error {
-	deadline := time.Now().Add(timeout)
-	lookCtx, cancel := context.WithDeadline(ctx, deadline)
-	defer cancel()
-	for {
-		node, err := u.status(lookCtx, name)
-		if err == nil {
-			ok, jerr := u.comp.Bool(orchestration.PlaceJoined, u.d.Join.Joined, map[string]any{"node": node, "role": node["role"]})
-			if jerr == nil && ok && time.Now().Before(deadline) {
-				return nil
-			}
-			err = jerr
+	err := poll.Until(ctx, "", timeout, u.Poll, func(ctx context.Context) error {
+		node, err := u.status(ctx, name)
+		if poll.CutOff(ctx) {
+			return errors.New("it did not answer in time")
 		}
-		if err := ctx.Err(); err != nil {
+		if err != nil {
 			return err
 		}
-		if !time.Now().Before(deadline) {
-			return fmt.Errorf("%s did not join within %s: joined %q does not hold (%v)", name, timeout, u.d.Join.Joined, err)
+		vars := map[string]any{"node": node, "role": node["role"]}
+		ok, err := u.comp.Bool(orchestration.PlaceJoined, u.d.Join.Joined, vars)
+		if err == nil && ok {
+			return nil
 		}
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-time.After(min(u.Poll, time.Until(deadline))):
+		unmet := u.comp.Unmet(orchestration.PlaceJoined, u.d.Join.Joined, vars)
+		if err != nil {
+			return fmt.Errorf("joined needs %s: %w", unmet, err)
 		}
+		return fmt.Errorf("joined needs %s, which does not hold", unmet)
+	})
+	switch {
+	case err == nil:
+		return nil
+	case ctx.Err() != nil:
+		return ctx.Err()
 	}
+	return fmt.Errorf("%s did not join within %s: %w; chalkctl status %s shows where it stands", name, timeout, flavor.Unnamed(name, err), name)
 }
 
 // status returns the node as the joined and clusterIdOf expressions see it. This is the declared

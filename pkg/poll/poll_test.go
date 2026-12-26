@@ -59,6 +59,37 @@ func TestUntilContextEndsFirst(t *testing.T) {
 	}
 }
 
+// If the caller's context ends during a check or right after it, before the timeout, the error has
+// the cause. It is not taken for a check that the timeout cut off.
+func TestUntilContextEndsInALaterCheck(t *testing.T) {
+	for name, tc := range map[string]struct {
+		// second is the second check. cancel cancels the caller's context.
+		second func(ctx context.Context, cancel context.CancelFunc)
+		want   error
+	}{
+		"just before the caller's deadline": {func(ctx context.Context, _ context.CancelFunc) {
+			deadline, _ := ctx.Deadline()
+			time.Sleep(time.Until(deadline) - 500*time.Microsecond)
+		}, context.DeadlineExceeded},
+		"cancelled": {func(_ context.Context, cancel context.CancelFunc) { cancel() }, context.Canceled},
+	} {
+		testwait.Bubble(t, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+			defer cancel()
+			checks := 0
+			err := Until(ctx, "", time.Hour, time.Second, func(ctx context.Context) error {
+				if checks++; checks == 2 {
+					tc.second(ctx, cancel)
+				}
+				return errors.New("busy")
+			})
+			if !errors.Is(err, tc.want) || checks != 2 {
+				t.Errorf("%s: err = %v after %d checks, want %v after 2", name, err, checks, tc.want)
+			}
+		})
+	}
+}
+
 // A check that blocks gets a context that ends at the timeout, so the wait does not take longer.
 func TestUntilBoundsABlockedCheck(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
@@ -73,19 +104,60 @@ func TestUntilBoundsABlockedCheck(t *testing.T) {
 	})
 }
 
-// If the timeout interrupts a check, the error of the check before it is returned.
+// If the timeout cuts a check off, the error of the check before it is returned. This includes a
+// check that a node ended up to a millisecond early, at the deadline it got, and a Permanent error
+// that comes only once the timeout is over.
 func TestUntilKeepsTheErrorBeforeACutCheck(t *testing.T) {
-	testwait.Bubble(t, func(t *testing.T) {
-		n := 0
-		err := Until(context.Background(), "", time.Minute, time.Second, func(ctx context.Context) error {
-			if n++; n == 1 {
-				return errors.New("busy")
-			}
+	for name, cut := range map[string]func(context.Context) error{
+		"at the deadline": func(ctx context.Context) error {
 			<-ctx.Done()
 			return ctx.Err()
+		},
+		"at the deadline with a Permanent error": func(ctx context.Context) error {
+			<-ctx.Done()
+			return Permanent{Err: ctx.Err()}
+		},
+		"just before the deadline": func(ctx context.Context) error {
+			deadline, _ := ctx.Deadline()
+			time.Sleep(time.Until(deadline) - 500*time.Microsecond)
+			return errors.New("deadline exceeded")
+		},
+	} {
+		testwait.Bubble(t, func(t *testing.T) {
+			n := 0
+			err := Until(context.Background(), "", time.Minute, time.Second, func(ctx context.Context) error {
+				if n++; n == 1 {
+					return errors.New("busy")
+				}
+				return cut(ctx)
+			})
+			if err == nil || err.Error() != "busy" || n != 2 {
+				t.Errorf("a check cut off %s: err = %v after %d checks, want the first check's after 2", name, err, n)
+			}
 		})
-		if err == nil || err.Error() != "busy" {
-			t.Errorf("err = %v, want the first check's", err)
+	}
+}
+
+// A check is cut off if its context has ended or ends in less than a millisecond.
+func TestCutOff(t *testing.T) {
+	testwait.Bubble(t, func(t *testing.T) {
+		if CutOff(context.Background()) {
+			t.Error("a context without a deadline cut its check off")
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+		defer cancel()
+		time.Sleep(time.Second - time.Millisecond)
+		if CutOff(ctx) {
+			t.Error("a check was cut off a millisecond before the deadline")
+		}
+		time.Sleep(time.Microsecond)
+		if !CutOff(ctx) {
+			t.Error("a check was not cut off less than a millisecond before the deadline")
+		}
+		ctx, cancel = context.WithTimeout(context.Background(), time.Hour)
+		cancel()
+		if !CutOff(ctx) {
+			t.Error("a cancelled context did not cut its check off")
 		}
 	})
 }
@@ -101,6 +173,26 @@ func TestUntilPermanent(t *testing.T) {
 	if err != refused || n != 1 {
 		t.Errorf("err = %v after %d checks, want the wrapped error after one", err, n)
 	}
+}
+
+// A Permanent error that comes in the last millisecond before the timeout is returned too, and not
+// the error of the check before it.
+func TestUntilPermanentJustBeforeTheTimeout(t *testing.T) {
+	testwait.Bubble(t, func(t *testing.T) {
+		n := 0
+		refused := errors.New("refused")
+		err := Until(context.Background(), "it", time.Minute, time.Second, func(ctx context.Context) error {
+			if n++; n == 1 {
+				return errors.New("busy")
+			}
+			deadline, _ := ctx.Deadline()
+			time.Sleep(time.Until(deadline) - 500*time.Microsecond)
+			return Permanent{Err: refused}
+		})
+		if err != refused || n != 2 {
+			t.Errorf("err = %v after %d checks, want the wrapped error after 2", err, n)
+		}
+	})
 }
 
 func TestUntilDonePasses(t *testing.T) {

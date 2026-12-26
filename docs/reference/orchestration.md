@@ -690,6 +690,14 @@ join node2: joined
 join node3: joined
 ```
 
+A node that does not join within `timeout` stops the command. The error names the first operand of
+the outermost `&&` in `joined` that does not hold. When the last look at the node failed, the error
+gives that failure instead; a look that the timeout cut off does not count:
+
+```text
+node2 did not join within 20m0s: joined needs node.status.acmedb.member, which does not hold; chalkctl status node2 shows where it stands
+```
+
 `joined` and `clusterIdOf` read `node.status.<flavor>`, the answer of the descriptor's `facts`
 hook. `chalkctl install` delivers no materials, so a node installed into such a cluster waits
 for its join. A simulation scenario with a run of `kind: bring-up` runs the bring-up against
