@@ -226,7 +226,7 @@ func checkInstallImage(t *target, img *diskImage) error {
 func provenance(dir string, p *image.Parts) (revision, tag string, err error) {
 	revision, tag, err = image.Provenance(dir, p.Store.RootHash, p.Info.Platform())
 	if err != nil {
-		return "", "", fmt.Errorf("%s: %w; rebuild the image or link its directory again", dir, err)
+		return "", "", fmt.Errorf("%s: %w", dir, err)
 	}
 	return revision, tag, nil
 }

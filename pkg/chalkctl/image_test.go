@@ -60,20 +60,24 @@ func TestOpenImageForInstall(t *testing.T) {
 // TestOpenImageRefusesAnotherBuildsDirectory proves that an image is opened only from its own
 // directory: a metadata.json of another root hash or platform, or one chalkctl cannot read, is an
 // error that names the directory, because the schemas and the orchestration descriptor beside it
-// are of that other build. An image without a metadata.json opens without a revision and tag.
+// are of that other build. The error says to rebuild the image or link its directory again only when
+// that helps. An image without a metadata.json opens without a revision and tag.
 func TestOpenImageRefusesAnotherBuildsDirectory(t *testing.T) {
 	path := testUpgradeImage(t, "w-metal", "0.2.0")
 	root := hex.EncodeToString(rootOf(t, path))
 	metadata := func(rootHash, platform string) string {
 		return `{"schemaVersion": 0, "rootHash": "` + rootHash + `", "platform": "` + platform + `", "revision": "a1b2c3", "tag": "v1.5.0"}`
 	}
-	for _, tc := range []struct{ name, metadata, want string }{
-		{"its own", metadata(root, "metal"), ""},
-		{"another root hash", metadata(strings.Repeat("ab", 32), "metal"), "metadata.json names the root hash"},
-		{"another platform", metadata(root, "kvm"), `metadata.json names the platform "kvm"`},
-		{"no root hash", `{"schemaVersion": 0, "platform": "metal"}`, "metadata.json names the root hash"},
-		{"another schema version", `{"schemaVersion": 9}`, "schemaVersion 9 is not supported"},
-		{"no JSON", `revision=a1b2c3`, "parse metadata.json"},
+	for _, tc := range []struct {
+		name, metadata, want string
+		advice               bool
+	}{
+		{"its own", metadata(root, "metal"), "", false},
+		{"another root hash", metadata(strings.Repeat("ab", 32), "metal"), "metadata.json names the root hash", true},
+		{"another platform", metadata(root, "kvm"), `metadata.json names the platform "kvm"`, true},
+		{"no root hash", `{"schemaVersion": 0, "platform": "metal"}`, "metadata.json names the root hash", true},
+		{"another schema version", `{"schemaVersion": 9}`, "schemaVersion 9 is not supported", false},
+		{"no JSON", `revision=a1b2c3`, "parse metadata.json", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			writeFile(t, filepath.Join(path, "metadata.json"), tc.metadata)
@@ -89,7 +93,10 @@ func TestOpenImageRefusesAnotherBuildsDirectory(t *testing.T) {
 				return
 			}
 			if err == nil || !strings.Contains(err.Error(), tc.want) || !strings.Contains(err.Error(), path) {
-				t.Errorf("openImage = %v, want an error that names %s and %q", err, path, tc.want)
+				t.Fatalf("openImage = %v, want an error that names %s and %q", err, path, tc.want)
+			}
+			if strings.HasSuffix(err.Error(), "; rebuild the image or link its directory again") != tc.advice {
+				t.Errorf("openImage = %v; want the advice to rebuild or link again: %v", err, tc.advice)
 			}
 		})
 	}
