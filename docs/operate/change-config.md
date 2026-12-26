@@ -356,11 +356,11 @@ delivery. The config a rollback replaces becomes the previous one, so a second r
 first. A rollback restores the config documents alone. The cluster CAs, the node certificate and the
 node's materials stay as they are.
 
-If an image is staged for the node's next boot, the rollback gives it the previous config too. If
-that image refuses the config, it keeps its own and the command warns. On a node without a staged
-image, the rollback replaces the pending config, if the node holds one. It does so too if the staged
-image is the node's known-good image, which an image rollback staged: that image keeps the config it
-last ran, and the command warns. The preview then has one of these lines:
+Outside a trial, if an image is staged for the node's next boot, the rollback gives it the previous
+config too. If that image refuses the config, it keeps its own and the command warns. On a node
+without a staged image, the rollback replaces the pending config, if the node holds one. It does so
+too if the staged image is the node's known-good image, which an image rollback staged: that image
+keeps the config it last ran, and the command warns. The preview then has one of these lines:
 
 ```text
 node1: staged image's config <staged-version> → <previous-version>, if the staged image accepts it
