@@ -1,5 +1,48 @@
 # Changelog
 
+## [0.41.0](https://github.com/chalkos-dev/chalkos/compare/v0.40.3...v0.41.0) (2026-12-26)
+
+
+### ⚠ BREAKING CHANGES
+
+* **chalkbuild:** chalkbuild push, pull, index and copy and chalklab create reach a registry at a private address over plain HTTP only if --insecure-registry names its host and port. sdk.Install and ociimage.Read without sources use HTTPS there; set Insecure on the Source to allow plain HTTP.
+
+### Features
+
+* **chalkctl:** collect the state of a node or a cluster with debug-bundle ([#681](https://github.com/chalkos-dev/chalkos/issues/681)) ([88f4541](https://github.com/chalkos-dev/chalkos/commit/88f4541f4f226760db966da82f78e7d212155fa7))
+* **chalkctl:** show the staged or pending config that config rollback replaces ([#674](https://github.com/chalkos-dev/chalkos/issues/674)) ([09beaaf](https://github.com/chalkos-dev/chalkos/commit/09beaaff4ee9acf763a77f2550a1803d5c1302f8))
+* **engine:** run the actions of the delivered phase ([#661](https://github.com/chalkos-dev/chalkos/issues/661)) ([1b1fd90](https://github.com/chalkos-dev/chalkos/commit/1b1fd909003588491f0e513d7fe35f21c20127a1))
+* **lib:** export the check of arm64 disks as checkArm64Disks ([#676](https://github.com/chalkos-dev/chalkos/issues/676)) ([20c2f94](https://github.com/chalkos-dev/chalkos/commit/20c2f94c62e49a9b639d57778b6021e9e44b5dee))
+* **sdk:** let Install wipe the system disk ([#657](https://github.com/chalkos-dev/chalkos/issues/657)) ([3e5ab67](https://github.com/chalkos-dev/chalkos/commit/3e5ab673b582518432cdd8727bdd195b443be683))
+* **sim:** check the descriptors of the bundles that a scenario loads ([1ee4a6e](https://github.com/chalkos-dev/chalkos/commit/1ee4a6e69eff22aaf9d90b7d02c5c14c77780173))
+
+
+### Bug Fixes
+
+* **chalkbuild:** let --insecure-registry name the download host of an HTTPS registry ([#685](https://github.com/chalkos-dev/chalkos/issues/685)) ([52ce1a4](https://github.com/chalkos-dev/chalkos/commit/52ce1a4bbd075bd88ce13740998b94eb589c07c4))
+* **chalkbuild:** reach private addresses over plain HTTP only when asked ([a15160c](https://github.com/chalkos-dev/chalkos/commit/a15160cf0f4abf3cb09f35e086a94a5234cbb860))
+* **chalkbuild:** stop on Ctrl-C at the passphrase prompt ([#670](https://github.com/chalkos-dev/chalkos/issues/670)) ([91ad38e](https://github.com/chalkos-dev/chalkos/commit/91ad38ef03d79ad59430b1b6d4418ce45088f154))
+* **chalkctl:** keep a material that a rotation changes in secrets prune ([111f1d2](https://github.com/chalkos-dev/chalkos/commit/111f1d276af217f25bdea6eafff5ecd6d5d42ff7))
+* **chalkctl:** leave no half-written file in cluster import --out ([111f1d2](https://github.com/chalkos-dev/chalkos/commit/111f1d276af217f25bdea6eafff5ecd6d5d42ff7))
+* **chalkctl:** leave no secrets file without its public half in gen secrets ([111f1d2](https://github.com/chalkos-dev/chalkos/commit/111f1d276af217f25bdea6eafff5ecd6d5d42ff7))
+* **chalkctl:** refuse an image directory whose metadata.json describes another image ([#673](https://github.com/chalkos-dev/chalkos/issues/673)) ([4b83812](https://github.com/chalkos-dev/chalkos/commit/4b83812d80680e34c1c72fc0f24cec474ba525c7))
+* **chalkctl:** refuse Secrets that give the same key on cluster import ([#671](https://github.com/chalkos-dev/chalkos/issues/671)) ([0794e81](https://github.com/chalkos-dev/chalkos/commit/0794e81d4dfff86c6978c93c66e0cfa96d0e2cbc))
+* **chalkd:** reserve port 50000 so that no outgoing connection takes it ([#677](https://github.com/chalkos-dev/chalkos/issues/677)) ([f10fcc9](https://github.com/chalkos-dev/chalkos/commit/f10fcc9ad328104977ebebd846e5356d43a170de))
+* **chalklab:** report a lab as running only once its new supervisor started it ([#680](https://github.com/chalkos-dev/chalkos/issues/680)) ([142bee3](https://github.com/chalkos-dev/chalkos/commit/142bee329e06641354b30660dd682a4d7d8b8472))
+* **console:** copy chalkd's lines to serial consoles without a type file ([#678](https://github.com/chalkos-dev/chalkos/issues/678)) ([49c87c6](https://github.com/chalkos-dev/chalkos/commit/49c87c68081a494986a58a4ddddffe043d117525))
+* **engine:** deliver an unchanged config to one node for good ([#663](https://github.com/chalkos-dev/chalkos/issues/663)) ([e64a951](https://github.com/chalkos-dev/chalkos/commit/e64a9512773e7fe6b19ac8cd6715bd504759cfdb))
+* **engine:** print no unreachable line when a wait runs out ([2f52c4b](https://github.com/chalkos-dev/chalkos/commit/2f52c4bde73386ae16e42a2e60f3d1a9680f3cd3))
+* **engine:** record the hold step when a beforeReboot gate fails ([#686](https://github.com/chalkos-dev/chalkos/issues/686)) ([6567ee6](https://github.com/chalkos-dev/chalkos/commit/6567ee65a22942b2e5f9fd99c7dbe62bc93002f8))
+* **engine:** run a node's hooks again in a later stage ([#658](https://github.com/chalkos-dev/chalkos/issues/658)) ([591867c](https://github.com/chalkos-dev/chalkos/commit/591867c32011158c64d7d86cf4100fe0529a4f5e))
+* **fleet:** refuse a bootstrap client's file in documents read from objects ([#668](https://github.com/chalkos-dev/chalkos/issues/668)) ([a20129c](https://github.com/chalkos-dev/chalkos/commit/a20129ca7f3fa49672399fccd9e4c6adc4b3c8cb))
+* **install:** activate the image before the ESP's partition UUID changes ([6ceacf8](https://github.com/chalkos-dev/chalkos/commit/6ceacf87e2c9c7180029b4c5e0e1401c9e176ae8))
+* **kernel:** carry the modules of the l2tp, batadv, bareudp and nlmon NetDev kinds ([#675](https://github.com/chalkos-dev/chalkos/issues/675)) ([db5d8b1](https://github.com/chalkos-dev/chalkos/commit/db5d8b1cab1c906251797efb7eef2dcb34dd7ae7))
+* **orchestration:** refuse roles that the descriptor does not declare ([1ee4a6e](https://github.com/chalkos-dev/chalkos/commit/1ee4a6e69eff22aaf9d90b7d02c5c14c77780173))
+* **sdk:** keep the recorded stages when a resumed plan has none left ([#687](https://github.com/chalkos-dev/chalkos/issues/687)) ([cce5268](https://github.com/chalkos-dev/chalkos/commit/cce5268a68bbf55eb8dce4858989b462f5a8a429))
+* **sdk:** say why a node did not join in time ([2f52c4b](https://github.com/chalkos-dev/chalkos/commit/2f52c4bde73386ae16e42a2e60f3d1a9680f3cd3))
+* **upgrade:** refuse more boot tries than systemd-boot counts ([6ceacf8](https://github.com/chalkos-dev/chalkos/commit/6ceacf87e2c9c7180029b4c5e0e1401c9e176ae8))
+* **upgrade:** resume an upgrade that stopped with a config on trial ([#656](https://github.com/chalkos-dev/chalkos/issues/656)) ([39eee10](https://github.com/chalkos-dev/chalkos/commit/39eee1077e28c614bedca72fe23a3d3cd4bfe539))
+
 ## [0.40.3](https://github.com/chalkos-dev/chalkos/compare/v0.40.2...v0.40.3) (2026-12-23)
 
 
