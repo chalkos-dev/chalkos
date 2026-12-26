@@ -55,7 +55,7 @@ func TestGateDeniedRetriesUntilTimeout(t *testing.T) {
 }
 
 // TestGateTimeoutFails proves that a gate that is denied until the phase's timeout fails the node,
-// which is not rebooted.
+// which is not rebooted. The record says that the node failed at its hold.
 func TestGateTimeoutFails(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		d := acmeDescriptor(t, `"phases": {"beforeReboot": {"gates": [`+quorumGate+`], "timeout": "1m"}}`)
@@ -70,11 +70,36 @@ func TestGateTimeoutFails(t *testing.T) {
 		if waited := time.Since(start); waited < time.Minute || waited > 2*time.Minute {
 			t.Errorf("the gate was asked for %v, want its timeout of 1m", waited)
 		}
-		if nr := rec.Plan[0].Nodes["db-1"]; rec.State != Failed || nr.State != NodeFailed || !strings.Contains(nr.Error, "quorum") {
+		if nr := rec.Plan[0].Nodes["db-1"]; rec.State != Failed || nr.State != NodeFailed || nr.Step != "hold" || nr.Held || !strings.Contains(nr.Error, "quorum") {
 			t.Errorf("record %s, db-1 %+v", rec.State, nr)
 		}
 		if got := reboots(c); len(got) != 0 {
 			t.Errorf("reboots %q", got)
+		}
+	})
+}
+
+// TestGateFailureKeepsAnUnfinishedRelease proves that the record of a node whose release failed
+// still says so after a resume whose gate fails.
+func TestGateFailureKeepsAnUnfinishedRelease(t *testing.T) {
+	testwait.Bubble(t, func(t *testing.T) {
+		d := acmeDescriptor(t, `"phases": {"beforeReboot": {"timeout": "1m", "gates": [`+quorumGate+`], "actions": [{"hook": "drain", "on": "target"}]},
+			"afterReboot": {"actions": [{"hook": "uncordon", "on": "target", "completion": true}]}}`)
+		nodes := acmeNodes(3, "")
+		nodes[0].Script = map[string][]string{"drain": {"FAILED blocked"}, "uncordon": {"FAILED busy"}}
+		c, e, out := acmeLab(t, d, nodes...)
+		req := acmeUpgrade(c, acmeImage(t, d), "db-1")
+		rec, err := runAll(t, e, req)
+		if err == nil || !rec.Plan[0].Nodes["db-1"].Held {
+			t.Fatalf("err = %v, want a failed release\n%s", err, out)
+		}
+		nodes[1].Script = map[string][]string{"quorum": {"DENIED LAGGING behind"}}
+		_, e2, _ := acmeLab(t, d)
+		e2.Nodes, e2.Dial, e2.Store = c, c.Dial, e.Store
+		req.Resume = rec
+		rec, err = resumeIn(t.Context(), e2, req)
+		if nr := rec.Plan[0].Nodes["db-1"]; err == nil || nr.State != NodeFailed || nr.Step != "release" {
+			t.Errorf("err = %v, db-1 %+v", err, nr)
 		}
 	})
 }

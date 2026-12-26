@@ -396,7 +396,8 @@ func TestResumeEndsTheLastSettle(t *testing.T) {
 
 // TestGateTimeoutPauses proves that a gate's timeout pauses the run before the node's hold if the
 // phase pauses on a timeout. The phase runs again once health has settled. If the pauses together
-// last longer than MaxPause, the run stops as Paused with the gate's last answer.
+// last longer than MaxPause, the run stops as Paused with the gate's last answer, and the node keeps
+// its step.
 func TestGateTimeoutPauses(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		c, nodes, e, out, d := pauseLab(t, `"phases": {"beforeReboot": {"gates": [`+quorumGate+`], "timeout": "1m", "onTimeout": "pause"}}`)
@@ -428,6 +429,9 @@ func TestGateTimeoutPauses(t *testing.T) {
 		want := HealthObservation{Result: "DENIED", Reason: "acmedb/LAGGING", Message: "behind"}
 		if rec.State != Paused || rec.Reason != PausedGateTimeout || rec.Health == nil || rec.Health.Result != want.Result || rec.Health.Reason != want.Reason || rec.Health.Message != want.Message {
 			t.Errorf("record %s %s %+v", rec.State, rec.Reason, rec.Health)
+		}
+		if nr := rec.Plan[0].Nodes["db-1"]; nr.State != Staged || nr.Step != "ensure-staged" {
+			t.Errorf("db-1 %+v", nr)
 		}
 		if len(reboots(c)) != 0 || len(callsOf(c, "drain")) != 0 {
 			t.Errorf("events %q", c.Events())

@@ -698,6 +698,16 @@ func (e *Engine) hold(ctx context.Context, n *node, p Phase) error {
 		e.mu.Unlock()
 	}
 	if err := e.gates(ctx, n, p, spec); err != nil {
+		// The record names the hold as the step that failed. A stop or a pause is no failure, and a
+		// node that is still held keeps its step, such as an unfinished release.
+		_, pauses := errors.AsType[*gateTimeout](err)
+		if p == BeforeReboot && !pauses && ctx.Err() == nil {
+			e.mu.Lock()
+			if r := e.nodeRecord(n.name); r != nil && !r.Held {
+				r.Step = step
+			}
+			e.mu.Unlock()
+		}
 		return err
 	}
 	if p == BeforeDelivery {
