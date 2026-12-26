@@ -31,7 +31,8 @@ type Registry struct {
 	ClientFile string
 	// Insecure are the registries that may be reached over plain HTTP, each as the host and port in
 	// its references. A registry on this machine needs no entry. If such a registry has its token
-	// service at another host, which also serves plain HTTP, that host needs an entry of its own.
+	// service at another host that serves plain HTTP, that host needs an entry of its own. So does a
+	// host that serves plain HTTP and to which any registry redirects a download.
 	Insecure []string
 }
 
@@ -105,7 +106,7 @@ func RegistryHint(err error) string {
 		return "the registry serves plain HTTP; --insecure-registry <host:port> allows that"
 	}
 	if refused, ok := errors.AsType[*ociimage.PlainHTTPError](err); ok {
-		return fmt.Sprintf("--insecure-registry %s allows plain HTTP to that host too, which can send it the credentials unencrypted", refused.Host)
+		return fmt.Sprintf("--insecure-registry %s allows plain HTTP to that host, which can send it the credentials unencrypted", refused.Host)
 	}
 	return ""
 }
