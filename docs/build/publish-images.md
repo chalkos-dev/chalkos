@@ -110,6 +110,10 @@ another host or port, or redirects a download there, and it serves plain HTTP to
 with `the registry names <host>, and plain HTTP to it is refused`. Name that host and port with the
 flag as well.
 
+A registry that serves HTTPS can redirect a download to a host that serves plain HTTP too. Name that
+host alone with the flag, and the registry is still reached over HTTPS only. A plain HTTP token
+service of such a registry is refused, with or without the flag.
+
 The flag does not help with a token service at a private IP address, unless that is the registry's
 own address and port, or with a download redirected to another private IP address. chalkbuild
 refuses both. Give such a host a DNS name.
