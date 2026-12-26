@@ -207,6 +207,31 @@ func TestPrune(t *testing.T) {
 	}
 }
 
+// TestPruneKeepsWhatARotationChanges checks that Prune keeps an orphaned material while a rotation
+// changes it, because the rotation cannot end without it, and removes it afterwards.
+func TestPruneKeepsWhatARotationChanges(t *testing.T) {
+	s := generate(t)
+	mustDo(t, begin(&s, "tokenKey", "lab", now))
+	without := testDeclarations()
+	delete(without.Materials, "tokenKey")
+	if _, err := s.Sync(without, now); err != nil {
+		t.Fatal(err)
+	}
+	changes := s.Prune(without)
+	if want := (Change{Material: "tokenKey", Type: "signing-key", Description: "signing-key", What: "kept",
+		Detail: "rotation lab/tokenKey changes it; finish the rotation and prune again"}); len(changes) != 1 || changes[0] != want {
+		t.Errorf("Prune = %+v, want %+v", changes, want)
+	}
+	if AnyChanged(changes) {
+		t.Error("a kept material counts as a change of the file")
+	}
+	mustDo(t, s.Validate())
+	s.Rotation, s.Materials["tokenKey"].Next = nil, nil
+	if got, want := what(s.Prune(without)), []string{"tokenKey removed"}; !slices.Equal(got, want) {
+		t.Errorf("Prune after the rotation = %v, want %v", got, want)
+	}
+}
+
 func TestMissing(t *testing.T) {
 	s := acme(t)
 	missing := s.Missing(acmeDeclarations())
