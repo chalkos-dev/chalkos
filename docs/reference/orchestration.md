@@ -614,9 +614,9 @@ the build makes.
 ### How chalkctl finds a flavor's commands
 
 A name in `commands.names` that is one of chalkctl's own commands, `apply`, `client`, `cluster`,
-`completion`, `config`, `disks`, `gen`, `help`, `image`, `install`, `logs`, `node`,
-`recovery-key`, `rotate`, `run`, `runs`, `secrets`, `secureboot`, `status`, `storage`, `upgrade`,
-`validate` or `version`, fails the image's build. [How chalkctl finds a flavor's
+`completion`, `config`, `context`, `debug-bundle`, `disks`, `gen`, `help`, `install`, `logs`,
+`node`, `recovery-key`, `rotate`, `run`, `runs`, `secrets`, `secureboot`, `status`, `storage`,
+`upgrade`, `validate` or `version`, fails the image's build. [How chalkctl finds a flavor's
 commands](../operate/operations.md#how-chalkctl-finds-a-flavors-commands) describes the rest of the
 lookup.
 
@@ -820,6 +820,8 @@ way, so a flavor ships no rendering code.
 What readers must not see goes into a second hook of the admin role, named as `status.admin`.
 chalkctl calls it only with an admin certificate, such as the one it issues from the secrets file,
 and adds its blocks after those of `status.hook`. The console runs as root and always calls it.
+The archive of `chalkctl debug-bundle` holds the blocks of `status.hook`, and never those of
+`status.admin`.
 
 ```nix title="modules/acmedb.nix"
 { chalkosLib, config, pkgs, ... }:

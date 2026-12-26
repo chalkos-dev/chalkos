@@ -169,7 +169,7 @@ func newCommand(a *app) *cobra.Command {
 	clusterGroup.AddCommand(a.clusterImportCommand(), a.clusterExportCommand())
 	run := cli.Group(&cobra.Command{Use: "run <flavor> <operation>", Short: "Run an operation of a flavor of the cluster's images", Long: runLong, Example: runExample, Annotations: map[string]string{groupAnnotation: "true"}})
 	inGroup(root, operateGroup,
-		a.statusCommand(), a.logsCommand(), a.disksCommand(), a.applyConfigCommand(true), config,
+		a.statusCommand(), a.logsCommand(), a.debugBundleCommand(), a.disksCommand(), a.applyConfigCommand(true), config,
 		a.upgradeCommand(), node, storage, a.rotateCommand(), run, a.runsCommand(), clusterGroup, a.validateCommand(), a.recoveryKeyCommand(),
 	)
 	root.AddCommand(versionCommand())

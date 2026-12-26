@@ -1,10 +1,14 @@
 package e2e
 
 import (
+	"archive/tar"
+	"compress/gzip"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -47,13 +51,43 @@ func bootstrapClientFile(t *testing.T) string {
 	return path
 }
 
+// readBundle returns the files of a debug bundle by their path below its directory.
+func readBundle(t *testing.T, path string) map[string]string {
+	t.Helper()
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	zr, err := gzip.NewReader(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := map[string]string{}
+	for tr := tar.NewReader(zr); ; {
+		h, err := tr.Next()
+		if errors.Is(err, io.EOF) {
+			return files
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		content, err := io.ReadAll(tr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, name, _ := strings.Cut(h.Name, "/")
+		files[name] = string(content)
+	}
+}
+
 // TestInstallInPlace enrols the test Secure Boot keys in firmware in Setup Mode, which reboots the
 // node with Secure Boot on. It then installs the running test image in place, with a bootstrap
 // client of the image's own Bootstrap CA, and checks the installed node:
 //
 //   - VAR is mounted, and STATE and VAR have a TPM2 and a fallback keyslot.
 //   - chalkd requires client certificates of the cluster CA.
-//   - The base diagnostics run in their sandbox.
+//   - The base diagnostics run in their sandbox, also for a debug bundle.
 //   - Config applies additive storage changes live and refuses destructive ones.
 //   - An extension kind and its secret reach the unit with the grant, and a change restarts the unit.
 //   - The console runs on the screen before and after the install, instead of the getty on tty1.
@@ -161,6 +195,27 @@ func TestInstallInPlace(t *testing.T) {
 	}
 	if out, err := chalkctl(t, n, "base", "node", "diag", "chalklab"); err != nil || !strings.Contains(out, "tcp-connect") {
 		t.Errorf("node diag lists no tcp-connect: %v", err)
+	}
+	// The debug bundle runs the same diagnostics with arguments of its own, and reads the journal.
+	bundle := filepath.Join(t.TempDir(), "bundle.tar.gz")
+	if _, err := chalkctl(t, n, "base", "debug-bundle", "chalklab", "--out", bundle); err != nil {
+		t.Fatalf("debug-bundle: %v", err)
+	}
+	files := readBundle(t, bundle)
+	if index := files["bundle.json"]; !strings.Contains(index, `"chalklab": {}`) {
+		t.Errorf("the debug bundle lacks a part of the node:\n%s", index)
+	}
+	for name, want := range map[string]string{
+		"status.txt":                     "chalklab: ",
+		"journal.log":                    "chalkd",
+		"diagnostics/routes-inet.txt":    `"dst":"10.0.2.0/24"`,
+		"diagnostics/routes-inet6.txt":   `"dst":"::1"`,
+		"diagnostics/ip-rules-inet6.txt": `"table":"main"`,
+		"diagnostics/nft-ruleset.txt":    "table inet nixos-fw",
+	} {
+		if !strings.Contains(files["chalklab/"+name], want) {
+			t.Errorf("the debug bundle's %s does not hold %s", name, want)
+		}
 	}
 
 	if out, err := chalkctl(t, n, "destructive", "config", "apply", "chalklab"); err == nil || !strings.Contains(out, "only a reinstall of chalklab carries it out") {

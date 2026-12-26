@@ -57,6 +57,7 @@ chalkctl status
 - [chalkctl completion](chalkctl_completion.md): Write a shell completion script
 - [chalkctl config](chalkctl_config.md): Deliver a node's config and act on its trial or pending config
 - [chalkctl context](chalkctl_context.md): Select the cluster files, cluster and credentials commands use
+- [chalkctl debug-bundle](chalkctl_debug-bundle.md): Collect the status, logs and network state of a node or of every node into an archive
 - [chalkctl disks](chalkctl_disks.md): List a node's disks
 - [chalkctl gen](chalkctl_gen.md): Generate files of a cluster
 - [chalkctl install](chalkctl_install.md): Install a node that waits in maintenance mode

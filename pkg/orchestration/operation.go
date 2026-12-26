@@ -150,7 +150,7 @@ func (o Output) FileMode() (uint32, error) {
 
 // CoreCommands are chalkctl's own commands. A flavor command must not use these names. chalkctl's
 // tests check that the list matches its command tree.
-var CoreCommands = []string{"apply", "client", "cluster", "completion", "config", "context", "disks", "gen",
+var CoreCommands = []string{"apply", "client", "cluster", "completion", "config", "context", "debug-bundle", "disks", "gen",
 	"help", "install", "logs", "node", "recovery-key", "rotate", "run", "runs", "secrets",
 	"secureboot", "status", "storage", "upgrade", "validate", "version"}
 
