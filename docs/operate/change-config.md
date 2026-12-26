@@ -193,8 +193,7 @@ fails. A node that runs the config already gets nothing, and chalkctl prints
 
 A node that the command names alone gets its config again, for good, even when it runs that config
 already. This also writes the config of a staged image that an earlier delivery failed to write.
-`--resume` does not write it: it leaves a node alone that already runs the config.
-With `--until deliver`, such a node gets a delivery only when it needs its
+With `--resume` or `--until deliver`, such a node gets a delivery only when it needs its
 [materials](#deliver-a-nodes-materials) or when the activation of its config did not finish. `--try`
 refuses it, because a trial needs a config that changes the node.
 
