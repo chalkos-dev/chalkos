@@ -586,12 +586,12 @@ directory for each node:
 | `status.txt`, `status.json` | What `chalkctl status <node>` prints, as text and as JSON. Of the comparison with the cluster files, the text has only the summary line's problems. |
 | `journal.log` | The last 5000 entries of the boot's journal, or as many as `--lines` says. `--lines 0` takes the whole boot. |
 | `journal/<unit>.log` | The same of each unit that failed. |
-| `diagnostics/<name>.txt` | What each diagnostic prints that a reader may run and that needs no argument: those of every image and those its flavor and extensions add. `routes` and `ip-rules` are there for IPv4 and IPv6. `nft-ruleset`, the firewall, needs an operator. |
+| `diagnostics/<name>.txt` | What each diagnostic prints that a reader may run and that needs no argument: those of every image and those its flavor and extensions add. `routes` and `ip-rules` are there for IPv4 and IPv6, such as `routes.inet.txt` and `routes.inet6.txt`. `nft-ruleset`, the firewall, needs an operator. |
 
 `bundle.json` names each node that did not answer and each file that could not be read in full,
-with the reason. chalkctl prints the same as warnings. It ends a read once the node has sent
-nothing for a minute, or for a diagnostic a minute beyond its timeout. If it can read nothing from
-any node, it fails and writes no archive.
+with the reason, such as a section of the status that the node could not read. chalkctl prints the
+same as warnings. It ends a read once the node has sent nothing for a minute, or for a diagnostic a
+minute beyond its timeout. If it can read nothing from any node, it fails and writes no archive.
 
 chalkctl puts no key, no `Secret` value and no config document into the archive. Apart from the
 firewall, it takes only what a reader may read, also when you run it with the secrets file. The

@@ -16,6 +16,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -51,6 +52,7 @@ const bundleDiagnostics = `{
     "parameters": {"family": {"type": "enum", "description": "Family.", "values": ["inet", "inet6"], "default": "inet"},
       "table": {"type": "pattern", "description": "Table.", "regex": "^(main|all)$", "default": "main"}},
     "role": "reader", "timeout": "10s"},
+  "routes-inet": {"description": "An extension's own.", "command": ["/nix/store/x/bin/own"], "role": "reader", "timeout": "10s"},
   "route-get": {"description": "A route.", "command": ["/nix/store/x/bin/ip", "route", "get", "{address}"],
     "parameters": {"address": {"type": "address", "description": "Address."}}, "role": "reader", "timeout": "10s"},
   "nft-ruleset": {"description": "The firewall.", "command": ["/nix/store/x/bin/nft", "list", "ruleset"], "role": "operator", "timeout": "10s"},
@@ -65,7 +67,7 @@ type bundledNode struct {
 	mu *sync.Mutex
 	// hooks are the names of the hooks it was asked for.
 	hooks []string
-	// refuses makes it refuse every hook.
+	// refuses makes it refuse every hook, and its status lack the volumes.
 	refuses bool
 }
 
@@ -83,6 +85,11 @@ func (n *bundledNode) Run(ctx context.Context, req *hookv1.RunRequest) (*hookv1.
 func (n *bundledNode) Status(context.Context, *nodev1.StatusRequest) (*nodev1.StatusResponse, error) {
 	st := cannedStatus()
 	st.FailedUnits = []string{"demo.service"}
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if n.refuses {
+		st.Volumes, st.Errors = nil, []*nodev1.SectionError{{Section: "volumes", Message: "the table is unreadable"}}
+	}
 	return st, nil
 }
 
@@ -190,7 +197,7 @@ func TestDebugBundleHoldsNoSecret(t *testing.T) {
 	}
 	files := readArchive(t, out)
 	want := []string{"bundle.json", "n1/diagnostics/addresses.txt", "n1/diagnostics/nft-ruleset.txt", "n1/diagnostics/routes-inet.txt",
-		"n1/diagnostics/routes-inet6.txt", "n1/journal.log", "n1/journal/demo.service.log", "n1/status.json", "n1/status.txt"}
+		"n1/diagnostics/routes.inet.txt", "n1/diagnostics/routes.inet6.txt", "n1/journal.log", "n1/journal/demo.service.log", "n1/status.json", "n1/status.txt"}
 	if got := slices.Sorted(maps.Keys(files)); !slices.Equal(got, want) {
 		t.Errorf("the archive holds %q, want %q", got, want)
 	}
@@ -215,7 +222,7 @@ func TestDebugBundleHoldsNoSecret(t *testing.T) {
 		commands = append(commands, strings.Join(diagnostic.Argv[1:], " "))
 	}
 	slices.Sort(commands)
-	if want := []string{"-family inet route show table all", "-family inet6 route show table all", "address", "list ruleset"}; !slices.Equal(commands, want) {
+	if want := []string{"", "-family inet route show table all", "-family inet6 route show table all", "address", "list ruleset"}; !slices.Equal(commands, want) {
 		t.Errorf("the diagnostics run %q, want %q", commands, want)
 	}
 	for name, content := range files {
@@ -264,13 +271,21 @@ func TestDebugBundleRefusesItsFile(t *testing.T) {
 }
 
 // What a reader may not read is named with its reason, and a read that fails keeps what it printed.
-// The reasons name the client file, but no file of the archive names the directory it is in.
+// The reasons name the client file, but no file of the archive names the directory it is in, also not
+// one whose name JSON escapes.
 func TestDebugBundleNamesWhatIsMissing(t *testing.T) {
 	ta := newTestApp(t)
 	addr, node := bundledNodeAt(t, ta, &fakeDiagnose{stdout: "printed\n", stderr: "the reason\n", exit: diagnostics.Exit{Code: 1}})
 	node.refuses = true
 	out := filepath.Join(ta.dir, "n1.tar.gz")
-	reader := ta.writeConfig(t, "alice", pki.RoleReader, 24*time.Hour, time.Now())
+	home := filepath.Join(ta.dir, `the "home" of alice`)
+	if err := os.Mkdir(home, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	reader := filepath.Join(home, "alice.json")
+	if err := os.Rename(ta.writeConfig(t, "alice", pki.RoleReader, 24*time.Hour, time.Now()), reader); err != nil {
+		t.Fatal(err)
+	}
 	if err := ta.run(context.Background(), ta.args([]string{"debug-bundle", "n1", "--client", reader, "--lines", "7", "--out", out}, addr)); err != nil {
 		t.Fatal(err)
 	}
@@ -281,16 +296,16 @@ func TestDebugBundleNamesWhatIsMissing(t *testing.T) {
 	}
 	missing := index.Nodes["n1"].Missing
 	refusal := "the hook status needs the operator role; the client file alice.json grants the reader role"
-	if got, want := missing["status.txt"], "the section of chalktest: "+refusal; got != want {
-		t.Errorf("status.txt: %q, want %q", got, want)
-	}
-	for _, name := range []string{"n1/status.txt", "n1/status.json"} {
-		if !strings.Contains(files[name], refusal) {
-			t.Errorf("%s does not hold %q:\n%s", name, refusal, files[name])
+	for _, name := range []string{"status.txt", "status.json"} {
+		if got, want := missing[name], "volumes unknown: the table is unreadable; chalktest unknown: "+refusal; got != want {
+			t.Errorf("%s: %q, want %q", name, got, want)
+		}
+		if !strings.Contains(files["n1/"+name], refusal) {
+			t.Errorf("%s does not hold %q:\n%s", name, refusal, files["n1/"+name])
 		}
 	}
 	for name, content := range files {
-		if strings.Contains(content, ta.dir) {
+		if strings.Contains(content, ta.dir) || strings.Contains(content, "of alice") {
 			t.Errorf("%s holds %s:\n%s", name, ta.dir, content)
 		}
 	}
@@ -435,8 +450,7 @@ func (n slowNode) Logs(ctx context.Context, _ *nodev1.LogsRequest, stream nodev1
 	n.hung.Store(true)
 	for range 300 {
 		time.Sleep(time.Second)
-		// writeLogs passes on what it read once it has 4 KiB.
-		if err := stream.Send(&nodev1.LogsResponse{Line: strings.Repeat("x", 4<<10)}); err != nil {
+		if err := stream.Send(&nodev1.LogsResponse{Line: "a line"}); err != nil {
 			return err
 		}
 	}
@@ -466,17 +480,17 @@ func TestDebugBundleOfASlowNode(t *testing.T) {
 	node := []string{"journal.log", "status.json", "status.txt"}
 	for _, c := range []struct {
 		hook, gone bool
-		hangs      string
-		files      []string
+		// hangs has the files of the read that hangs.
+		hangs, files []string
 		// took is how long the reads take before the one that hangs is ended.
 		took time.Duration
 	}{
-		{false, false, "journal.log", append([]string{"diagnostics/addresses.txt"}, node...), 300*time.Second + bundleSilence},
-		{false, true, "journal.log", node, 300*time.Second + bundleSilence},
-		{true, false, "status.txt", append([]string{"diagnostics/addresses.txt"}, node...), bundleSilence},
-		{true, true, "status.txt", []string{"status.json", "status.txt"}, bundleSilence},
+		{false, false, []string{"journal.log"}, append([]string{"diagnostics/addresses.txt"}, node...), 300*time.Second + bundleSilence},
+		{false, true, []string{"journal.log"}, node, 300*time.Second + bundleSilence},
+		{true, false, []string{"status.json", "status.txt"}, append([]string{"diagnostics/addresses.txt"}, node...), bundleSilence},
+		{true, true, []string{"status.json", "status.txt"}, []string{"status.json", "status.txt"}, bundleSilence},
 	} {
-		t.Run(fmt.Sprintf("%s,gone=%v", c.hangs, c.gone), func(t *testing.T) {
+		t.Run(fmt.Sprintf("%s,gone=%v", c.hangs[0], c.gone), func(t *testing.T) {
 			ta := newTestApp(t)
 			fleet, err := ta.loadAt(context.Background(), ta.fleetFile)
 			if err != nil {
@@ -493,18 +507,23 @@ func TestDebugBundleOfASlowNode(t *testing.T) {
 				defer conn.Close()
 
 				start := time.Now()
-				b, err := ta.readBundle(t.Context(), &target{name: "n1", cluster: fleet, creds: &credentials{}}, conn, bundleLines)
+				b, err := ta.readBundle(t.Context(), &target{name: "n1", cluster: fleet, creds: &credentials{}}, conn, strings.NewReplacer(), bundleLines)
 				if err != nil {
 					t.Fatal(err)
 				}
 				if got := slices.Sorted(maps.Keys(b.files)); !slices.Equal(got, c.files) {
 					t.Errorf("the archive holds %q, want %q", got, c.files)
 				}
-				if got := len(b.files["journal.log"]); !c.hook && got != 300*(4<<10+1) {
+				if got := len(b.files["journal.log"]); !c.hook && got != 300*len("a line\n") {
 					t.Errorf("the archive holds %d bytes of the journal", got)
 				}
-				if want := map[string]string{c.hangs: "the node sent nothing for 1m0s"}; !maps.Equal(b.missing, want) {
-					t.Errorf("missing = %q, want %q", b.missing, want)
+				if got := slices.Sorted(maps.Keys(b.missing)); !slices.Equal(got, c.hangs) {
+					t.Errorf("missing = %q, want %q", b.missing, c.hangs)
+				}
+				for file, reason := range b.missing {
+					if want := "the node sent nothing for 1m0s"; reason != want {
+						t.Errorf("%s: %q, want %q", file, reason, want)
+					}
 				}
 				if (b.stopped != nil) != c.gone {
 					t.Errorf("stopped: %v", b.stopped)
@@ -524,38 +543,53 @@ func TestDebugBundleOfASlowNode(t *testing.T) {
 	}
 }
 
-// The archive holds what was read from a node before it stopped answering, and bundle.json says that
-// it did.
+// The archive holds what was read from a node before it stopped answering, also when that is only its
+// Status, and bundle.json says what is missing and that the node stopped.
 func TestDebugBundleOfANodeThatStops(t *testing.T) {
-	ta := newTestApp(t)
-	addr, _ := bundledNodeAt(t, ta, &fakeDiagnose{})
-	bundled := ta.wrap
-	var stopped atomic.Bool
-	ta.setWrap(func(next http.Handler) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if r.URL.Path == nodev1connect.NodeServiceLogsProcedure {
-				stopped.Store(true)
+	for at, missing := range map[string][]string{
+		nodev1connect.NodeServiceInfoProcedure: {"status.json", "status.txt"},
+		nodev1connect.NodeServiceLogsProcedure: {"journal/demo.service.log"},
+	} {
+		t.Run(path.Base(at), func(t *testing.T) {
+			ta := newTestApp(t)
+			addr, _ := bundledNodeAt(t, ta, &fakeDiagnose{})
+			bundled := ta.wrap
+			var stopped atomic.Bool
+			ta.setWrap(func(next http.Handler) http.Handler {
+				return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					if r.URL.Path == at {
+						stopped.Store(true)
+					}
+					if stopped.Load() {
+						panic(http.ErrAbortHandler)
+					}
+					bundled(next).ServeHTTP(w, r)
+				})
+			})
+			out := filepath.Join(ta.dir, "n1.tar.gz")
+			if err := ta.run(context.Background(), ta.args([]string{"debug-bundle", "n1", "--out", out}, addr)); err != nil {
+				t.Fatal(err)
 			}
-			if stopped.Load() {
-				panic(http.ErrAbortHandler)
+			files := readArchive(t, out)
+			if got, want := slices.Sorted(maps.Keys(files)), []string{"bundle.json", "n1/status.json", "n1/status.txt"}; !slices.Equal(got, want) {
+				t.Errorf("the archive holds %q, want %q", got, want)
 			}
-			bundled(next).ServeHTTP(w, r)
+			for _, name := range []string{"n1/status.txt", "n1/status.json"} {
+				if !strings.Contains(files[name], "demo.service") {
+					t.Errorf("%s lacks the failed unit:\n%s", name, files[name])
+				}
+			}
+			var index bundleIndex
+			if err := json.Unmarshal([]byte(files["bundle.json"]), &index); err != nil {
+				t.Fatal(err)
+			}
+			if got := slices.Sorted(maps.Keys(index.Nodes["n1"].Missing)); !slices.Equal(got, missing) {
+				t.Errorf("bundle.json names %q as missing, want %q", got, missing)
+			}
+			if got := index.Nodes["n1"].Error; !strings.HasPrefix(got, "stopped answering: ") {
+				t.Errorf("bundle.json says of n1: %q", got)
+			}
 		})
-	})
-	out := filepath.Join(ta.dir, "n1.tar.gz")
-	if err := ta.run(context.Background(), ta.args([]string{"debug-bundle", "n1", "--out", out}, addr)); err != nil {
-		t.Fatal(err)
-	}
-	files := readArchive(t, out)
-	if got, want := slices.Sorted(maps.Keys(files)), []string{"bundle.json", "n1/status.json", "n1/status.txt"}; !slices.Equal(got, want) {
-		t.Errorf("the archive holds %q, want %q", got, want)
-	}
-	var index bundleIndex
-	if err := json.Unmarshal([]byte(files["bundle.json"]), &index); err != nil {
-		t.Fatal(err)
-	}
-	if got := index.Nodes["n1"].Error; !strings.HasPrefix(got, "stopped answering: ") {
-		t.Errorf("bundle.json says of n1: %q", got)
 	}
 }
 

@@ -106,6 +106,7 @@ func (a *app) debugBundle(ctx context.Context, f debugBundleFlags, pos []string)
 		return err
 	}
 
+	local := s.withoutDirectories()
 	bundles, errs := make([]*nodeBundle, len(names)), make([]error, len(names))
 	var wg sync.WaitGroup
 	for i, node := range names {
@@ -116,7 +117,7 @@ func (a *app) debugBundle(ctx context.Context, f debugBundleFlags, pos []string)
 				return
 			}
 			errs[i] = callNode(t, func(conn *client.Conn) error {
-				bundles[i], err = a.readBundle(ctx, t, conn, f.lines)
+				bundles[i], err = a.readBundle(ctx, t, conn, local, f.lines)
 				return err
 			})
 		})
@@ -129,7 +130,6 @@ func (a *app) debugBundle(ctx context.Context, f debugBundleFlags, pos []string)
 		return errs[0]
 	}
 
-	local := s.withoutDirectories()
 	files := map[string][]byte{}
 	index := bundleIndex{Cluster: s.cluster.name, Chalkctl: cmp.Or(a.release, version.Version), Collected: now.Format(time.RFC3339), Nodes: map[string]bundleNode{}}
 	for i, node := range names {
@@ -151,10 +151,6 @@ func (a *app) debugBundle(ctx context.Context, f debugBundleFlags, pos []string)
 		}
 		index.Nodes[node] = entry
 		for file, data := range b.files {
-			// The error of the flavor's section can name the client file.
-			if strings.HasPrefix(file, "status.") {
-				data = []byte(local.Replace(string(data)))
-			}
 			files[path.Join(node, file)] = data
 		}
 	}
@@ -207,8 +203,8 @@ type bundleNode struct {
 	// Error is why the archive has nothing of the node, or nothing from after the node stopped
 	// answering.
 	Error string `json:"error,omitempty"`
-	// Missing has the reads that failed, by file, each with the reason. The archive still holds
-	// what such a read printed before it failed.
+	// Missing has the files that lack something, each with the reason. The archive still holds what
+	// could be read of such a file.
 	Missing map[string]string `json:"missing,omitempty"`
 }
 
@@ -216,15 +212,17 @@ type bundleNode struct {
 type nodeBundle struct {
 	// files are the archive's files of the node, by their path below its directory.
 	files map[string][]byte
-	// missing has the reads that failed, by file, each with the reason.
+	// missing has the files that lack something, each with the reason, which can name the user's own
+	// files.
 	missing map[string]string
 	// stopped is set once the node no longer answers. Nothing more is then read from it.
 	stopped error
 }
 
-// readBundle reads the node t over conn, at most the last lines entries of each journal. It returns
-// an error only if the node gives no answer at all.
-func (a *app) readBundle(ctx context.Context, t *target, conn *client.Conn, lines uint32) (*nodeBundle, error) {
+// readBundle reads the node t over conn, at most the last lines entries of each journal. local takes
+// the directories off the user's own files that the node's status names. It returns an error only if
+// the node gives no answer at all.
+func (a *app) readBundle(ctx context.Context, t *target, conn *client.Conn, local *strings.Replacer, lines uint32) (*nodeBundle, error) {
 	b := &nodeBundle{files: map[string][]byte{}, missing: map[string]string{}}
 	// ask runs one read, which writes to w, and reports whether it succeeded. A read that ended
 	// without an answer may have been too slow for a node that still answers others, so Info
@@ -258,9 +256,17 @@ func (a *app) readBundle(ctx context.Context, t *target, conn *client.Conn, line
 	}
 
 	var st *statusRead
-	add("status.txt", bundleSilence, func(ctx context.Context, w io.Writer) (err error) {
-		if st, err = a.readStatus(ctx, t, conn, pki.RoleReader); err != nil {
-			return err
+	add("status.txt", bundleSilence, func(ctx context.Context, w io.Writer) error {
+		var incomplete error
+		if st, incomplete = a.readStatus(ctx, t, conn, pki.RoleReader); st == nil {
+			return incomplete
+		}
+		if incomplete == nil {
+			incomplete = st.incomplete()
+		}
+		// The error of the flavor's section can name the client file.
+		if section := st.options.Flavor; section != nil && section.Err != nil {
+			section.Err = errors.New(local.Replace(section.Err.Error()))
 		}
 		// The lines that compare the node with the cluster files quote those files and name image
 		// directories. The summary line still says what differs.
@@ -269,12 +275,12 @@ func (a *app) readBundle(ctx context.Context, t *target, conn *client.Conn, line
 		if err := node.write(w); err != nil {
 			return err
 		}
-		// readStatus succeeds even if it could not read the whole section of the flavor.
-		if section := st.options.Flavor; section != nil && section.Err != nil {
-			return fmt.Errorf("the section of %s: %w", section.Name, section.Err)
-		}
-		return nil
+		return incomplete
 	})
+	// status.json is the same read.
+	if reason, ok := b.missing["status.txt"]; ok {
+		b.missing["status.json"] = reason
+	}
 	journal := func(file, unit string) {
 		add(file, bundleSilence, func(ctx context.Context, w io.Writer) error {
 			stream, err := conn.Logs(ctx, &nodev1.LogsRequest{Unit: unit, Lines: lines})
@@ -282,7 +288,8 @@ func (a *app) readBundle(ctx context.Context, t *target, conn *client.Conn, line
 				return err
 			}
 			defer stream.Close()
-			return writeLogs(stream, w, false)
+			// Each entry has to reach w at once, because w ends the read once it gets nothing.
+			return writeLogs(stream, w, true)
 		})
 	}
 	if st != nil {
@@ -314,8 +321,9 @@ func (a *app) readBundle(ctx context.Context, t *target, conn *client.Conn, line
 		own, _ := time.ParseDuration(d.Timeout)
 		for _, args := range bundleRunsOf(d) {
 			file := path.Join("diagnostics", path.Base(d.Name))
+			// No diagnostic's own name has a dot.
 			if family := args["family"]; family != "" {
-				file += "-" + family
+				file += "." + family
 			}
 			add(file+".txt", own+bundleSilence, func(ctx context.Context, w io.Writer) error {
 				return runDiagnostic(ctx, conn, d.Name, args, w, w)

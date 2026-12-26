@@ -208,9 +208,9 @@ func TestInstallInPlace(t *testing.T) {
 	for name, want := range map[string]string{
 		"status.txt":                     "chalklab: ",
 		"journal.log":                    "chalkd",
-		"diagnostics/routes-inet.txt":    `"dst":"10.0.2.0/24"`,
-		"diagnostics/routes-inet6.txt":   `"dst":"::1"`,
-		"diagnostics/ip-rules-inet6.txt": `"table":"main"`,
+		"diagnostics/routes.inet.txt":    `"dst":"10.0.2.0/24"`,
+		"diagnostics/routes.inet6.txt":   `"dst":"::1"`,
+		"diagnostics/ip-rules.inet6.txt": `"table":"main"`,
 		"diagnostics/nft-ruleset.txt":    "table inet nixos-fw",
 	} {
 		if !strings.Contains(files["chalklab/"+name], want) {
