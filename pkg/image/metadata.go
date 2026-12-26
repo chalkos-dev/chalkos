@@ -15,10 +15,12 @@ import (
 // for example if it and its repart-output.json were copied into the directory of an older build. For
 // an image without metadata, such as one built by hand, it returns empty values and no error.
 func Provenance(dir string, rootHash []byte, platform string) (revision, tag string, err error) {
-	data, err := os.ReadFile(filepath.Join(dir, "metadata.json"))
-	if errors.Is(err, os.ErrNotExist) {
+	path := filepath.Join(dir, "metadata.json")
+	// Lstat tells an image without metadata from a link whose target is gone, which is an error.
+	if _, err := os.Lstat(path); errors.Is(err, os.ErrNotExist) {
 		return "", "", nil
 	}
+	data, err := os.ReadFile(path)
 	if err != nil {
 		return "", "", err
 	}

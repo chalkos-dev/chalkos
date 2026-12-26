@@ -11,8 +11,8 @@ import (
 
 // TestProvenance checks that the revision and tag are only returned if metadata.json has the given
 // root hash and platform and a known schema version. Metadata with another root hash, platform or
-// schema version, or invalid JSON, is an error. A directory without metadata.json gives empty
-// values and no error.
+// schema version, or invalid JSON, is an error, and so is a metadata.json that links to a missing
+// file. A directory without metadata.json gives empty values and no error.
 func TestProvenance(t *testing.T) {
 	root := bytes.Repeat([]byte{0xcd}, 32)
 	hexRoot := hex.EncodeToString(root)
@@ -49,5 +49,11 @@ func TestProvenance(t *testing.T) {
 	revision, tag, err := Provenance(dir, root, "metal")
 	if err != nil || revision != "" || tag != "" {
 		t.Errorf("Provenance without metadata.json = %q, %q, %v; want empty strings and nil", revision, tag, err)
+	}
+	if err := os.Symlink("missing.json", filepath.Join(dir, "metadata.json")); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := Provenance(dir, root, "metal"); err == nil {
+		t.Error("Provenance with a metadata.json that links to a missing file = nil, want an error")
 	}
 }
