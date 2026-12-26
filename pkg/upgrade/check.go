@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"strconv"
 
@@ -86,8 +87,8 @@ func ReceiveUKI(path string, h Header, stream io.Reader, efivars string) (int, e
 
 // CheckUKI checks the image's UKI against its header and returns its boot tries. The UKI must have
 // the image's ID and platform and an empty IMAGE_VERSION, boot the image's store, be built for its
-// architecture, and ask for a positive number of boot tries. If Secure Boot is enforced, the
-// firmware must also accept its signature.
+// architecture, and ask for a number of boot tries that systemd-boot counts. If Secure Boot is
+// enforced, the firmware must also accept its signature.
 //
 // A UKI that fails the check gives a RefusalError. This includes a file that is cut short or is not
 // a UKI. A failure to read the UKI or the firmware's variables gives another error.
@@ -134,9 +135,10 @@ func checkUKI(r io.ReaderAt, h Header) (int, error) {
 	if err := CheckArchitecture(r, h, "UKI"); err != nil {
 		return 0, err
 	}
+	// systemd-boot ignores a counter above an int32, so the entry would never fall back.
 	tries, err := strconv.Atoi(img.BootTries())
-	if err != nil || tries < 1 {
-		return 0, fmt.Errorf("the UKI's boot tries %q are not a positive number", img.BootTries())
+	if err != nil || tries < 1 || tries > math.MaxInt32 {
+		return 0, fmt.Errorf("the UKI's boot tries %q are not a number from 1 to %d", img.BootTries(), math.MaxInt32)
 	}
 	return tries, nil
 }

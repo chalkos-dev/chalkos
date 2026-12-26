@@ -19,7 +19,8 @@ in
 {
   options.chalkos.upgrade = {
     bootTries = lib.mkOption {
-      type = lib.types.ints.positive;
+      # systemd-boot counts a UKI's tries in a signed 32-bit number.
+      type = lib.types.ints.between 1 2147483647;
       default = 3;
       description = ''
         How often systemd-boot boots this image after an upgrade installed it before it falls

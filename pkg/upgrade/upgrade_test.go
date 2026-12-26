@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -721,6 +722,8 @@ func TestRefusesBeforeActivating(t *testing.T) {
 	otherStore.UKI = upgradetest.UKI(upgradetest.OSRelease("chalkos", 3), old.Root)
 	noTries := img
 	noTries.UKI = upgradetest.UKI(upgradetest.OSRelease("chalkos", 0), img.Root)
+	uncounted := img
+	uncounted.UKI = upgradetest.UKI(upgradetest.OSRelease("chalkos", math.MaxInt32+1), img.Root)
 	otherArch := img
 	otherArch.UKI = ukitest.WithMachine(img.UKI, 0xaa64)
 	// This is not the running store's root hash, because such an upgrade ends before it receives
@@ -742,6 +745,8 @@ func TestRefusesBeforeActivating(t *testing.T) {
 		{"a UKI without IMAGE_VERSION", withOSRelease(func(o map[string]string) { delete(o, "IMAGE_VERSION") }), "has no IMAGE_VERSION"},
 		{"a UKI booting another store", withHeader(otherStore), "boots another store"},
 		{"a UKI without boot tries", withHeader(noTries), "boot tries"},
+		// systemd-boot would not count the entry, so it would never fall back.
+		{"a UKI with more boot tries than systemd-boot counts", withHeader(uncounted), "boot tries"},
 		{"a UKI of another architecture", withHeader(otherArch), "the UKI is built for arm64, but the image names x86-64"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

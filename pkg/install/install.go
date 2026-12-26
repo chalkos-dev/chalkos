@@ -136,13 +136,15 @@ func (i *Installer) InPlace(ctx context.Context, req Request, rootHash []byte) e
 	if err := i.installOn(ctx, boot, defs, req, rootHash); err != nil {
 		return err
 	}
-	if err := i.randomizeESP(ctx, boot); err != nil {
-		return err
-	}
 	if req.ActivateImage != nil {
 		if err := req.ActivateImage(ctx); err != nil {
 			return err
 		}
+	}
+	// udev finds the boot disk by the ESP's partition UUID. The activation, and an install that runs
+	// again after a failed step, need its links, so the UUID changes last.
+	if err := i.randomizeESP(ctx, boot); err != nil {
+		return err
 	}
 	return i.markInstalled()
 }
