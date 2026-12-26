@@ -215,7 +215,8 @@ func checkTarget(ctx context.Context, kc ctrlclient.Client, loc kube.Location, i
 //   - <cluster>-secrets.yaml has the Secrets, including the secrets store. Only its owner can read
 //     it.
 //
-// If one of them cannot be written, it leaves neither, so the command can run again.
+// If one of them cannot be written, it leaves neither, so the command can run again. The error names
+// a file that it could not remove.
 func (a *app) writeImport(ctx context.Context, f clusterImportFlags, fc *fleet.Cluster) error {
 	secrets, err := a.loadSecrets(ctx, f.node.Secrets)
 	if err != nil {
@@ -256,8 +257,7 @@ func (a *app) writeImport(ctx context.Context, f clusterImportFlags, fc *fleet.C
 		return err
 	}
 	if err := atomicfile.WriteNew(secretsFile, secretsYAML, 0o600); err != nil {
-		os.Remove(objectsFile)
-		return err
+		return errors.Join(err, os.Remove(objectsFile))
 	}
 	w := a.table()
 	fmt.Fprintf(w, "wrote %s\tCluster %s (paused), %s, %s of their own, %s\n", objectsFile, name,

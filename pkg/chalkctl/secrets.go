@@ -372,8 +372,7 @@ func (a *app) genSecrets(ctx context.Context, f genSecretsFlags) error {
 		return err
 	}
 	if err := atomicfile.WriteNew(secretsFile, data, 0o600); err != nil {
-		os.Remove(publicPath)
-		return err
+		return errors.Join(err, os.Remove(publicPath))
 	}
 	if !f.plaintext {
 		a.sayRecipients(secretsFile, recipients)
