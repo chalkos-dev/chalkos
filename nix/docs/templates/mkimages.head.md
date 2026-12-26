@@ -189,6 +189,12 @@ mkImage did not build, such as the installer:
   of an image, its schemas here, without the rest. It exports `testsOf` as its checks, so that
   `nix flake check` runs the images' tests.
 
+`checkArm64Disks { pkgs; images; }`, beside them, defines a check of the finished disks of arm64
+images, such as the installer, `metal` and `kvm` images of an mkImages result: the partition table,
+the EFI binaries, the store against its hash tree and the A/B layout. It boots nothing and needs an
+arm64 builder. `pkgs` is nixpkgs for `aarch64-linux` with `chalkos.overlays.default`. Container
+images have no disk, so it leaves them out.
+
 `bootstrap-ca.pem` is the certificate of the Bootstrap CA, a PEM file in the flake, for
 [`bootstrapCA`](#bootstrapca): in maintenance mode the images accept only the clients it issued.
 [`chalkbuild bootstrap-ca new`](cli/chalkbuild_bootstrap-ca_new.md) creates a Bootstrap CA of the

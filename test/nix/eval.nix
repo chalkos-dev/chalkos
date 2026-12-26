@@ -1633,6 +1633,7 @@ in
         "ociOf"
         "nixosOf"
         "testsOf"
+        "checkArm64Disks"
       ];
       rules =
         (flakeLib.mkOption {
@@ -1656,6 +1657,36 @@ in
       ];
       template.template = ../../modules/testing/greeting.tmpl;
     };
+  };
+  # checkArm64Disks checks every disk of the set with the platform of its image. An installer has no
+  # platform, and a container image no disk.
+  testCheckArm64Disks = {
+    expr =
+      let
+        images = mkImages {
+          system = "aarch64-linux";
+          images =
+            map
+              (platform: {
+                name = "node-${platform}";
+                inherit platform;
+              })
+              [
+                "metal"
+                "kvm"
+                "container"
+              ];
+        };
+        script = (flakeLib.checkArm64Disks { inherit images pkgs; }).buildCommand;
+      in
+      map (line: lib.last (lib.splitString " " line)) (
+        lib.filter (lib.hasPrefix "check /nix/store/") (lib.splitString "\n" script)
+      );
+    expected = [
+      "''"
+      "kvm"
+      "metal"
+    ];
   };
   testImageRunsChalkd = {
     expr =
