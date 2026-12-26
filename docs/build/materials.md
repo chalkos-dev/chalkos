@@ -101,6 +101,20 @@ no image declares:
 error: chalkos.secrets.shares[0]: nope is declared neither as a material nor as a leaf
 ```
 
+The build also compiles the CEL expressions of `shares` and `leaves` and checks what each gives: `to`
+a bool, `subject.commonName` a string, and `dnsNames` and `ipAddresses` a list of strings. It prints
+every problem with the path of its option:
+
+```text
+chalkos.secrets.shares[0].to: ERROR: <input>:1:1: undeclared reference to 'rol' (did you mean 'role'?)
+ | rol.voter
+ | ^
+chalkos.secrets.leaves.replication.dnsNames: gives string; it must give list(string)
+```
+
+An expression whose type is known only when chalkctl evaluates it for a node, such as
+`node.addresses`, passes the build. So does a misspelt role: `role.votr` is false on every node.
+
 A material keeps its type for its life: declare a material of another type under a new name.
 When you change a material's generation parameters, such as its subject, the secrets file keeps
 the value it holds and `chalkctl secrets sync` reports the material as `rotate to adopt`. A

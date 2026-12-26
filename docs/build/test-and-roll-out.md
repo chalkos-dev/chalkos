@@ -52,11 +52,13 @@ The build fails before any node gets the image when one of these checks fails:
 - Every effect acts on units, outputs and kinds that the image defines.
 - Every output and validator is a program of the image's store, and reads kinds the image
   declares.
+- Every CEL expression of `chalkos.secrets` compiles and gives the type its option takes, as
+  [Declare managed materials](materials.md#declare-managed-materials) describes.
 - The store, its hash tree and the UKIs fit their partitions with room to spare, as
   [Add software, drivers and kernel modules](add-software.md#keep-the-image-within-its-slot)
   describes.
 
-The error names the rule, the effect, the output or the validator.
+The error names the rule, the effect, the output, the validator or the option.
 
 ## nix flake check runs the image's tests
 

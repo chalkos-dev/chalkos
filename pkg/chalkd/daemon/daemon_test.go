@@ -240,6 +240,8 @@ func TestCommandsRefuseArguments(t *testing.T) {
 		{"tcp-connect", "192.0.2.1"},
 		{"bootstrap-ca", "check"},
 		{"bootstrap-ca", "check", "a.pem", "b.pem"},
+		{"materials", "check"},
+		{"materials", "check", "a.json", "b.json"},
 	} {
 		root := daemon{}.newCommand()
 		var stderr bytes.Buffer
@@ -265,6 +267,7 @@ func TestCallSites(t *testing.T) {
 		{"chrony-reload-sources"},
 		{"tcp-connect", "2001:db8::1", "443"},
 		{"bootstrap-ca", "check", "/nix/store/x-bootstrap-ca.pem"},
+		{"materials", "check", "/nix/store/x-etc-chalkos-secrets.json"},
 	} {
 		root := daemon{}.newCommand()
 		cmd, rest, err := root.Find(args)
