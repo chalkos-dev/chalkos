@@ -4,10 +4,10 @@ package v1alpha1
 // a Machine, to its pool's cluster, and on the Secret of a cluster's managed secrets store.
 const LabelCluster = "fleet.chalkos.dev/cluster"
 
-// AnnotationRelease on a paused Cluster, or on a Provision, makes the chalkos controller let go of
-// it. The controller then no longer reads or changes the nodes, and deleting the objects removes no
-// node and no infrastructure. Removing the annotation makes the controller manage the objects
-// again.
+// AnnotationRelease with the value "true" on a paused Cluster makes the chalkos controller let go
+// of the cluster. The controller then no longer reads or changes its nodes, and deleting its
+// Machines removes no node. Removing the annotation and unpausing the Cluster makes the controller
+// manage the cluster again.
 const AnnotationRelease = "fleet.chalkos.dev/release"
 
 // Condition types of the objects.
@@ -27,7 +27,7 @@ const (
 	ConditionStale = "Stale"
 	// ConditionInitialized says whether the cluster's bootstrap is recorded in the secrets store.
 	ConditionInitialized = "Initialized"
-	// ConditionReleased says whether the controller has let go of a Cluster or a Provision that has
+	// ConditionReleased says whether the controller has let go of a Cluster that has
 	// AnnotationRelease.
 	ConditionReleased = "Released"
 )
