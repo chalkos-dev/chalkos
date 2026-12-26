@@ -80,8 +80,8 @@ func ValuesSecretName(machineConfig string) string { return machineConfig + "-va
 // documents then refer to them as kubernetes://<secret>/<document>.<key>, so every node's config
 // keeps its version.
 //
-// FromCluster refuses an image directory, two sources that give the same MachineConfig name, and a
-// nodeTemplate that renders a Secret document.
+// FromCluster refuses an image directory, two sources that give the same MachineConfig name, two
+// Secret documents whose values get the same key, and a nodeTemplate that renders a Secret document.
 func FromCluster(c *fleet.Cluster, namespace string, values secretsource.Resolver) (Import, error) {
 	in := &importer{c: c, dir: filepath.Dir(c.Path), namespace: namespace, values: values, owners: map[string]string{}}
 	im := Import{}
@@ -293,12 +293,20 @@ func (in *importer) convert(name, what, from string, docs []config.Document) err
 	in.owners[name] = what
 	mc := v1.MachineConfig{ObjectMeta: in.meta(name)}
 	data := map[string][]byte{}
+	// given is the Secret document that each key of data comes from.
+	given := map[string]string{}
 	for _, d := range docs {
 		d.Object = schema.DeepCopy(d.Object).(map[string]any)
 		if d.IsSecret() {
 			moved, err := in.secretValues(ValuesSecretName(name), from, d)
 			if err != nil {
 				return fmt.Errorf("%s: %w", what, err)
+			}
+			for _, key := range slices.Sorted(maps.Keys(moved)) {
+				if other, ok := given[key]; ok {
+					return fmt.Errorf("%s: Secret %s and Secret %s both give the key %s of the Kubernetes Secret %s; move one of them into another config file, or rename one", what, other, d.Name, key, ValuesSecretName(name))
+				}
+				given[key] = d.Name
 			}
 			maps.Copy(data, moved)
 		}
