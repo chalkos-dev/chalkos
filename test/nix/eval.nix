@@ -2189,7 +2189,8 @@ in
   # or not the console runs. A uart8250 entry has no device file, so it gets no copy.
   #
   # If a serial port is last, it gets the lines through /dev/console. The copy does not start on a
-  # port without a UART.
+  # port without a UART, for which grep exits with 1. It starts on a port without a type file, such
+  # as hvc0, for which grep exits with 2.
   testSerialLog = {
     expr =
       let
@@ -2222,6 +2223,7 @@ in
         unit = {
           condition = unit.unitConfig.ConditionPathExists;
           typeZero = lib.hasSuffix "/bin/grep -qsvx 0 /sys/class/tty/%i/type" unit.serviceConfig.ExecCondition;
+          noTypeFile = unit.serviceConfig.SuccessExitStatus or null;
           follows = lib.tail (lib.splitString " " unit.serviceConfig.ExecStart);
           inherit (unit.serviceConfig)
             StandardInput
@@ -2253,6 +2255,7 @@ in
       unit = {
         condition = "/sys/class/tty/%i";
         typeZero = true;
+        noTypeFile = 2;
         follows = [
           "--follow"
           "--boot"
