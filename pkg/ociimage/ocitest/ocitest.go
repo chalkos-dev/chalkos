@@ -4,6 +4,7 @@ package ocitest
 import (
 	"archive/tar"
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"crypto/tls"
@@ -651,7 +652,10 @@ func PushImages(t testing.TB, ref string, root v1.Image, referrers ...v1.Image) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	dest, opts, err := ociimage.Remote(r, Source(t, ref))
+	src := Source(t, ref)
+	// This package's registries serve plain HTTP, also the one at a private address.
+	src.Insecure = true
+	dest, opts, err := ociimage.Remote(r, src)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -696,11 +700,63 @@ func AuthRegistry(t testing.TB, user, password string) string {
 		io.WriteString(w, `{"errors": [{"code": "UNAUTHORIZED", "message": "authentication required"}]}`)
 		return true
 	})
+	DockerLogin(t, host, user, password)
+	return host
+}
+
+// DockerLogin sets DOCKER_CONFIG to a docker config with the credentials for host.
+func DockerLogin(t testing.TB, host, user, password string) {
+	t.Helper()
 	dir := t.TempDir()
 	auth := base64.StdEncoding.EncodeToString([]byte(user + ":" + password))
 	if err := os.WriteFile(filepath.Join(dir, "config.json"), []byte(`{"auths": {"`+host+`": {"auth": "`+auth+`"}}}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("DOCKER_CONFIG", dir)
-	return host
+}
+
+// PrivateRegistry serves a registry over plain HTTP at the address of PrivateAddress until the test
+// ends. It asks for credentials, which it sets in DOCKER_CONFIG, and counts the requests that carry
+// some. It returns the address and the count. The test must not run in parallel.
+func PrivateRegistry(t testing.TB) (host string, credentials *atomic.Int64) {
+	t.Helper()
+	credentials = &atomic.Int64{}
+	host = PrivateAddress(t, RegistryWith(t, func(w http.ResponseWriter, r *http.Request) bool {
+		if _, _, ok := r.BasicAuth(); ok {
+			credentials.Add(1)
+			return false
+		}
+		w.Header().Set("WWW-Authenticate", `Basic realm="ocitest"`)
+		w.WriteHeader(http.StatusUnauthorized)
+		return true
+	}))
+	DockerLogin(t, host, "ci-bot", "s3cret")
+	return host, credentials
+}
+
+// PrivateAddress returns the private address 192.168.1.10:5000, at which go-containerregistry
+// reaches the registry at host until the test ends. No packet leaves the machine, because it
+// changes go-containerregistry's default transport to connect to host instead. The test must
+// therefore not run in parallel.
+func PrivateAddress(t testing.TB, host string) string {
+	t.Helper()
+	const private = "192.168.1.10:5000"
+	Reroute(t, map[string]string{private: host})
+	return private
+}
+
+// Reroute makes go-containerregistry connect to the address in a value of hosts instead of the one
+// in its key until the test ends. It changes go-containerregistry's default transport, so the test
+// must not run in parallel.
+func Reroute(t testing.TB, hosts map[string]string) {
+	t.Helper()
+	old := remote.DefaultTransport
+	tr := old.(*http.Transport).Clone()
+	dial := tr.DialContext
+	tr.Proxy = nil
+	tr.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+		return dial(ctx, network, cmp.Or(hosts[addr], addr))
+	}
+	remote.DefaultTransport = tr
+	t.Cleanup(func() { remote.DefaultTransport = old })
 }

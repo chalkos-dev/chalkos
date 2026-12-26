@@ -52,5 +52,5 @@ func hint(err error) string {
 	case errors.As(err, &missing):
 		return fmt.Sprintf("pass the build's %s, the file %s of its output, with --%s", missing.Input, missing.Input, missing.Input)
 	}
-	return ""
+	return RegistryHint(err)
 }

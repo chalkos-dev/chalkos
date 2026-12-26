@@ -177,10 +177,11 @@ and route that address instead:
 chalklab create --lab two-clusters.yaml --guest-forward 10.0.2.100:5000=127.0.0.1:5000
 ```
 
-chalklab pulls the images as `chalkbuild pull` does, with the credentials of your docker config,
-and reaches a registry at a loopback or private address over plain HTTP. chalkctl and the nodes
-read the image through the nodes' config, so a registry that serves plain HTTP needs a `Registry`
-of its host with `insecure: true` there.
+chalklab pulls the images as `chalkbuild pull` does, with the credentials of your docker config. It
+reaches a registry over plain HTTP only on the host itself, such as `localhost:5000`, or when
+`--insecure-registry <host:port>` names it. chalkctl and the nodes read the image through the nodes'
+config, so a registry that serves plain HTTP needs a `Registry` of its host with `insecure: true`
+there.
 [Registries and mirrors](../operate/registries.md#allow-a-registry-that-serves-plain-http) shows
 the document.
 

@@ -25,15 +25,15 @@ registry's own documentation names the setting.
 
 chalkbuild reads no cluster files, so the Mirror and Registry documents that tell nodes how to
 pull play no part here. chalkbuild authenticates with the credentials docker login stores in
-docker's config, or with its credential helpers. It reaches a
-registry over plain HTTP at localhost with a port, at a name ending in .localhost, at 127.0.0.1, at
-::1, or at a private (RFC 1918) address, after HTTPS fails there, and any other registry over HTTPS
-alone. --client-file names a client file, as chalkctl client new writes it, whose certificate
-chalkbuild presents when the registry asks for one, as the chalkos-k8s cluster registry does. The
-client file's cluster CA verifies the registry beside the system's roots, so a cluster's own
-registry, whose certificate that CA issued, needs nothing more. --ca names a PEM file of the CA
-certificates that verify the registry in place of both, for a registry of a private CA of its
-own.
+docker's config, or with its credential helpers. It reaches a registry over HTTPS alone, except a
+registry on this machine (localhost with a port, a name ending in .localhost or a loopback address)
+and a registry that --insecure-registry &lt;host:port> names as the reference does. For those two it
+also tries plain HTTP and uses whichever answers first, so the credentials may travel unencrypted.
+--client-file names a client file, as chalkctl client new writes it, whose certificate chalkbuild
+presents when the registry asks for one, as the chalkos-k8s cluster registry does. The client
+file's cluster CA verifies the registry beside the system's roots, so a cluster's own registry,
+whose certificate that CA issued, needs nothing more. --ca names a PEM file of the CA certificates
+that verify the registry in place of both, for a registry of a private CA of its own.
 
 ## Flags
 
@@ -41,6 +41,7 @@ own.
 | --- | --- | --- | --- |
 | `--ca`{ #flag-ca } | string | — | PEM file of the CA certificates that verify the registry, in place of the system's roots and the client file's cluster CA. |
 | `--client-file`{ #flag-client-file } | string | — | Client file, as chalkctl client new writes it, whose certificate is presented to a registry that asks for one and whose cluster CA verifies the registry beside the system's roots. |
+| `--insecure-registry`{ #flag-insecure-registry } | list of string | — | &lt;host:port>, as in the reference, of a registry that may be reached over plain HTTP, which sends the credentials unencrypted; may be repeated. |
 
 ## Examples
 
@@ -54,6 +55,10 @@ chalkbuild push --client-file admin.json oci/node-metal \
 
 # Push into a registry of a private CA of its own.
 chalkbuild push --ca registry-ca.pem oci/node-metal registry.lan/example/node-metal:v1.5.0
+
+# Push into a registry that serves plain HTTP.
+chalkbuild push --insecure-registry 192.168.1.10:5000 oci/node-metal \
+  192.168.1.10:5000/example/node-metal:v1.5.0
 ```
 
 ## See also

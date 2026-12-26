@@ -14,6 +14,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/chalkos-dev/chalkos/pkg/chalkbuild"
 	"github.com/chalkos-dev/chalkos/pkg/cli"
 	"github.com/chalkos-dev/chalkos/pkg/lab"
 )
@@ -117,7 +118,7 @@ func (a *app) command(cmd *cobra.Command, run func(a *app, ctx context.Context, 
 // Execute runs chalklab's command tree with ctx, prints its error and returns the exit status. A
 // usage error also prints the command's usage and returns 2. Any other error returns 1.
 func Execute(ctx context.Context, root *cobra.Command) int {
-	return cli.Execute(ctx, root, cli.Options{})
+	return cli.Execute(ctx, root, cli.Options{Hint: chalkbuild.RegistryHint})
 }
 
 // superviseArgs returns the arguments that run the hidden supervise command. They are also correct

@@ -199,6 +199,25 @@ func TestCopyToIPv6Registries(t *testing.T) {
 	}
 }
 
+// TestCopyReadsWithoutCAAndClientFile checks that copy uses --ca and --client-file for the --to
+// registries alone. The registry that a reference names is not verified with that CA and gets no
+// client certificate.
+func TestCopyReadsWithoutCAAndClientFile(t *testing.T) {
+	dir := t.TempDir()
+	ca, caFile, clientFile := ocitest.ClusterCAFiles(t, dir)
+	backend := ocitest.Registry(t)
+	_, digest, _ := manifestList(t, backend, "k8s/pause", "3.10")
+	source, _, clients := ocitest.TLSRegistry(t, ca, backend)
+	status, _, stderr := run("copy", "--ca", caFile, "--client-file", clientFile, "--to", filepath.Join(dir, "images"), source+"/k8s/pause@"+digest.String())
+	if status != 1 || !strings.Contains(stderr, "x509: certificate signed by unknown authority") {
+		t.Errorf("copy = %d, stderr %q; want the source registry's certificate not to verify", status, stderr)
+	}
+	clients.Range(func(name, _ any) bool {
+		t.Errorf("the source registry saw the client certificate of %v", name)
+		return true
+	})
+}
+
 // TestCopyRefusesTags checks that a reference without a digest is refused while the others are
 // still copied, and that the command then fails. With --allow-tags, copy resolves the tag and
 // prints its digest.
@@ -378,7 +397,7 @@ func TestCopyEveryFormat(t *testing.T) {
 					if err != nil {
 						t.Fatal(err)
 					}
-					m, err := fromRegistry(ctx, r)
+					m, err := copier{}.fromRegistry(ctx, r)
 					if err != nil {
 						t.Fatal(err)
 					}

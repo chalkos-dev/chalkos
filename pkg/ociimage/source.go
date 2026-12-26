@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -34,13 +35,23 @@ type Source struct {
 	// Auth authenticates to the source. Use authn.Anonymous to pull without credentials.
 	Auth authn.Authenticator
 	// Insecure allows plain HTTP. Without it, the registry in the reference is only contacted over
-	// HTTPS, and an http:// endpoint is refused.
+	// HTTPS, and an http:// endpoint is refused. In a source of KeychainSource, it allows plain HTTP
+	// to the registry itself and to PlainHTTPHosts, but to no other host. If the registry is on this
+	// machine, it allows plain HTTP to every port of this machine.
 	Insecure bool
+	// PlainHTTPHosts are further hosts, each with its port unless that is 80, that a source of
+	// KeychainSource with Insecure may contact over plain HTTP. The registry can send a client to
+	// them, for example to a token service, which receives the credentials.
+	PlainHTTPHosts []string
 	// RootCAs verify the source's certificate. If nil, the system's roots are used.
 	RootCAs *x509.CertPool
 	// Certificate returns the certificate to present if the source asks for one. If nil, none is
 	// presented.
 	Certificate func(*tls.CertificateRequestInfo) (*tls.Certificate, error)
+
+	// keychain is set in a source of KeychainSource. No Registry document applies to it, so the
+	// error that refuses plain HTTP does not advise one.
+	keychain bool
 }
 
 // source is a Source prepared for fetching: the reference on its host, its puller, and the puller's
@@ -93,7 +104,9 @@ func newSource(ref name.Reference, s Source) (source, error) {
 		t = rooted{next: t, host: host, root: root, override: override}
 	}
 	if https {
-		t = httpsOnly{next: t}
+		t = httpsOnly{next: t, registry: host, keychain: s.keychain}
+	} else if s.keychain {
+		t = plainHTTPTo{next: t, hosts: append([]string{host}, s.PlainHTTPHosts...), local: loopback(host)}
 	}
 	ropts := []remote.Option{remote.WithAuth(s.Auth), remote.WithTransport(t), remote.WithRetryBackoff(retryBackoff)}
 	pl, err := remote.NewPuller(ropts...)
@@ -170,14 +183,63 @@ func passedOver(s source, err error) string {
 	return s.name + ": " + msg
 }
 
+// ErrPlainHTTP means that a registry answered an HTTPS request in plain HTTP, and that its source
+// may only be reached over HTTPS. It wraps http.ErrSchemeMismatch and has its text. Another server
+// that the registry names, such as its token service, gives http.ErrSchemeMismatch alone, because
+// plain HTTP to the registry would not help there.
+var ErrPlainHTTP = fmt.Errorf("%w", http.ErrSchemeMismatch)
+
 // httpsOnly refuses every request that is not over HTTPS. It is needed because go-containerregistry
-// falls back to plain HTTP for a loopback or private registry host, and follows redirects to any
-// scheme.
-type httpsOnly struct{ next http.RoundTripper }
+// also tries plain HTTP for a loopback or private registry host, and follows redirects to any
+// scheme. It returns ErrPlainHTTP for a plain HTTP answer of registry. keychain is the Source's.
+type httpsOnly struct {
+	next     http.RoundTripper
+	registry string
+	keychain bool
+}
 
 func (t httpsOnly) RoundTrip(r *http.Request) (*http.Response, error) {
 	if r.URL.Scheme != "https" {
+		if t.keychain {
+			return nil, fmt.Errorf("plain HTTP to %s is refused", r.URL.Host)
+		}
 		return nil, fmt.Errorf("plain HTTP to %s is refused: set insecure: true in the Registry of the host to allow it", r.URL.Host)
+	}
+	resp, err := t.next.RoundTrip(r)
+	// http.Client recognizes a plain HTTP answer in the same way, but only after this returns.
+	if re, ok := err.(tls.RecordHeaderError); ok && string(re.RecordHeader[:]) == "HTTP/" && strings.EqualFold(r.URL.Host, t.registry) {
+		return nil, ErrPlainHTTP
+	}
+	return resp, err
+}
+
+// PlainHTTPError refuses a request over plain HTTP to Host, to which the registry sent the client.
+// The source allows plain HTTP to the registry, but not to Host.
+type PlainHTTPError struct {
+	Host string
+}
+
+func (e *PlainHTTPError) Error() string {
+	return fmt.Sprintf("the registry names %s, and plain HTTP to it is refused", e.Host)
+}
+
+// plainHTTPTo refuses plain HTTP to every host that is not in hosts. If local is set, the registry is
+// on this machine, and so may be the other hosts it names. A registry that may be reached over plain
+// HTTP can name another host as its token service or in a redirect. go-containerregistry would send
+// the credentials to that token service over plain HTTP too.
+type plainHTTPTo struct {
+	next  http.RoundTripper
+	hosts []string
+	local bool
+}
+
+func (t plainHTTPTo) RoundTrip(r *http.Request) (*http.Response, error) {
+	withoutPort80 := func(host string) string { return strings.TrimSuffix(strings.ToLower(host), ":80") }
+	allowed := t.local && loopback(r.URL.Host) || slices.ContainsFunc(t.hosts, func(host string) bool {
+		return withoutPort80(host) == withoutPort80(r.URL.Host)
+	})
+	if r.URL.Scheme != "https" && !allowed {
+		return nil, &PlainHTTPError{Host: r.URL.Host}
 	}
 	return t.next.RoundTrip(r)
 }

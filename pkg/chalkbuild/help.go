@@ -106,15 +106,15 @@ const indexExample = `  chalkbuild push oci/node-metal-x86-64 ghcr.io/example/no
 // registryText explains how the commands reach a registry. Their long descriptions include it.
 const registryText = `chalkbuild reads no cluster files, so the Mirror and Registry documents that tell nodes how to
 pull play no part here. chalkbuild authenticates with the credentials docker login stores in
-docker's config, or with its credential helpers. It reaches a
-registry over plain HTTP at localhost with a port, at a name ending in .localhost, at 127.0.0.1, at
-::1, or at a private (RFC 1918) address, after HTTPS fails there, and any other registry over HTTPS
-alone. --client-file names a client file, as chalkctl client new writes it, whose certificate
-chalkbuild presents when the registry asks for one, as the chalkos-k8s cluster registry does. The
-client file's cluster CA verifies the registry beside the system's roots, so a cluster's own
-registry, whose certificate that CA issued, needs nothing more. --ca names a PEM file of the CA
-certificates that verify the registry in place of both, for a registry of a private CA of its
-own.`
+docker's config, or with its credential helpers. It reaches a registry over HTTPS alone, except a
+registry on this machine (localhost with a port, a name ending in .localhost or a loopback address)
+and a registry that --insecure-registry <host:port> names as the reference does. For those two it
+also tries plain HTTP and uses whichever answers first, so the credentials may travel unencrypted.
+--client-file names a client file, as chalkctl client new writes it, whose certificate chalkbuild
+presents when the registry asks for one, as the chalkos-k8s cluster registry does. The client
+file's cluster CA verifies the registry beside the system's roots, so a cluster's own registry,
+whose certificate that CA issued, needs nothing more. --ca names a PEM file of the CA certificates
+that verify the registry in place of both, for a registry of a private CA of its own.`
 
 const pushLong = `Pushes the chalkos image of an OCI image layout, as chalkbuild oci, chalkbuild sign or chalkbuild
 pull --layout writes it, to a registry, and prints the reference of its root manifest by digest,
@@ -140,7 +140,11 @@ const pushExample = `  chalkbuild push oci/node-metal ghcr.io/example/node-metal
     192.168.1.11:5000/ghcr.io/example/node-metal:v1.5.0
 
   # Push into a registry of a private CA of its own.
-  chalkbuild push --ca registry-ca.pem oci/node-metal registry.lan/example/node-metal:v1.5.0`
+  chalkbuild push --ca registry-ca.pem oci/node-metal registry.lan/example/node-metal:v1.5.0
+
+  # Push into a registry that serves plain HTTP.
+  chalkbuild push --insecure-registry 192.168.1.10:5000 oci/node-metal \
+    192.168.1.10:5000/example/node-metal:v1.5.0`
 
 const pullLong = `Pulls the chalkos image a reference names, by tag or by digest, from its registry into a
 directory, and prints the reference by digest the pull resolved it to. A tag is resolved once,
@@ -219,7 +223,8 @@ copied as it is. copy copies no cosign signatures; cosign copy copies those.
 copy prints a line for each reference and destination: copied, with a chalkos image's format and
 referrers when it has any, or held already when the destination has the digest under that name
 and every referrer. It goes on after a failed copy, prints its error, and exits with 1 once every
-copy has run. --ca and --client-file apply to the --to registries alone.
+copy has run. --ca and --client-file apply to the --to registries alone, --insecure-registry also
+to the registries the references name.
 
 ` + registryText
 

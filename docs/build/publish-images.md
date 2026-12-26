@@ -89,11 +89,40 @@ chalkbuild push oci/node-metal-signed ghcr.io/example/node-metal:v1.5.0
 Push `oci/node-metal` instead when you skipped signing. The command prints the reference of the
 pushed manifest by digest, `ghcr.io/example/node-metal@sha256:<digest>`.
 
-chalkbuild authenticates with the credentials of docker's config. It reaches a registry over plain
-HTTP at `localhost` with a port, at a name ending in `.localhost`, at `127.0.0.1`, at `::1`, or at
-a private (RFC 1918) address, once HTTPS fails there, and any other registry over HTTPS only.
-`chalkbuild pull` and chalklab, which run on the same machine, follow the same rules. All three
-read no cluster files, so the `Mirror` and `Registry` documents play no part in them.
+chalkbuild authenticates with the credentials of docker's config. It reaches a registry over HTTPS
+only, except a registry on the same machine: at `localhost` with a port, at a name ending in
+`.localhost`, or at a loopback address such as `127.0.0.1`.
+
+Any other registry that serves plain HTTP, also one at a private address, needs
+`--insecure-registry <host:port>`. Write the host and port as the reference does, and repeat the
+flag for each further registry:
+
+```sh
+chalkbuild push --insecure-registry 192.168.1.10:5000 oci/node-metal-signed \
+  192.168.1.10:5000/example/node-metal:v1.5.0
+```
+
+Without the flag, the push fails with `http: server gave HTTP response to HTTPS client`, and
+chalkbuild sends no credentials.
+
+The flag allows plain HTTP to that host and port alone. If the registry has its token service at
+another host or port, or redirects a download there, and it serves plain HTTP too, the command fails
+with `the registry names <host>, and plain HTTP to it is refused`. Name that host and port with the
+flag as well.
+
+The flag does not help with a token service at a private IP address, unless that is the registry's
+own address and port, or with a download redirected to another private IP address. chalkbuild
+refuses both. Give such a host a DNS name.
+
+!!! warning
+
+    A registry named with `--insecure-registry` can receive your credentials unencrypted, also when
+    it serves HTTPS: chalkbuild starts plain HTTP 300 ms after HTTPS, or as soon as HTTPS fails, and
+    uses the one that answers first. Name only a registry on a trusted network.
+
+`chalkbuild index`, `chalkbuild pull`, `chalkbuild copy` and `chalklab create` follow the same rules
+and take the same flag. They read no cluster files either, so the `Mirror` and `Registry` documents
+play no part in them.
 
 The cluster reads the image by those documents. chalkd, chalkctl's commands on the cluster and the
 chalkos controller read it over plain HTTP only when the nodes' config holds a `Registry` of the
@@ -240,8 +269,9 @@ one: `[fdc8:a1b2:c3d4:ff::11]:5000/registry.k8s.io/pause:3.10`. An image that a 
 already is left as it is. When a copy fails, the command prints its error, goes on with the rest,
 and exits with 1 after a line such as `chalkbuild: 1 of 4 copies failed`. `--ca` and
 `--client-file` apply to the `--to` registries; the images' own registries are read with the
-credentials of docker's config. Without `--from`, `chalkbuild copy` reads each image from its
-registry and pushes it straight to the `--to` registries.
+credentials of docker's config. `--insecure-registry` applies to both. Without `--from`,
+`chalkbuild copy` reads each image from its registry and pushes it straight to the `--to`
+registries.
 
 A chalkos image goes with every manifest of its format, such as a container image's contract, as
 [Carry a container image into an air gap](#carry-a-container-image-into-an-air-gap) shows.

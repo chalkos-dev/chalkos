@@ -49,19 +49,20 @@ copied as it is. copy copies no cosign signatures; cosign copy copies those.
 copy prints a line for each reference and destination: copied, with a chalkos image's format and
 referrers when it has any, or held already when the destination has the digest under that name
 and every referrer. It goes on after a failed copy, prints its error, and exits with 1 once every
-copy has run. --ca and --client-file apply to the --to registries alone.
+copy has run. --ca and --client-file apply to the --to registries alone, --insecure-registry also
+to the registries the references name.
 
 chalkbuild reads no cluster files, so the Mirror and Registry documents that tell nodes how to
 pull play no part here. chalkbuild authenticates with the credentials docker login stores in
-docker's config, or with its credential helpers. It reaches a
-registry over plain HTTP at localhost with a port, at a name ending in .localhost, at 127.0.0.1, at
-::1, or at a private (RFC 1918) address, after HTTPS fails there, and any other registry over HTTPS
-alone. --client-file names a client file, as chalkctl client new writes it, whose certificate
-chalkbuild presents when the registry asks for one, as the chalkos-k8s cluster registry does. The
-client file's cluster CA verifies the registry beside the system's roots, so a cluster's own
-registry, whose certificate that CA issued, needs nothing more. --ca names a PEM file of the CA
-certificates that verify the registry in place of both, for a registry of a private CA of its
-own.
+docker's config, or with its credential helpers. It reaches a registry over HTTPS alone, except a
+registry on this machine (localhost with a port, a name ending in .localhost or a loopback address)
+and a registry that --insecure-registry &lt;host:port> names as the reference does. For those two it
+also tries plain HTTP and uses whichever answers first, so the credentials may travel unencrypted.
+--client-file names a client file, as chalkctl client new writes it, whose certificate chalkbuild
+presents when the registry asks for one, as the chalkos-k8s cluster registry does. The client
+file's cluster CA verifies the registry beside the system's roots, so a cluster's own registry,
+whose certificate that CA issued, needs nothing more. --ca names a PEM file of the CA certificates
+that verify the registry in place of both, for a registry of a private CA of its own.
 
 ## Flags
 
@@ -71,6 +72,7 @@ own.
 | `--ca`{ #flag-ca } | string | — | PEM file of the CA certificates that verify the registry, in place of the system's roots and the client file's cluster CA. |
 | `--client-file`{ #flag-client-file } | string | — | Client file, as chalkctl client new writes it, whose certificate is presented to a registry that asks for one and whose cluster CA verifies the registry beside the system's roots. |
 | `--from`{ #flag-from } | string | — | Directory to copy from, as copy writes it, in place of the references' registries. |
+| `--insecure-registry`{ #flag-insecure-registry } | list of string | — | &lt;host:port>, as in the reference, of a registry that may be reached over plain HTTP, which sends the credentials unencrypted; may be repeated. |
 | `--refs`{ #flag-refs } | string | — | File of references to copy, one per line, or - for standard input. |
 | `--to`{ #flag-to } | list of string | required | Directory or registry host to copy to; repeat it for several. |
 

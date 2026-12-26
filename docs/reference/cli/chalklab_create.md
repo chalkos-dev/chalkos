@@ -16,8 +16,9 @@ registry is pulled by the digest its tag resolves to when create starts, once pe
 images/sha256-&lt;hex> in the lab's state directory; the lab's cluster files name the image by
 that digest. chalklab resolves and pulls the image on this machine as chalkbuild pull does, and
 never through the Mirror and Registry documents of the node's config, which tell the nodes how
-to pull: with the credentials of the Docker config, over plain HTTP to a registry at a loopback
-or private address such as localhost:5000, presenting the certificate of the client file
+to pull: with the credentials of the Docker config, over plain HTTP only to a registry on this
+machine, such as localhost:5000, or to one that --insecure-registry &lt;host:port> names as the
+reference does, presenting the certificate of the client file
 --client-file names when the registry asks for one, and verified by the system's roots and that
 client file's cluster CA, or by the CA certificates of --ca alone.
 chalkctl install, which chalklab runs, and the nodes read the image through those documents,
@@ -54,6 +55,7 @@ context. create refuses to start when a context of that name exists for other cl
 | `--ca`{ #flag-ca } | string | — | PEM file of the CA certificates that verify the registry, in place of the system's roots and the client file's cluster CA. |
 | `--client-file`{ #flag-client-file } | string | — | Client file, as chalkctl client new writes it, whose certificate is presented to a registry that asks for one and whose cluster CA verifies the registry beside the system's roots. |
 | `--guest-forward`{ #flag-guest-forward } | list of string | — | GUEST=HOST: make a host address (a local registry, for example) reachable at a guest address of the VMs' user-mode network; may be repeated. |
+| `--insecure-registry`{ #flag-insecure-registry } | list of string | — | &lt;host:port>, as in the reference, of a registry that may be reached over plain HTTP, which sends the credentials unencrypted; may be repeated. |
 | `--lab`{ #flag-lab } | string | chalklab.yaml in the current directory | Lab file naming the cluster files and the nodes the lab runs. |
 
 ## Examples

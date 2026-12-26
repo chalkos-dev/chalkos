@@ -390,7 +390,14 @@ func installFromRegistry(t *testing.T, n *node, reg *imageRegistry, fleetFile, r
 	tr.Proxy = http.ProxyURL(&url.URL{Scheme: "http", Host: reg.host})
 	t.Cleanup(func() { tr.Proxy = proxy })
 	waitForChalkd(t, n, 5*time.Minute)
-	a, err := ociimage.Read(ctx, ref, nil)
+	src, err := ociimage.KeychainSource(ref)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The registry serves plain HTTP.
+	src.Insecure = true
+	sources := []ociimage.Source{src}
+	a, err := ociimage.Read(ctx, ref, sources)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -419,7 +426,7 @@ func installFromRegistry(t *testing.T, n *node, reg *imageRegistry, fleetFile, r
 		t.Fatal(err)
 	}
 	defer conn.Close()
-	if err := sdk.Install(ctx, conn, sdk.InstallRequest{Node: "chalklab", Documents: nc.Documents, Secrets: secrets, Image: a.Reference}); err != nil {
+	if err := sdk.Install(ctx, conn, sdk.InstallRequest{Node: "chalklab", Documents: nc.Documents, Secrets: secrets, Image: a.Reference, Sources: sources}); err != nil {
 		t.Fatal(err)
 	}
 }
