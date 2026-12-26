@@ -749,13 +749,16 @@ const (
 // On a conflict, saveOverOwn reads the stored record. If it is the record of a failed save of this
 // run, with the run's fence and without any change by another writer, nothing is lost by replacing
 // it. saveOverOwn then takes over its version and saves again, because only a save that succeeded
-// allows the confirmation. If the stored record is another writer's, the error wraps ErrConflict.
-// If it cannot be read, or if every save conflicted with the run's own record, the error does not
-// wrap ErrConflict, and the next attempt checks again.
+// allows the confirmation. After a newer fence or a lapsed lease it does neither, so that it does
+// not get in the way of the next executor. If the stored record is another writer's, the error wraps
+// ErrConflict. If it cannot be read, or if every save conflicted with the run's own record, the
+// error does not wrap ErrConflict, and the next attempt checks again.
 //
 // Only confirmations do this. After a lost answer, any other save of the run still fails with
-// ErrConflict until a confirmation has saved, for example the dispatch of another node in the same
-// wave or the save of the run's end.
+// ErrConflict until a confirmation has taken over the version, for example the dispatch of another
+// node in the same wave or the save of the run's end. The version stays taken over if the
+// confirmation's save then fails without storing anything, because the stored record is still the
+// run's own. If that save loses its answer too, the other saves conflict again.
 func (e *Engine) saveOverOwn(ctx context.Context) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -774,6 +777,9 @@ func (e *Engine) saveOverOwn(ctx context.Context) error {
 			return err
 		}
 		if form, ferr := keptForm(stored); ferr != nil || !slices.Contains(e.failedSaves, form) {
+			return err
+		}
+		if err := e.inCharge(); err != nil {
 			return err
 		}
 		e.version = version
@@ -854,6 +860,12 @@ func (e *Engine) allowed(ctx context.Context) error {
 	if err := context.Cause(ctx); err != nil {
 		return err
 	}
+	return e.inCharge()
+}
+
+// inCharge returns an error once another executor may have taken over, because a node refused the
+// run for a newer fence or because the run's lease lapsed.
+func (e *Engine) inCharge() error {
 	if e.isFenced() {
 		return ErrFenced
 	}

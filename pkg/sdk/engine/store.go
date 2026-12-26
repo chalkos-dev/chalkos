@@ -27,10 +27,11 @@ type Store interface {
 	// Save stores rec and returns the new version. If the stored version is no longer version, it
 	// stores nothing and the error wraps ErrConflict.
 	//
-	// After any other error, the record may be stored or not. The engine recognises a stored record
-	// of its own by its content. A store may therefore cut the record's times, to whole seconds at
-	// most, and rewrite its free text, as RunStore in the package kube redacts it. It keeps
-	// everything else as it is.
+	// After any other error, the record may be stored or not. It may also be stored after ErrConflict
+	// if the store itself repeated a save whose answer was lost, because the repeated save conflicts
+	// with the first. The engine recognises a stored record of its own by its content. A store may
+	// therefore cut the record's times, to whole seconds at most, and rewrite its free text, as
+	// RunStore in the package kube redacts it. It keeps everything else as it is.
 	Save(ctx context.Context, rec *Record, version string) (string, error)
 	// Trail appends e to the run's trail.
 	Trail(ctx context.Context, e TrailEntry) error

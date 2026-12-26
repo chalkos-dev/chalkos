@@ -728,6 +728,73 @@ func TestConfirmationChecksTheLeaseAfterTakingOver(t *testing.T) {
 	})
 }
 
+// TestConfirmationSavesNothingAfterItsLease proves that the run does not replace its own record again
+// if its lease lapsed or a newer fence became known during the save that conflicted. The next
+// executor may be about to save its fence.
+func TestConfirmationSavesNothingAfterItsLease(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		end  func(e *Engine, lease *switchLease)
+		want string
+	}{
+		{"lapsed lease", func(_ *Engine, lease *switchLease) { lease.lapsed.Store(true) }, "the run's lease: it lapsed"},
+		{"newer fence", func(e *Engine, _ *switchLease) {
+			e.noteFenced(&TakenOverError{Node: "db-2", Accepted: RecordFence{Cluster: "lab", Generation: 9}})
+		}, ErrFenced.Error()},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			testwait.Bubble(t, func(t *testing.T) {
+				lease, records, attempts := &switchLease{}, &MemoryStore{}, 0
+				var engine *Engine
+				var stored string
+				store := &scriptedStore{Store: records, onSave: confirming(func(number int, save saveFunc) (string, error) {
+					switch attempts = number; number {
+					case 1:
+						return loseAnswer(save)
+					case 2:
+						tc.end(engine, lease)
+						stored = string(records.rec)
+					}
+					return save()
+				})}
+				c, out, _, err := onTrial(t, t.Context(), store, func(e *Engine) { engine, e.Lease = e, lease })
+				if err == nil || !strings.Contains(err.Error(), tc.want) || confirmations(c) != 0 {
+					t.Errorf("err = %v, events %q\n%s", err, c.Events(), out)
+				}
+				if string(records.rec) != stored {
+					t.Errorf("the run replaced its record in %d saves:\n%s, want\n%s", attempts, records.rec, stored)
+				}
+			})
+		})
+	}
+}
+
+// TestStopAfterALostAnswerIsRecorded proves that a stop during the save that conflicted does not keep
+// the run from taking its own record over. Otherwise the record would still say that the run goes on.
+func TestStopAfterALostAnswerIsRecorded(t *testing.T) {
+	testwait.Bubble(t, func(t *testing.T) {
+		ctx, stop := context.WithCancelCause(t.Context())
+		defer stop(nil)
+		stopped, records := errors.New("interrupted"), &MemoryStore{}
+		store := &scriptedStore{Store: records, onSave: confirming(func(number int, save saveFunc) (string, error) {
+			switch number {
+			case 1:
+				return loseAnswer(save)
+			case 2:
+				stop(stopped)
+			}
+			return save()
+		})}
+		c, out, _, err := onTrial(t, ctx, store, nil)
+		if !errors.Is(err, stopped) || errors.Is(err, ErrConflict) || confirmations(c) != 0 {
+			t.Errorf("err = %v, events %q\n%s", err, c.Events(), out)
+		}
+		if saved, _, err := records.Load(t.Context()); err != nil || saved.State != Stopped {
+			t.Errorf("the record says %+v, %v", saved, err)
+		}
+	})
+}
+
 // TestParallelConfirmationsShareALostAnswer proves that nodes that confirm at the same time all
 // continue after a lost answer. They save the same record, so one node's save can conflict with the
 // lost save of another.
