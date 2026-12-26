@@ -500,7 +500,8 @@ func TestDeliveryWithPatches(t *testing.T) {
 
 // TestStagesDeliverAnUnchangedConfigOnce proves that a node named alone gets the config that it runs
 // already only once, even if several stages of the plan give it the desired config. A stage that
-// changes the config first makes up for that delivery.
+// changes the config first makes up for that delivery, and so does one that repeats an activation
+// that did not finish.
 func TestStagesDeliverAnUnchangedConfigOnce(t *testing.T) {
 	const desired = `{"name": "first", "select": "true", "image": "running", "config": "desired"},
 		{"name": "second", "select": "true", "image": "running", "config": "desired"}`
@@ -508,16 +509,18 @@ func TestStagesDeliverAnUnchangedConfigOnce(t *testing.T) {
 		"config": {"patches": [{"kind": "Database", "name": "main", "patch": {"spec": {"size": 9}}}]}}`
 	for _, tc := range []struct {
 		name, stages string
+		activation   *nodev1.ConfigActivation
 		deliveries   int
 	}{
-		{"desired twice", desired, 1},
-		{"patched before desired twice", patched + ",\n" + desired, 2},
+		{"desired twice", desired, nil, 1},
+		{"patched before desired twice", patched + ",\n" + desired, nil, 2},
+		{"desired twice after a failed activation", desired, &nodev1.ConfigActivation{State: nodev1.ActivationState_ACTIVATION_STATE_FAILED, TargetVersion: "v2"}, 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			testwait.Bubble(t, func(t *testing.T) {
 				d := stagesDescriptor(t, "t")
 				cp1 := stagesNode(t, "cp1", 9, d)
-				cp1.Version = "v2"
+				cp1.Version, cp1.Activation = "v2", tc.activation
 				c, e, out, _ := stagesLab(t, d, tc.stages, cp1, stagesNode(t, "w1", 9, d))
 				e.FrontEnd = &stageFront{e: e}
 				if _, err := runAll(t, e, Request{Kind: KindDeliver, Nodes: []string{"cp1"}, Named: []string{"cp1"}, All: c.Cluster().NodeNames()}); err != nil {
