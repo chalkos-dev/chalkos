@@ -369,8 +369,9 @@ node1: pending config <pending-version> → <previous-version>, unchecked; the n
 
 The node keeps no copy of the config it replaces there, so a second rollback does not bring it back.
 `chalkctl config apply --staged` delivers the cluster files' config to the same place. While the
-known-good image is staged, the node refuses that. `chalkctl config apply` then replaces the pending
-config together with the running one.
+known-good image is staged, it does not change the pending config, and the node refuses any config
+but the one that image has. `chalkctl config apply` then replaces the pending config together with
+the running one.
 
 `chalkctl status` names the config a rollback restores, below the `config` line:
 

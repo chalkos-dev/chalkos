@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"connectrpc.com/connect/v2"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	nodev1 "github.com/chalkos-dev/chalkos/pkg/api/node/v1"
 	"github.com/chalkos-dev/chalkos/pkg/chalkd/rpc"
@@ -293,14 +294,13 @@ func (s *Server) stagedRefusal(staged []byte, err error, secret string) error {
 // If a write fails, the slot or the pending config stays as it was and the delivery fails. The
 // error lists what was done so far, including volumes the staged image's storage change recorded
 // before it failed. The running image still runs the config, and sending the delivery again writes
-// the rest. A rollback does not fail but warns.
+// the rest. A rollback does not fail but warns. If a write fails after it replaced the config, the
+// error or warning says so, and resp names the new config.
 //
 // The staged image's storage changes are made and recorded in storage.json before its slot is
 // written. A boot only sets up volumes that storage.json records, so the slot never refers to a
 // volume that does not exist. The worst case is a recorded volume that no slot uses yet. Every boot
 // mounts it, and a repeated delivery finds it already made.
-//
-// A write can fail after it replaced the config. resp names the new config then too.
 func (w secondWrite) write(ctx context.Context, s *Server, version, secret string, resp *nodev1.ApplyConfigResponse) error {
 	resp.Warnings = append(resp.Warnings, w.warnings...)
 	// failed reports err. what says what the write left behind, and again is the verb for repeating
@@ -335,21 +335,21 @@ func (w secondWrite) write(ctx context.Context, s *Server, version, secret strin
 				err = fmt.Errorf("store the config: %w", err)
 			}
 		}
-		written := &nodev1.StagedSlot{Version: w.slot.next.Version, Replaces: w.held}
+		if err == nil || slotReplaced {
+			resp.Warnings = append(resp.Warnings, w.stagedWarnings()...)
+			resp.Staged = &nodev1.StagedSlot{Version: w.slot.next.Version, Replaces: w.held}
+		}
 		if slotReplaced {
-			resp.Staged = written
 			return failed(fmt.Sprintf("and the config slot of the image %x staged in the inactive slot holds config %s, but its write failed after", w.image[:6], w.slot.next.Version), "write", err)
 		}
 		if err != nil {
 			return failed(fmt.Sprintf("but writing the config slot of the image %x staged in the inactive slot failed, so it keeps config %s", w.image[:6], cmp.Or(w.held, "none")), "write", err)
 		}
 		log.Printf("the image %x staged in the inactive slot has config %s too", w.image[:6], w.slot.next.Version)
-		resp.Warnings = append(resp.Warnings, w.stagedWarnings()...)
-		resp.Staged = written
 	case w.pending != "":
 		p, err := s.storePending(w.next)
 		if _, ok := errors.AsType[*slot.ReplacedError](err); ok {
-			resp.Pending = &nodev1.PendingConfig{Version: w.next.Version}
+			resp.Pending = &nodev1.PendingConfig{Version: w.next.Version, Since: timestamppb.Now()}
 			return failed(fmt.Sprintf("and the pending config %s is replaced with it, but storing it failed after", w.pending), "store", err)
 		}
 		if err != nil {

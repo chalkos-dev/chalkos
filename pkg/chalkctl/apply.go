@@ -697,25 +697,26 @@ func (a *app) rollbackConfig(ctx context.Context, f rollbackConfigFlags, name st
 }
 
 // writeRollbackSecond prints which config a rollback to version replaces besides the running
-// image's: the staged image's or the pending one, as chalkd chooses between them. chalkd does not
-// count a staged image without a config slot, which has no staged config version, and leaves the
-// known-good image alone. If the node cannot read its boot entries or the staged image's config, the
-// choice is unknown. A rollback that ends a trial, or removes a trial's unreadable record, replaces
-// neither.
+// image's: the staged image's or the pending one, as chalkd chooses between them. chalkd leaves the
+// known-good image alone. It does not count a staged image either while no image but the running one
+// has a config slot, and the staged config version is empty then. If the node cannot read what the
+// choice depends on, it is unknown. A rollback that ends a trial, or removes a trial's unreadable
+// record, replaces neither.
 func writeRollbackSecond(w io.Writer, name, version string, st *nodev1.StatusResponse) {
 	if st.Trial != nil || st.TrialError != "" {
 		return
 	}
+	knownGood := st.GetBoot().GetStagedKnownGood()
 	unread := st.GetBoot().GetError()
 	for _, e := range st.GetErrors() {
-		if e.GetSection() == "staged config" && !st.GetBoot().GetStagedKnownGood() {
+		if e.GetSection() == "staged config" && !knownGood || e.GetSection() == "pending config" && (knownGood || st.StagedConfigVersion == "") {
 			unread = e.GetMessage()
 		}
 	}
 	switch {
 	case unread != "":
 		fmt.Fprintf(w, "%s: cannot tell whether the rollback also replaces the staged image's or the pending config: %s\n", name, unread)
-	case st.StagedConfigVersion != "" && !st.GetBoot().GetStagedKnownGood():
+	case st.StagedConfigVersion != "" && !knownGood:
 		if st.StagedConfigVersion != version {
 			fmt.Fprintf(w, "%s: staged image's config %s → %s, if the staged image accepts it\n", name, st.StagedConfigVersion, version)
 		}

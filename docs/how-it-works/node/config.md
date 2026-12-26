@@ -425,10 +425,11 @@ changes:
 
 A refusal in step 1 or 2 changes nothing. Step 4 follows once the running image's slot holds the
 config, even when an effect in step 3 fails: the delivery is applied, the error says what to finish
-by hand, and the image that boots next boots the same config. A failure in step 4 leaves the staged
-slot with its earlier config and fails the delivery with an error that names the slot and lists what
-the running image's delivery did; the running image runs the new config, and the same delivery sent
-again writes the staged slot. Step 4 records a new volume in `storage.json` before it writes the
+by hand, and the image that boots next boots the same config. A failure in step 4 fails the delivery
+with an error that names the slot and lists what the running image's delivery did. The slot keeps its
+earlier config, unless only the work after its write failed, and the error says which config it
+holds. The running image runs the new config, and the same delivery sent again writes the staged
+slot. Step 4 records a new volume in `storage.json` before it writes the
 slot, so a failure in between leaves a volume that every boot mounts, never a slot that names a
 volume the node lacks. A dry run runs steps 1 and 2 and plans both slots. On a node without a staged
 image, step 4 replaces the pending slot instead, when the node holds one, without a check.
