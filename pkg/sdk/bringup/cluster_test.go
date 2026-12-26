@@ -254,6 +254,21 @@ func TestClusterJoinTimesOut(t *testing.T) {
 	}
 }
 
+// TestClusterJoinInterrupted proves that a bring-up which is interrupted while it waits for a node
+// to join says so, and not that the node did not join in time.
+func TestClusterJoinInterrupted(t *testing.T) {
+	testwait.Bubble(t, func(t *testing.T) {
+		l := newLab(t, "")
+		l.sim.Nodes["cp2"].HookFacts["facts"] = map[string]any{"id": "c1", "joined": false}
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		time.AfterFunc(5*time.Second, cancel)
+		if err := l.Run(ctx, &engine.MemoryStore{}); err != context.Canceled {
+			t.Errorf("got %v, want %v", err, context.Canceled)
+		}
+	})
+}
+
 // TestClusterJoinFails proves that the bring-up stops, before any node joins, when join.endpoints
 // names an endpoint without an Endpoint document.
 func TestClusterJoinFails(t *testing.T) {

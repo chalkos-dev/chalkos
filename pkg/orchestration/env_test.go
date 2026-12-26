@@ -206,6 +206,7 @@ func TestUnmet(t *testing.T) {
 	}
 	const joined = `node.name == "db-1" &&
 	(!role.voter || node.status.acmedb.member && node.status.acmedb.leader) && node.name != "db-2"`
+	const long = `node.name == "a-much-longer-node-name-1" || node.name == "a-much-longer-node-name-2" || node.name == "a-much-longer-node-name-3"`
 	for _, tc := range []struct {
 		expr string
 		node map[string]any
@@ -216,6 +217,7 @@ func TestUnmet(t *testing.T) {
 		{joined, map[string]any{"name": "db-2", "status": map[string]any{}}, `node.name == "db-1"`},
 		{joined, map[string]any{"name": "db-1", "status": map[string]any{}}, "!role.voter || node.status.acmedb.member && node.status.acmedb.leader"},
 		{"has(node.status.acmedb) && node.name in ['db-2']", node(true, true), `node.name in ["db-2"]`},
+		{`node.name == "db-1" && (` + long + ")", node(true, true), long},
 		{"['db-2'].exists(n, n == node.name)", node(true, true), `["db-2"].exists(n, n == node.name)`},
 		{"cel.bind(acmedb, node.status.acmedb,\n\tacmedb.member &&\n\tacmedb.leader) && node.name == 'db-1'", node(true, false), "cel.bind(acmedb, node.status.acmedb, acmedb.member && acmedb.leader)"},
 	} {

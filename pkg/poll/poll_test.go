@@ -59,6 +59,37 @@ func TestUntilContextEndsFirst(t *testing.T) {
 	}
 }
 
+// If the caller's context ends during a check or right after it, before the timeout, the error has
+// the cause. It is not taken for a check that the timeout cut off.
+func TestUntilContextEndsInALaterCheck(t *testing.T) {
+	for name, tc := range map[string]struct {
+		// second is the second check. cancel cancels the caller's context.
+		second func(ctx context.Context, cancel context.CancelFunc)
+		want   error
+	}{
+		"just before the caller's deadline": {func(ctx context.Context, _ context.CancelFunc) {
+			deadline, _ := ctx.Deadline()
+			time.Sleep(time.Until(deadline) - 500*time.Microsecond)
+		}, context.DeadlineExceeded},
+		"cancelled": {func(_ context.Context, cancel context.CancelFunc) { cancel() }, context.Canceled},
+	} {
+		testwait.Bubble(t, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+			defer cancel()
+			checks := 0
+			err := Until(ctx, "", time.Hour, time.Second, func(ctx context.Context) error {
+				if checks++; checks == 2 {
+					tc.second(ctx, cancel)
+				}
+				return errors.New("busy")
+			})
+			if !errors.Is(err, tc.want) || checks != 2 {
+				t.Errorf("%s: err = %v after %d checks, want %v after 2", name, err, checks, tc.want)
+			}
+		})
+	}
+}
+
 // A check that blocks gets a context that ends at the timeout, so the wait does not take longer.
 func TestUntilBoundsABlockedCheck(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
