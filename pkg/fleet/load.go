@@ -119,7 +119,7 @@ type Options struct {
 //
 // Read accepts what chalkctl reads. It therefore refuses the fields that only the controller reads,
 // and the controller strips them first. It also refuses what only exists on a file system: config
-// files, an image directory and a secrets file.
+// files, an image directory, a secrets file and a bootstrap client's file.
 //
 // MachineConfigs are passed among docs. Messages name each document by its origin. Images in
 // registries are read under ctx.
@@ -137,7 +137,7 @@ func Read(ctx context.Context, docs []Located, opts Options) (*Documents, error)
 }
 
 // filesOnly refuses what a document can only name on a file system: config files, an image
-// directory and a secrets file.
+// directory, a secrets file and a bootstrap client's file.
 func filesOnly(d config.Document) error {
 	spec, _ := d.Object["spec"].(map[string]any)
 	if _, ok := spec["files"]; ok {
@@ -163,6 +163,12 @@ func filesOnly(d config.Document) error {
 	secrets, _ := spec["secrets"].(map[string]any)
 	if _, ok := secrets["file"]; ok {
 		return fmt.Errorf("%s %s: spec.secrets.file names a file; the chalkos controller reads secrets from secretRef", d.Kind, d.Name)
+	}
+	clients, _ := spec["bootstrapClients"].([]any)
+	for i, c := range clients {
+		if client, _ := c.(map[string]any); client["file"] != nil {
+			return fmt.Errorf("%s %s: spec.bootstrapClients[%d].file names a file; the chalkos controller reads a bootstrap client from secretRef", d.Kind, d.Name, i)
+		}
 	}
 	return nil
 }
@@ -518,10 +524,8 @@ func refuse(d config.Document) error {
 		return fmt.Errorf("%s is read by the chalkos controller; %s", d, read)
 	}
 	spec, _ := d.Object["spec"].(map[string]any)
-	for _, field := range []string{"paused", "management"} {
-		if _, ok := spec[field]; ok {
-			return fmt.Errorf("%s %s: spec.%s is read by the chalkos controller; chalkctl refuses it", d.Kind, d.Name, field)
-		}
+	if _, ok := spec["paused"]; ok {
+		return fmt.Errorf("%s %s: spec.paused is read by the chalkos controller; chalkctl refuses it", d.Kind, d.Name)
 	}
 	if err := machineConfigRefs(d, "spec.", spec); err != nil {
 		return err

@@ -166,12 +166,12 @@ func TestReadReadsImagesWithItsKeychain(t *testing.T) {
 }
 
 // TestReadRefuses checks that Read refuses what only exists on a file system: config files, an
-// image directory and a secrets file.
+// image directory, a secrets file and a bootstrap client's file.
 func TestReadRefuses(t *testing.T) {
 	for name, tc := range map[string]struct {
-		image          string
-		secrets, files bool
-		want           string
+		image                     string
+		secrets, files, bootstrap bool
+		want                      string
 	}{
 		"config files": {image: image, files: true,
 			want: "Cluster/c: Cluster c: spec.files names config files, which chalkctl reads; the chalkos controller reads the MachineConfigs that configs names"},
@@ -179,6 +179,8 @@ func TestReadRefuses(t *testing.T) {
 			want: "Cluster/c: Cluster c: the image img names a directory as its source; the chalkos controller reads images from registries, so name its oci reference"},
 		"a secrets file": {image: image, secrets: true,
 			want: "Cluster/c: Cluster c: spec.secrets.file names a file; the chalkos controller reads secrets from secretRef"},
+		"a bootstrap client's file": {image: image, bootstrap: true,
+			want: "Cluster/c: Cluster c: spec.bootstrapClients[1].file names a file; the chalkos controller reads a bootstrap client from secretRef"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			docs := objects(t, tc.image)
@@ -188,6 +190,12 @@ func TestReadRefuses(t *testing.T) {
 			}
 			if tc.files {
 				spec["files"] = []any{"cluster/*.yaml"}
+			}
+			if tc.bootstrap {
+				spec["bootstrapClients"] = []any{
+					map[string]any{"secretRef": map[string]any{"name": "installer"}},
+					map[string]any{"file": map[string]any{"path": "installer.pem"}},
+				}
 			}
 			if _, err := Read(t.Context(), docs, Options{}); err == nil || err.Error() != tc.want {
 				t.Errorf("Build = %v, want %q", err, tc.want)
