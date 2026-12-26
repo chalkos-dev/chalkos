@@ -184,6 +184,9 @@ type VM struct {
 // c.Dir, so stopping and starting a VM is like a power cycle. The console only shows what the VM
 // writes from now on.
 func StartVM(ctx context.Context, c VMConfig) (*VM, error) {
+	if err := checkForwards(c.Forwards); err != nil {
+		return nil, err
+	}
 	if err := os.MkdirAll(c.Dir, 0o700); err != nil {
 		return nil, err
 	}
@@ -470,6 +473,19 @@ func (vm *VM) Type(text string) error {
 		if _, err := vm.QMP.Execute("send-key", map[string]any{"keys": keys}); err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+// checkForwards fails if another process holds the host port of a forward. QEMU would exit with an
+// error that does not say that the port is taken.
+func checkForwards(forwards []Forward) error {
+	for _, forward := range forwards {
+		listener, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", forward.Host))
+		if err != nil {
+			return fmt.Errorf("the forward of its port %d: %w", forward.Guest, err)
+		}
+		listener.Close()
 	}
 	return nil
 }
