@@ -1,5 +1,31 @@
 # Changelog
 
+## [0.41.0](https://github.com/chalkos-dev/chalkos/compare/v0.40.3...v0.41.0) (2026-12-26)
+
+
+### ⚠ BREAKING CHANGES
+
+* **chalkbuild:** chalkbuild push, pull, index and copy and chalklab create reach a registry at a private address over plain HTTP only if --insecure-registry names its host and port. sdk.Install and ociimage.Read without sources use HTTPS there; set Insecure on the Source to allow plain HTTP.
+
+### Features
+
+* **engine:** run the actions of the delivered phase ([#661](https://github.com/chalkos-dev/chalkos/issues/661)) ([1b1fd90](https://github.com/chalkos-dev/chalkos/commit/1b1fd909003588491f0e513d7fe35f21c20127a1))
+* **sdk:** let Install wipe the system disk ([#657](https://github.com/chalkos-dev/chalkos/issues/657)) ([3e5ab67](https://github.com/chalkos-dev/chalkos/commit/3e5ab673b582518432cdd8727bdd195b443be683))
+* **sim:** check the descriptors of the bundles that a scenario loads ([1ee4a6e](https://github.com/chalkos-dev/chalkos/commit/1ee4a6e69eff22aaf9d90b7d02c5c14c77780173))
+
+
+### Bug Fixes
+
+* **chalkbuild:** reach private addresses over plain HTTP only when asked ([a15160c](https://github.com/chalkos-dev/chalkos/commit/a15160cf0f4abf3cb09f35e086a94a5234cbb860))
+* **chalkbuild:** stop on Ctrl-C at the passphrase prompt ([#670](https://github.com/chalkos-dev/chalkos/issues/670)) ([91ad38e](https://github.com/chalkos-dev/chalkos/commit/91ad38ef03d79ad59430b1b6d4418ce45088f154))
+* **engine:** deliver an unchanged config to one node for good ([#663](https://github.com/chalkos-dev/chalkos/issues/663)) ([e64a951](https://github.com/chalkos-dev/chalkos/commit/e64a9512773e7fe6b19ac8cd6715bd504759cfdb))
+* **engine:** print no unreachable line when a wait runs out ([2f52c4b](https://github.com/chalkos-dev/chalkos/commit/2f52c4bde73386ae16e42a2e60f3d1a9680f3cd3))
+* **engine:** run a node's hooks again in a later stage ([#658](https://github.com/chalkos-dev/chalkos/issues/658)) ([591867c](https://github.com/chalkos-dev/chalkos/commit/591867c32011158c64d7d86cf4100fe0529a4f5e))
+* **fleet:** refuse a bootstrap client's file in documents read from objects ([#668](https://github.com/chalkos-dev/chalkos/issues/668)) ([a20129c](https://github.com/chalkos-dev/chalkos/commit/a20129ca7f3fa49672399fccd9e4c6adc4b3c8cb))
+* **orchestration:** refuse roles that the descriptor does not declare ([1ee4a6e](https://github.com/chalkos-dev/chalkos/commit/1ee4a6e69eff22aaf9d90b7d02c5c14c77780173))
+* **sdk:** say why a node did not join in time ([2f52c4b](https://github.com/chalkos-dev/chalkos/commit/2f52c4bde73386ae16e42a2e60f3d1a9680f3cd3))
+* **upgrade:** resume an upgrade that stopped with a config on trial ([#656](https://github.com/chalkos-dev/chalkos/issues/656)) ([39eee10](https://github.com/chalkos-dev/chalkos/commit/39eee1077e28c614bedca72fe23a3d3cd4bfe539))
+
 ## [0.40.3](https://github.com/chalkos-dev/chalkos/compare/v0.40.2...v0.40.3) (2026-12-23)
 
 
