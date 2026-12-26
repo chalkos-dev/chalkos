@@ -63,13 +63,13 @@ func (f *fileStore) Load(context.Context) (clustersecrets.Secrets, string, error
 // written, even if writing the public half then fails. The version must advance in that case too,
 // although Save returns an error. Otherwise the Save of a retry would report a conflict that does
 // not exist.
-func (f *fileStore) Save(_ context.Context, s clustersecrets.Secrets, version string, _ sdkrotation.Transition) error {
+func (f *fileStore) Save(ctx context.Context, s clustersecrets.Secrets, version string, _ sdkrotation.Transition) error {
 	if !f.file.perWrite {
 		if version != strconv.Itoa(f.writes) {
 			return fmt.Errorf("%s: %w", f.file.path, sdkrotation.ErrConflict)
 		}
 		held := f.file.secrets
-		err := f.a.writeSecretsFile(f.file, s)
+		err := f.a.writeSecretsFile(ctx, f.file, s)
 		if !reflect.DeepEqual(held, f.file.secrets) {
 			f.writes++
 		}
@@ -123,10 +123,12 @@ func (f *fileStore) write(ctx context.Context, change func(fresh *clustersecrets
 // file's current contents, because it changes a different part from the rotation's own.
 //
 // The change records something that has already happened, such as pending revocations that were
-// run. The wait for the file's lock therefore continues even if ctx ends, for example on Ctrl-C.
+// run. The wait for the file's lock therefore continues, and an age plugin can still ask, even if ctx
+// ends, for example on Ctrl-C.
 func (f *fileStore) update(ctx context.Context, t sdkrotation.Transition, change func(s *clustersecrets.Secrets) error) error {
+	ctx = context.WithoutCancel(ctx)
 	if f.file.perWrite {
-		return f.write(context.WithoutCancel(ctx), change)
+		return f.write(ctx, change)
 	}
 	s, version, err := f.Load(ctx)
 	if err != nil {

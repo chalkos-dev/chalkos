@@ -50,7 +50,7 @@ esac
 		t.Fatal(err)
 	}
 	t.Setenv("SOPS_TEST_FAIL", "1")
-	if err := ta.writeSecretsFile(f, secrets); err == nil {
+	if err := ta.writeSecretsFile(t.Context(), f, secrets); err == nil {
 		t.Fatal("expected an error updating the encrypted copy")
 	}
 	current, err := os.ReadFile(bundle)
@@ -61,7 +61,7 @@ esac
 		t.Fatalf("unexpected backup after failure: %v", err)
 	}
 	t.Setenv("SOPS_TEST_FAIL", "")
-	if err := ta.writeSecretsFile(f, secrets); err != nil {
+	if err := ta.writeSecretsFile(t.Context(), f, secrets); err != nil {
 		t.Fatal(err)
 	}
 	current, err = os.ReadFile(bundle)
