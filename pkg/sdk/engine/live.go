@@ -112,8 +112,8 @@ func (e *Engine) waitRunning(ctx context.Context, n *node, coordinator, describe
 // does nothing while the config is on trial.
 //
 // Once they ended, with success or not, the record's Releases increases. The next attempt or
-// delivery then gets no stored results. After a stop it does not increase, so a resume gets the
-// results of the actions that ran.
+// delivery then gets no stored results. If a stop interrupts them it does not increase, so a resume
+// gets the results of the actions that ran.
 func (e *Engine) deliveryActions(ctx context.Context, n *node) error {
 	e.mu.Lock()
 	r := e.nodeRecord(n.name)
@@ -125,7 +125,7 @@ func (e *Engine) deliveryActions(ctx context.Context, n *node) error {
 	err := e.phaseActions(ctx, n, Delivered, Releasing, "finish-delivery")
 	e.mu.Lock()
 	r.Unreleased = err != nil
-	if ctx.Err() == nil {
+	if err == nil || ctx.Err() == nil {
 		r.Releases++
 	}
 	e.mu.Unlock()

@@ -1,6 +1,8 @@
 package engine
 
 import (
+	"context"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -110,15 +112,21 @@ func TestResumeRetriesADeniedRelease(t *testing.T) {
 	})
 }
 
-// TestResumeReservesForASecondDelivery covers a run that released cp1 before cp2 failed. The resume
-// finds cp1's activation unfinished and delivers again, which needs a new reservation.
+// TestResumeReservesForASecondDelivery covers a run that stops right after it released cp1. The
+// resume finds cp1's activation unfinished and delivers again, which needs a new reservation.
 func TestResumeReservesForASecondDelivery(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		d := reserving(t)
-		cp1, cp2 := stagesNode(t, "cp1", 9, d), stagesNode(t, "cp2", 9, d)
-		cp2.Script = map[string][]string{"uncordon": {"FAILED broken", "OK"}}
-		c, e, _, _ := stagesLab(t, d, desiredConfig, cp1, cp2)
-		rec, err := runAll(t, e, deliverAll(c))
+		cp1 := stagesNode(t, "cp1", 9, d)
+		c, e, _, _ := stagesLab(t, d, desiredConfig, cp1, stagesNode(t, "cp2", 9, d))
+		ctx, stop := context.WithCancel(t.Context())
+		defer stop()
+		e.Say = func(format string, args ...any) {
+			if strings.Contains(fmt.Sprintf(format, args...), "delivered action uncordon") {
+				stop()
+			}
+		}
+		rec, err := runIn(ctx, e, deliverAll(c))
 		if err == nil {
 			t.Fatal("the first run went through")
 		}
