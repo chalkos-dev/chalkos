@@ -25,6 +25,9 @@ const (
 	readyFile = "supervisor.ready"
 )
 
+// lockTimeout is how long a new supervisor waits for the lab's lock.
+const lockTimeout = time.Second
+
 // startSignal asks a supervisor to start the VMs of its lab that are not running.
 const startSignal = syscall.SIGUSR1
 
@@ -41,7 +44,7 @@ func Supervise(ctx context.Context, dir string, log io.Writer) error {
 	defer signal.Stop(start)
 
 	s := &supervisor{dir: dir, log: log, vms: map[string]*VM{}, exited: make(chan *VM), failed: map[string]string{}}
-	lock, err := s.lock()
+	lock, err := s.lock(ctx)
 	if err != nil {
 		return err
 	}
@@ -79,10 +82,13 @@ type supervisor struct {
 func (s *supervisor) readyPath() string { return filepath.Join(s.dir, readyFile) }
 
 // lock takes the lab's lock and writes this process's PID to the file. The lock is released when
-// the returned file is closed.
-func (s *supervisor) lock() (*os.File, error) {
-	lock, err := atomicfile.Lock(filepath.Join(s.dir, supervisorFile), 0o600, false)
-	if errors.Is(err, atomicfile.ErrLocked) {
+// the returned file is closed. Supervisor holds the lock for a moment when it looks for a
+// supervisor, so only a lock that stays taken for lockTimeout is another supervisor's.
+func (s *supervisor) lock(ctx context.Context) (*os.File, error) {
+	lockCtx, cancel := context.WithTimeout(ctx, lockTimeout)
+	defer cancel()
+	lock, err := atomicfile.LockContext(lockCtx, filepath.Join(s.dir, supervisorFile), 0o600)
+	if errors.Is(err, context.DeadlineExceeded) {
 		return nil, fmt.Errorf("a supervisor runs the lab in %s already", s.dir)
 	}
 	if err != nil {
@@ -330,6 +336,11 @@ func StopLab(ctx context.Context, dir string) error {
 		if err != nil {
 			return err
 		}
+	}
+	// A supervisor that was killed leaves its ready file behind. The lab would count as ready before
+	// the next supervisor has started the VMs.
+	if err := os.Remove(filepath.Join(dir, readyFile)); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
 	}
 	l, err := ReadLab(dir)
 	if errors.Is(err, os.ErrNotExist) {

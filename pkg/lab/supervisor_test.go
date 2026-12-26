@@ -39,9 +39,16 @@ func testLab(t *testing.T) (string, *Lab) {
 	if err := os.WriteFile(vars, []byte("vars"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	// StartVM checks that the ports are free, so fixed ones could fail the test on a busy host.
+	var ports [2]int
+	for i := range ports {
+		if ports[i], err = FreePort(); err != nil {
+			t.Fatal(err)
+		}
+	}
 	l := &Lab{Dir: dir, Name: "lab", FirmwareCode: "/fw/CODE.fd", FirmwareVars: vars, Nodes: []Node{
-		{Name: "cp1", MAC: "52:54:00:7b:00:11", MemoryMB: 3072, CPUs: 2, ChalkdPort: 15001, Disks: []Disk{{Size: "16G"}}},
-		{Name: "w1", MAC: "52:54:00:7b:00:12", MemoryMB: 2048, CPUs: 2, ChalkdPort: 15002, Disks: []Disk{{Size: "16G"}}},
+		{Name: "cp1", MAC: "52:54:00:7b:00:11", MemoryMB: 3072, CPUs: 2, ChalkdPort: ports[0], Disks: []Disk{{Size: "16G"}}},
+		{Name: "w1", MAC: "52:54:00:7b:00:12", MemoryMB: 2048, CPUs: 2, ChalkdPort: ports[1], Disks: []Disk{{Size: "16G"}}},
 	}}
 	if err := l.Write(); err != nil {
 		t.Fatal(err)
@@ -504,7 +511,8 @@ func TestStartWhileAVMExits(t *testing.T) {
 }
 
 // TestStartAgain checks that a lab with a supervisor is not started again. A lab without one is
-// started again from its state, even if a reboot of the host left stale sockets.
+// started again from its state, even if a power loss of the host left stale files. It is only ready
+// once the new supervisor has started it.
 func TestStartAgain(t *testing.T) {
 	dir, l := testLab(t)
 	ctx, cancel := context.WithCancel(context.Background())
@@ -520,7 +528,10 @@ func TestStartAgain(t *testing.T) {
 		t.Errorf("StartStopped without a supervisor = %v", err)
 	}
 
-	// A reboot of the host leaves the switch's socket behind.
+	// A power loss of the host leaves the ready file and the switch's socket behind.
+	if err := os.WriteFile(filepath.Join(dir, readyFile), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	os.Remove(filepath.Join(dir, "switch", "ctl"))
 	if err := os.MkdirAll(filepath.Join(dir, "switch"), 0o700); err != nil {
 		t.Fatal(err)
@@ -530,6 +541,9 @@ func TestStartAgain(t *testing.T) {
 	}
 	if err := PrepareStart(ctx, dir); err != nil {
 		t.Fatal(err)
+	}
+	if Ready(dir) {
+		t.Error("the lab is ready before its supervisor starts")
 	}
 	supervise(t, dir, io.Discard)
 	for _, n := range l.Nodes {
@@ -746,5 +760,58 @@ func TestStartErrorLoggedOnce(t *testing.T) {
 	}
 	if err := StartStopped(ctx, dir); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// TestSupervisorWaitsForAProbe checks that a supervisor takes the lab's lock although another
+// process looks at that moment whether one runs.
+func TestSupervisorWaitsForAProbe(t *testing.T) {
+	testwait.Bubble(t, func(t *testing.T) {
+		dir := t.TempDir()
+		probe, err := os.Create(filepath.Join(dir, supervisorFile))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer probe.Close()
+		if err := syscall.Flock(int(probe.Fd()), syscall.LOCK_SH); err != nil {
+			t.Fatal(err)
+		}
+		released := make(chan struct{})
+		go func() {
+			defer close(released)
+			time.Sleep(10 * time.Millisecond)
+			syscall.Flock(int(probe.Fd()), syscall.LOCK_UN)
+		}()
+		s := &supervisor{dir: dir}
+		lock, err := s.lock(t.Context())
+		<-released
+		if err != nil {
+			t.Fatal(err)
+		}
+		lock.Close()
+	})
+}
+
+// TestBusyPort checks that the lab does not start while another process holds a port it forwards,
+// and that the error names the node and the port.
+func TestBusyPort(t *testing.T) {
+	dir, l := testLab(t)
+	busy, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer busy.Close()
+	l.Nodes[1].ChalkdPort = busy.Addr().(*net.TCPAddr).Port
+	if err := l.Write(); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	err = Supervise(ctx, dir, io.Discard)
+	if err == nil || !strings.Contains(err.Error(), "the VM of w1") || !strings.Contains(err.Error(), busy.Addr().String()) {
+		t.Errorf("Supervise = %v, want an error that names w1 and %s", err, busy.Addr())
+	}
+	if Ready(dir) {
+		t.Error("the lab is ready")
 	}
 }
