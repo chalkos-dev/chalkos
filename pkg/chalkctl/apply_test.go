@@ -1,6 +1,7 @@
 package chalkctl
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"os"
@@ -9,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	nodev1 "github.com/chalkos-dev/chalkos/pkg/api/node/v1"
 	"github.com/chalkos-dev/chalkos/pkg/chalkd"
 	"github.com/chalkos-dev/chalkos/pkg/config/slot"
 	imagecontract "github.com/chalkos-dev/chalkos/pkg/contract"
@@ -348,6 +350,108 @@ func TestApplyConfigRollback(t *testing.T) {
 	}
 	if v, _ := slot.Version(slotOf(t, s)); v != first {
 		t.Errorf("after a rollback without cluster files the node runs %s, want %s", v, first)
+	}
+}
+
+// config rollback also replaces a pending config, as config apply does. The preview shows both
+// versions, and --diff keeps the pending config.
+func TestConfigRollbackNamesThePendingConfig(t *testing.T) {
+	ta := newTestApp(t)
+	s, _ := installedNode(t, ta, []byte(`{}`))
+	run := ta.runner(ta.startNode(t, s))
+	deliver := func(host string, args ...string) string {
+		t.Helper()
+		ta.writeNode(t, n1SystemDisk, n1Network, "apiVersion: time.chalkos.dev/v1alpha1\nkind: TimeSync\nmetadata: {name: default}\nspec: {servers: [{host: "+host+"}]}\n")
+		if err := run(append([]string{"config", "apply", "n1"}, args...)...); err != nil {
+			t.Fatal(err)
+		}
+		return ta.configVersion(t)
+	}
+	first := deliver("a.lan")
+	second := deliver("b.lan")
+	held := deliver("c.lan", "--staged")
+	pending := func() string {
+		t.Helper()
+		v, err := slot.Version(slot.Pending(s.Loader.Slots))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	preview := "n1: pending config " + held + " → " + first + ", unchecked; the next upgrade checks it against its image\n"
+	if err := run("config", "rollback", "n1", "--diff"); err != nil || !strings.HasSuffix(ta.stdout.String(), preview) || pending() != held {
+		t.Errorf("--diff = %v, pending %s:\n%s", err, pending(), ta.stdout)
+	}
+	if err := run("config", "rollback", "n1"); err != nil {
+		t.Fatal(err)
+	}
+	want := "n1 runs config " + first + " again; config " + second + " is its previous one now\n" +
+		"n1 holds config " + first + " pending, unchecked, in place of its pending config; the next upgrade checks it against its image\n"
+	if out := ta.stdout.String(); !strings.Contains(out, preview) || !strings.HasSuffix(out, want) || pending() != first {
+		t.Errorf("pending %s, stdout:\n%s\nwant it to have %q and end with %q", pending(), out, preview, want)
+	}
+}
+
+// config rollback also gives the staged image the previous config. The preview shows the config it
+// replaces, and the last line names the config the staged image has.
+func TestConfigRollbackNamesTheStagedConfig(t *testing.T) {
+	l := newUpgradeLab(t, 1)
+	n := l.nodes["w1"]
+	n.config, n.earlierConfig = l.fleetConfig("w1"), "{}"
+	n.staged, n.stagedRoot, n.stagedConfig = "0.2.0", bytes.Repeat([]byte{2}, 32), n.config
+	previous, replaced := versionOf("{}"), versionOf(n.config)
+	if err := l.run("config", "rollback", "w1"); err != nil {
+		t.Fatal(err)
+	}
+	preview := "w1: staged image's config " + replaced + " → " + previous + ", if the staged image accepts it\n"
+	want := "w1 runs config " + previous + " again; config " + replaced + " is its previous one now\n" +
+		"w1 boots config " + previous + " with its staged image too\n"
+	if out := l.ta.stdout.String(); !strings.Contains(out, preview) || !strings.HasSuffix(out, want) {
+		t.Errorf("stdout:\n%s\nwant it to have %q and end with %q", out, preview, want)
+	}
+}
+
+// TestWriteRollbackSecond checks which config the preview of a rollback names besides the running
+// image's, by the node's status.
+func TestWriteRollbackSecond(t *testing.T) {
+	pending := &nodev1.PendingConfig{Version: "v3"}
+	staged := func(version string, knownGood bool) *nodev1.StatusResponse {
+		return &nodev1.StatusResponse{Boot: &nodev1.BootStatus{Staged: &nodev1.BootImage{}, StagedKnownGood: knownGood}, StagedConfigVersion: version, PendingConfig: pending}
+	}
+	onTrial, unreadable := staged("v2", false), staged("v2", false)
+	onTrial.Trial, unreadable.TrialError = &nodev1.ConfigTrial{}, "unexpected end of JSON input"
+	noStagedConfig, noKnownGoodConfig := staged("", false), staged("", true)
+	noStagedConfig.Errors = []*nodev1.SectionError{{Section: "disks", Message: "no disks"}, {Section: "staged config", Message: "input/output error"}}
+	noKnownGoodConfig.Errors = noStagedConfig.Errors
+	noPending := &nodev1.StatusResponse{Errors: []*nodev1.SectionError{{Section: "pending config", Message: "input/output error"}}}
+	noPendingButStaged := staged("v2", false)
+	noPendingButStaged.PendingConfig, noPendingButStaged.Errors = nil, noPending.Errors
+	noBoot := &nodev1.StatusResponse{Boot: &nodev1.BootStatus{Error: "no ESP"}, PendingConfig: pending}
+	for name, tc := range map[string]struct {
+		status *nodev1.StatusResponse
+		want   string
+	}{
+		"neither":                           {&nodev1.StatusResponse{}, ""},
+		"a staged image":                    {staged("v2", false), "n1: staged image's config v2 → v1, if the staged image accepts it\n"},
+		"a staged image with the config":    {staged("v1", false), ""},
+		"a staged image without a slot":     {staged("", false), "n1: pending config v3 → v1, unchecked; the next upgrade checks it against its image\n"},
+		"the known-good image":              {staged("v2", true), "n1: pending config v3 → v1, unchecked; the next upgrade checks it against its image\n"},
+		"a pending config":                  {&nodev1.StatusResponse{PendingConfig: pending}, "n1: pending config v3 → v1, unchecked; the next upgrade checks it against its image\n"},
+		"a pending config with the version": {&nodev1.StatusResponse{PendingConfig: &nodev1.PendingConfig{Version: "v1"}}, ""},
+		"a trial":                           {onTrial, ""},
+		"an unreadable trial":               {unreadable, ""},
+		"an unreadable staged config":       {noStagedConfig, "n1: cannot tell whether the rollback also replaces the staged image's or the pending config: input/output error\n"},
+		"an unreadable known-good config":   {noKnownGoodConfig, "n1: pending config v3 → v1, unchecked; the next upgrade checks it against its image\n"},
+		"an unreadable pending config":      {noPending, "n1: cannot tell whether the rollback also replaces the staged image's or the pending config: input/output error\n"},
+		"a staged image instead of it":      {noPendingButStaged, "n1: staged image's config v2 → v1, if the staged image accepts it\n"},
+		"unreadable boot entries":           {noBoot, "n1: cannot tell whether the rollback also replaces the staged image's or the pending config: no ESP\n"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var out strings.Builder
+			if writeRollbackSecond(&out, "n1", "v1", tc.status); out.String() != tc.want {
+				t.Errorf("wrote %q, want %q", out.String(), tc.want)
+			}
+		})
 	}
 }
 

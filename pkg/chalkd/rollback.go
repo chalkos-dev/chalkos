@@ -115,7 +115,7 @@ func (s *Server) endTrialRolledBack(resp *nodev1.ApplyConfigResponse, after stri
 
 // rollbackResponse converts the response of a rollback's delivery to RollbackConfig's.
 func rollbackResponse(resp *nodev1.ApplyConfigResponse) *nodev1.RollbackConfigResponse {
-	return &nodev1.RollbackConfigResponse{Changes: resp.Changes, RestartedUnits: resp.RestartedUnits, Warnings: resp.Warnings}
+	return &nodev1.RollbackConfigResponse{Changes: resp.Changes, RestartedUnits: resp.RestartedUnits, Warnings: resp.Warnings, Staged: resp.Staged, Pending: resp.Pending}
 }
 
 // rollbackConfig delivers the previous config in the running image's slot, which must have this

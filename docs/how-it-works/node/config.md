@@ -425,10 +425,11 @@ changes:
 
 A refusal in step 1 or 2 changes nothing. Step 4 follows once the running image's slot holds the
 config, even when an effect in step 3 fails: the delivery is applied, the error says what to finish
-by hand, and the image that boots next boots the same config. A failure in step 4 leaves the staged
-slot with its earlier config and fails the delivery with an error that names the slot and lists what
-the running image's delivery did; the running image runs the new config, and the same delivery sent
-again writes the staged slot. Step 4 records a new volume in `storage.json` before it writes the
+by hand, and the image that boots next boots the same config. A failure in step 4 fails the delivery
+with an error that names the slot and lists what the running image's delivery did. The slot keeps its
+earlier config, unless only the work after its write failed, and the error says which config it
+holds. The running image runs the new config, and the same delivery sent again writes the staged
+slot. Step 4 records a new volume in `storage.json` before it writes the
 slot, so a failure in between leaves a volume that every boot mounts, never a slot that names a
 volume the node lacks. A dry run runs steps 1 and 2 and plans both slots. On a node without a staged
 image, step 4 replaces the pending slot instead, when the node holds one, without a check.
@@ -438,7 +439,9 @@ difference: a refusal by the staged image in step 2 does not stop the rollback o
 image. The staged slot then keeps the config it holds, and the rollback's response warns with the
 staged image's refusal. `chalkctl config apply --staged` delivers other config to that image. A
 failure in step 4 is a warning too: the running image is rolled back, and a second rollback would
-undo that. The next `chalkctl config apply` writes the staged or the pending slot.
+undo that. The next `chalkctl config apply` writes the staged or the pending slot. The rollback's
+response names the slot that step 4 wrote. Neither slot keeps the config it held before, so a second
+rollback does not bring it back.
 
 A trial writes neither the staged slot nor the pending slot in step 4. It keeps the staged slot
 the staged image passed in `/state/chalkd/trial-staged`, next to the trial's record, and the

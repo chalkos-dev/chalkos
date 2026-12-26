@@ -48,7 +48,16 @@ func (n *upgradeFake) RollbackConfig(ctx context.Context, req *nodev1.RollbackCo
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	if n.trial == nil {
-		return nil, connect.NewError(connect.CodeFailedPrecondition, "no trial")
+		if n.earlierConfig == "" || req.Version != versionOf(n.earlierConfig) {
+			return nil, connect.NewError(connect.CodeFailedPrecondition, "no trial and no such previous config")
+		}
+		n.config, n.earlierConfig = n.earlierConfig, n.config
+		resp := &nodev1.RollbackConfigResponse{}
+		if n.staged != "" {
+			resp.Staged = &nodev1.StagedSlot{Version: req.Version, Replaces: versionOf(n.stagedConfig)}
+			n.stagedConfig = n.config
+		}
+		return resp, nil
 	}
 	n.config, n.trial = n.trialPrevious, nil
 	n.lab.record("%s rollback", n.name)
