@@ -25,7 +25,10 @@ import (
 	nodev1 "github.com/chalkos-dev/chalkos/pkg/api/node/v1"
 	"github.com/chalkos-dev/chalkos/pkg/chalkd"
 	"github.com/chalkos-dev/chalkos/pkg/config/slot"
+	"github.com/chalkos-dev/chalkos/pkg/hook"
+	"github.com/chalkos-dev/chalkos/pkg/orchestration"
 	"github.com/chalkos-dev/chalkos/pkg/sdk/engine"
+	"github.com/chalkos-dev/chalkos/pkg/sdk/sdktest"
 )
 
 // timeSync returns a TimeSync document with the server host. Adding it gives n1's config another
@@ -136,6 +139,66 @@ func TestApplyConfigOnTrial(t *testing.T) {
 	}
 	if err := run("config", "apply", "n1"); err != nil {
 		t.Errorf("a delivery after the trial ended: %v", err)
+	}
+}
+
+// orderedDescriptor is a chalktest descriptor that puts each node's delivery on trial, one node at
+// a time.
+const orderedDescriptor = `{"apiVersion": "orchestration.chalkos.dev/v1alpha1", "flavor": "chalktest",
+	"order": [{"select": "true", "maxParallel": 1}]}`
+
+// config apply of one node that already runs the config fails only if the command itself asks for a
+// trial with --try. The flavor's order, the rollout's defaults and --until deliver put a change on
+// trial, but not a config that the node runs already.
+func TestApplyConfigAgainToOneNode(t *testing.T) {
+	for _, tc := range []struct {
+		name            string
+		ordered, trial  bool
+		args            []string
+		says, refusedBy string
+	}{
+		{name: "plain", says: "n1: config unchanged\n"},
+		{name: "ordered", ordered: true, says: "n1: config unchanged\n"},
+		{name: "rollout trial", trial: true, says: "n1: config unchanged\n"},
+		{name: "until deliver", args: []string{"--until", "deliver"}, says: " already\n"},
+		{name: "try", args: []string{"--try", "1m"}, refusedBy: "--try needs a config that changes it"},
+		{name: "ordered try", ordered: true, args: []string{"--try", "1m"}, refusedBy: "--try needs a config that changes it"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ta := newTestApp(t)
+			ta.pollInterval = 20 * time.Millisecond
+			s, _ := installedNode(t, ta, []byte(`{}`))
+			if tc.ordered {
+				s.Flavor = "chalktest"
+			}
+			run := ta.runner(ta.startNode(t, s))
+			if err := run("config", "apply", "n1"); err != nil {
+				t.Fatal(err)
+			}
+			if tc.ordered {
+				hooks, image := hookTableOf(t), filepath.Join(ta.dir, "images", "test-metal")
+				sdktest.WriteContract(t, s, orchestration.File, orderedDescriptor)
+				sdktest.WriteContract(t, s, hook.TableFile, hooks)
+				writeFile(t, filepath.Join(image, orchestration.File), orderedDescriptor)
+				writeFile(t, filepath.Join(image, hook.TableFile), hooks)
+			}
+			if tc.trial {
+				writeFile(t, ta.fleetFile, strings.Replace(testFleetYAML, "metadata: {name: lab}\nspec:\n", "metadata: {name: lab}\nspec:\n  rollout: {trial: 5m}\n", 1))
+			}
+			ta.stdout.Reset()
+			err := run(append([]string{"config", "apply", "n1"}, tc.args...)...)
+			switch {
+			case tc.refusedBy != "":
+				if err == nil || !strings.Contains(err.Error(), tc.refusedBy) {
+					t.Errorf("config apply %q = %v, want %q", tc.args, err, tc.refusedBy)
+				}
+			case err != nil:
+				t.Errorf("config apply %q: %v", tc.args, err)
+			case !strings.Contains(ta.stdout.String(), tc.says) || strings.Contains(ta.stdout.String(), "on trial"):
+				t.Errorf("config apply %q prints:\n%s", tc.args, ta.stdout)
+			}
+			recordedTrialEnd(t, ta, "n1", engine.Done, engine.Succeeded)
+		})
 	}
 }
 

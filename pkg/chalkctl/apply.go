@@ -324,6 +324,11 @@ func (a *app) deliverRun(ctx context.Context, f applyConfigFlags, names []string
 	out := &printer{w: a.stdout}
 	front := a.deliveryFront(f, s, out)
 	front.One = len(names) == 1 && resumed == nil
+	// The front end refuses a node that a trial does not go with only if --try asks for the trial.
+	// The engine gives the trial of the rollout's defaults only to nodes whose config changes.
+	if !f.changed("try") {
+		front.Options.Try = 0
+	}
 	e := a.engine(s, front, out)
 	if r, ok := e.Renewer.(nodeRenewer); ok {
 		r.ignoreRevoked = f.ignoreRevoked

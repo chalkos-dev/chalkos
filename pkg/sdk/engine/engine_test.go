@@ -1327,6 +1327,25 @@ func TestDeliveryRefreshesForGood(t *testing.T) {
 	})
 }
 
+// TestDeliveryToOneNodeTriesOnlyAChange proves that a delivery to one node of a flavor that puts
+// every delivery on trial gives a node that already runs the config the config for good.
+func TestDeliveryToOneNodeTriesOnlyAChange(t *testing.T) {
+	for runs, want := range map[string]string{"v1": "apply db-1 on trial", "v2": "apply db-1"} {
+		testwait.Bubble(t, func(t *testing.T) {
+			c, e, out := acmeLab(t, acmeDescriptor(t, `"order": [{"select": "true", "maxParallel": 1}]`), acmeNodes(2, "")...)
+			c.Nodes["db-1"].Version = runs
+			rec, err := runAll(t, e, Request{Kind: KindDeliver, Nodes: []string{"db-1"}, All: c.Cluster().NodeNames()})
+			if err != nil || rec.State != Succeeded {
+				t.Fatalf("db-1 runs %s: run %s, %v\n%s", runs, rec.State, err, out)
+			}
+			applied := slices.DeleteFunc(c.Events(), func(ev string) bool { return !strings.HasPrefix(ev, "apply ") })
+			if !slices.Equal(applied, []string{want}) {
+				t.Errorf("db-1 runs %s: %q, want %q\n%s", runs, applied, want, out)
+			}
+		})
+	}
+}
+
 // TestDeliveryHoldsACoordinatorBeforeResuming proves that an ordered delivery holds a coordinator
 // before it repeats an unfinished activation, because that can restart services as much as a new
 // config.

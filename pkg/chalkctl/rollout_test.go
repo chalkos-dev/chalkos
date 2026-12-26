@@ -102,6 +102,26 @@ func newRolloutLab(t *testing.T) *upgradeLab {
 	return l
 }
 
+// useDeclarations makes the flavored images of a rollout lab declare the materials. It writes new
+// cluster files with the release 1.37.1, as newRolloutLab does.
+func (l *upgradeLab) useDeclarations(t *testing.T, declared *materials.Declarations) {
+	t.Helper()
+	data, err := json.Marshal(declared)
+	if err != nil {
+		t.Fatal(err)
+	}
+	l.declarations = data
+	images := map[string]string{}
+	for _, v := range []string{"cp-metal", "w-metal", "plain-metal"} {
+		images[v] = testUpgradeImage(t, v, "0.1.0")
+		if flavored(v) {
+			writeFile(t, filepath.Join(images[v], imagecontract.SecretsFile), string(data))
+		}
+	}
+	l.useFleet(t, images)
+	l.useRelease(t, "1.37.1")
+}
+
 // runRelease makes the given nodes run a config with the release, made from only the lab's cluster
 // file. Without names it does so for every flavored node of the lab.
 func (l *upgradeLab) runRelease(release string, names ...string) {
@@ -394,23 +414,9 @@ func TestApplyConfigRolloutRefusesMaterials(t *testing.T) {
 // delivery succeeds, and so does the rollout after it.
 func TestApplyConfigRolloutNeedsMaterialsFirst(t *testing.T) {
 	l := newRolloutLab(t)
-	declared, err := json.Marshal(secretstest.Declarations())
-	if err != nil {
-		t.Fatal(err)
-	}
-	l.declarations = declared
-	images := map[string]string{}
-	for _, v := range []string{"cp-metal", "w-metal", "plain-metal"} {
-		images[v] = testUpgradeImage(t, v, "0.1.0")
-		if flavored(v) {
-			writeFile(t, filepath.Join(images[v], imagecontract.SecretsFile), string(declared))
-		}
-	}
-	l.useFleet(t, images)
-	// useFleet wrote new cluster files, so they need the release again.
-	l.useRelease(t, "1.37.1")
+	l.useDeclarations(t, secretstest.Declarations())
 	l.rollTo(t, "1.37.2")
-	err = l.applyConfigTo([]string{"cp1"})
+	err := l.applyConfigTo([]string{"cp1"})
 	if want := "cp1 does not hold its current materials, and the config changes versions the cluster orders its nodes by, which it gets on trial; deliver its materials first with chalkctl config apply cp1 --materials from cluster files that keep the versions the nodes run"; err == nil || !strings.Contains(err.Error(), want) {
 		t.Fatalf("err = %v, want %q\n%s", err, want, l.ta.stdout)
 	}
@@ -438,26 +444,59 @@ func TestApplyConfigRolloutNeedsMaterialsFirst(t *testing.T) {
 // orders its nodes by therefore goes on trial without a --materials delivery first.
 func TestApplyConfigRolloutWithoutMaterials(t *testing.T) {
 	l := newRolloutLab(t)
-	declared, err := json.Marshal(&materials.Declarations{APIVersion: materials.APIVersion, Flavor: secretstest.Flavor})
-	if err != nil {
-		t.Fatal(err)
-	}
-	l.declarations = declared
-	images := map[string]string{}
-	for _, v := range []string{"cp-metal", "w-metal", "plain-metal"} {
-		images[v] = testUpgradeImage(t, v, "0.1.0")
-		if flavored(v) {
-			writeFile(t, filepath.Join(images[v], imagecontract.SecretsFile), string(declared))
-		}
-	}
-	l.useFleet(t, images)
-	l.useRelease(t, "1.37.1")
+	l.useDeclarations(t, &materials.Declarations{APIVersion: materials.APIVersion, Flavor: secretstest.Flavor})
 	l.rollTo(t, "1.37.2")
 	if err := l.applyConfigTo([]string{"cp1"}); err != nil {
 		t.Fatalf("%v\n%s", err, l.ta.stdout)
 	}
 	if got := l.nodes["cp1"].release(); got != "1.37.2" {
 		t.Errorf("cp1 runs the release %s", got)
+	}
+}
+
+// A node that runs the config gets no trial from the rollout's defaults, so a delivery brings the
+// materials that it lacks. A trial that --try asks for delivers config alone and is refused.
+func TestApplyConfigRolloutTrialBringsMaterials(t *testing.T) {
+	l := newRolloutLab(t)
+	l.useDeclarations(t, secretstest.Declarations())
+	names := []string{"cp1", "w1"}
+	if err := l.applyConfigTo(names, "--materials"); err != nil {
+		t.Fatalf("%v\n%s", err, l.ta.stdout)
+	}
+	l.editFleet(t, "metadata: {name: lab}\nspec:\n", "metadata: {name: lab}\nspec:\n  rollout: {trial: 5m}\n")
+	for _, tc := range []struct {
+		names, args []string
+		refusedBy   string
+	}{
+		{names: names[:1]},
+		{names: names[:1], args: []string{"--until", "deliver"}},
+		{names: names},
+		{names: names, args: []string{"--try", "5m"}, refusedBy: "cp1 does not hold its current materials; deliver them first with chalkctl config apply cp1 --materials"},
+	} {
+		for _, name := range names {
+			l.nodes[name].materials = nil
+		}
+		l.takeEvents()
+		err := l.applyConfigTo(tc.names, tc.args...)
+		var want []string
+		switch {
+		case tc.refusedBy != "":
+			if err == nil || !strings.Contains(err.Error(), tc.refusedBy) {
+				t.Errorf("config apply %q %q = %v, want %q", tc.names, tc.args, err, tc.refusedBy)
+			}
+		case err != nil:
+			t.Errorf("config apply %q %q: %v\n%s", tc.names, tc.args, err, l.ta.stdout)
+		default:
+			for _, name := range tc.names {
+				want = append(want, name+" config apply staged=false")
+				if n := l.nodes[name]; n.materials == nil || n.trial != nil {
+					t.Errorf("config apply %q %q: %s holds materials %v, trial %v", tc.names, tc.args, name, n.materials != nil, n.trial)
+				}
+			}
+		}
+		if got := deliveries(l.takeEvents()); !slices.Equal(got, want) {
+			t.Errorf("config apply %q %q: events %q, want %q", tc.names, tc.args, got, want)
+		}
 	}
 }
 

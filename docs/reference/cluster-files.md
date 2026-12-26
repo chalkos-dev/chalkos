@@ -479,7 +479,7 @@ for the pool's nodes:
 | Field | What chalkctl does with it |
 | --- | --- |
 | `maxUnavailable` | The default of `upgrade --max-unavailable`: the smallest of the run's nodes'. |
-| `trial` | The default of `config apply --try` when every node of the delivery has one: the shortest. |
+| `trial` | The default of `config apply --try` when every node of the delivery has one: the shortest. A node that runs the config already gets no trial, so the delivery also brings it the materials it lacks. |
 | `stopOnFailure` | chalkctl stops a run at its first failure, so `false` is refused. |
 | `allowDisruption` | Accepted; chalkctl does not read it yet. A pool allows disruption only where its cluster does too. |
 

@@ -550,19 +550,21 @@ func TestPlanDeliverRefreshesOneNode(t *testing.T) {
 	}
 }
 
-// TestPlanDeliverOneNodeWithoutARefresh covers a delivery to one given node that runs the config
-// and needs no refresh. The plan leaves out what the node runs, so it gets the delivery, which then
-// checks it.
-func TestPlanDeliverOneNodeWithoutARefresh(t *testing.T) {
-	l := newLab(t, "cp1", "w1")
-	l.nodes["w1"].config = "v2"
-	var out lines
-	e := l.engineOf(&out)
-	e.FrontEnd = refreshingFrontEnd{}
-	if _, err := e.Plan(context.Background(), Request{Kind: KindDeliver, Nodes: []string{"w1"}, All: l.names(), Until: UntilConfirm}); err != nil {
-		t.Fatal(err)
-	}
-	if n := e.nodes["w1"]; n == nil || n.refresh || n.runs != "" || n.version != "" {
-		t.Errorf("w1 planned as %+v, want it checked by its delivery", n)
+// TestPlanDeliverOneNodeThatRunsTheConfig covers a delivery to one given node that runs the config
+// and needs no refresh. It still gets the delivery, which checks it, except with --until deliver,
+// which only looks for a node to put on trial.
+func TestPlanDeliverOneNodeThatRunsTheConfig(t *testing.T) {
+	for _, until := range []Until{UntilConfirm, UntilDeliver} {
+		l := newLab(t, "cp1", "w1")
+		l.nodes["w1"].config = "v2"
+		var out lines
+		e := l.engineOf(&out)
+		e.FrontEnd = refreshingFrontEnd{}
+		if _, err := e.Plan(context.Background(), Request{Kind: KindDeliver, Nodes: []string{"w1"}, All: l.names(), Until: until}); err != nil {
+			t.Fatal(err)
+		}
+		if n := e.nodes["w1"]; n == nil || n.refresh != (until == UntilConfirm) || n.runs != "v2" || n.version != "v2" {
+			t.Errorf("until %s: w1 planned as %+v", until, n)
+		}
 	}
 }

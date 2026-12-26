@@ -76,7 +76,7 @@ type Request struct {
 	// boot. This is unrelated to the Record's Handover between a cluster's runs.
 	HandOver func(ctx context.Context, node string) error
 	// Try is the length of a delivery's trial. 0 applies the config for good, except that an
-	// ordered coordinator gets RolloutTrial.
+	// ordered coordinator gets RolloutTrial. A node that already runs the config gets no trial.
 	Try time.Duration
 	// NoConfirm leaves a delivery's trial unconfirmed.
 	NoConfirm bool
@@ -151,8 +151,8 @@ type FrontEnd interface {
 	// Progress returns a callback that receives how much of the image's total bytes was sent to
 	// node. It may return nil.
 	Progress(node string, total uint64) func(sent uint64)
-	// Version returns the version of the config that a delivery gives the node behind conn. A
-	// delivery to several nodes compares it with the version the node runs.
+	// Version returns the version of the config that a delivery gives the node behind conn. The
+	// engine compares it with the version the node runs.
 	Version(ctx context.Context, conn *client.Conn, node string) (string, error)
 	// Delivery builds the request that delivers the node its config. try is the trial that the
 	// engine sends with it. The front end also prints here what it shows before a delivery.
@@ -390,7 +390,8 @@ type node struct {
 	handedOver bool
 	// version is the config that a delivery gives the node, and runs is the config it runs.
 	version, runs string
-	// refresh is set if a Refresher asks for a delivery although the node already runs the config.
+	// refresh is set if the node gets a delivery although it already runs the config, because a
+	// Refresher asks for it or the run names only this node.
 	refresh bool
 	// first is set if an order entry with maxParallel 1 takes the node, in a flavor with a
 	// descriptor. A delivery holds such a node, puts its config on trial and confirms it before the

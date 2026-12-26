@@ -61,15 +61,6 @@ func (e *Engine) ensureCertificate(ctx context.Context, n *node) error {
 	if e.Renewer == nil {
 		return nil
 	}
-	// Some plans do not read the node's status, for example a delivery to one node. Read it here
-	// then.
-	if n.status == nil {
-		if err := e.call(ctx, n.name, flavor.Fetch(&n.status, func(conn *client.Conn) (*nodev1.StatusResponse, error) {
-			return conn.Status(ctx, &nodev1.StatusRequest{})
-		})); err != nil {
-			return err
-		}
-	}
 	var cert *nodev1.CertificateStatus
 	for _, c := range n.status.GetCertificates() {
 		if c.GetName() == client.NameNode {

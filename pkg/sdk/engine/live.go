@@ -48,6 +48,8 @@ func (e *Engine) deliverNode(ctx context.Context, n *node) (bool, error) {
 	// With a refresh, a node that already runs the config still gets a delivery.
 	refresh := !resume && n.runs != "" && n.runs == n.version && n.refresh
 	if resume || refresh {
+		// One delivery is enough, even if a later stage gives the node the same config.
+		n.refresh = false
 		// Deliver for good, because a node only accepts a trial of a config that changes something.
 		// The delivery may still restart the node's services, so a coordinator is held first.
 		if err := e.change(ctx); err != nil {
@@ -149,20 +151,6 @@ func (e *Engine) deliver(ctx context.Context, n *node, try time.Duration, noConf
 		defer cancel()
 		e.say("%s: delivering config %s on trial until %s", n.name, d.Version, deadline.UTC().Format(time.RFC3339))
 	}
-	// Record the version, so that a resume refuses another one. A run of one node needs this too,
-	// because its plan did not read the version. The intermediate config of a stage is left out,
-	// because it belongs to the plan.
-	patched := len(e.Patches(n.name)) > 0
-	e.mu.Lock()
-	if e.rec != nil && !patched {
-		if e.rec.Inputs.Documents == nil {
-			e.rec.Inputs.Documents = map[string]string{}
-		}
-		if _, ok := e.rec.Inputs.Documents[n.name]; !ok {
-			e.rec.Inputs.Documents[n.name] = d.Version
-		}
-	}
-	e.mu.Unlock()
 	if err := e.dispatch(ctx, n, Delivering, "ensure-delivered", &Expect{Version: d.Version}); err != nil {
 		return err
 	}
