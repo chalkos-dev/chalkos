@@ -152,8 +152,8 @@ each, and the CEL each expression sees.
 
 The image carries the descriptor as `/etc/chalkos/orchestration.json`, and its hooks as
 `/etc/chalkos/hooks.json`, once every check passed. The image's build runs each hook program's
-`Describe` in the build sandbox, then `chalkd orchestration check`. A misspelt argument or a fact a
-hook does not give fails the build and names the option:
+`Describe` in the build sandbox, then `chalkd orchestration check`. A misspelt argument, a role that
+`roles` does not declare or a fact a hook does not give fails the build and names the option:
 
 ```text
 $ nix build .#images.db-metal

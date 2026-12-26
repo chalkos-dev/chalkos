@@ -81,8 +81,9 @@ type Scenario struct {
 	APIVersion string `yaml:"apiVersion,omitempty" json:"apiVersion,omitempty"`
 	Kind       string `yaml:"kind,omitempty" json:"kind,omitempty"`
 	Name       string `yaml:"name,omitempty" json:"name,omitempty"`
-	// Bundle is the directory of the bundle under test, with its orchestration.json and hooks.json.
-	// Every image has this bundle, unless it sets its own.
+	// Bundle is the directory of the bundle under test, with its orchestration.json, its hooks.json
+	// and, for an image with managed materials, its secrets.json. Every image has this bundle,
+	// unless it sets its own.
 	Bundle string `yaml:"bundle,omitempty" json:"bundle,omitempty"`
 	// ModelFile is the file with the flavor's Model. Load reads it into Model. A Scenario built in
 	// Go sets Model directly.
@@ -470,14 +471,14 @@ func (sc *Scenario) Resolve(dir string) {
 // bundle has the files of a bundle, and what the scenario's checks need from them.
 type bundle struct {
 	orch, hooks []byte
-	// secrets is the image's secrets.json with the declarations for a rotation, or nil without one.
-	secrets []byte
-	table   *hook.Table
+	// decl are the declarations of the image's secrets.json, or nil without one.
+	decl  *materials.Declarations
+	table *hook.Table
 	// health are the descriptor's cluster health hooks.
 	health []string
 }
 
-// loadBundle reads the bundle from dir.
+// loadBundle reads the bundle from dir and refuses a descriptor that an image's build refuses.
 func loadBundle(dir string) (*bundle, error) {
 	b := &bundle{}
 	var err error
@@ -487,8 +488,14 @@ func loadBundle(dir string) (*bundle, error) {
 	if b.hooks, err = os.ReadFile(filepath.Join(dir, "hooks.json")); err != nil {
 		return nil, err
 	}
-	if b.secrets, err = os.ReadFile(filepath.Join(dir, "secrets.json")); err != nil && !errors.Is(err, fs.ErrNotExist) {
+	switch secrets, err := os.ReadFile(filepath.Join(dir, materials.File)); {
+	case errors.Is(err, fs.ErrNotExist):
+	case err != nil:
 		return nil, err
+	default:
+		if b.decl, err = materials.Decode(secrets); err != nil {
+			return nil, fmt.Errorf("%s: %w", dir, err)
+		}
 	}
 	if b.table, err = hook.ParseTable(b.hooks); err != nil {
 		return nil, fmt.Errorf("%s: %w", dir, err)
@@ -496,6 +503,13 @@ func loadBundle(dir string) (*bundle, error) {
 	loaded, err := orchestration.Load(b.orch, b.hooks)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", dir, err)
+	}
+	if problems := orchestration.Check(loaded, b.decl); len(problems) > 0 {
+		var lines []string
+		for _, p := range problems {
+			lines = append(lines, string(p))
+		}
+		return nil, fmt.Errorf("%s: %s", dir, strings.Join(lines, "\n"))
 	}
 	if d := loaded.Descriptor; d != nil && d.Health != nil {
 		for _, step := range d.Health.Cluster {
@@ -690,7 +704,7 @@ func (sc Scenario) world() (*world, error) {
 			}
 		case engine.KindDeliver, engine.KindRollback:
 		case KindRotate, KindBringUp:
-			if under.secrets == nil {
+			if under.decl == nil {
 				e.add(path+".kind", "a %s needs the bundle's secrets.json", r.Kind)
 			}
 		default:
