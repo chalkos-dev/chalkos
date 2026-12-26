@@ -289,11 +289,13 @@ func EndTrialHint(name string) string {
 // ConfirmTrial confirms the trial of config version on the node called name. Without a
 // confirmation, the node rolls back to previous. Each attempt uses a new connection, which proves
 // that a client can still reach the node. The node only confirms once it is healthy. Each attempt
-// is dispatched first.
+// is dispatched first. If the run record cannot be saved within confirmSaveTimeout, the attempt sends
+// nothing and the next one saves again. The first failed save prints a warning.
 //
 // The attempts end at deadline. This is the run's own estimate and falls before the node's
 // deadline. The node then rolls back by itself, and ConfirmTrial waits for that. An answer that
-// will not change on a retry ends the attempts at once.
+// will not change on a retry ends the attempts at once. So do a record that another writer changed,
+// a newer fence and a lapsed lease.
 //
 // late means that the deadline has passed but the node still accepts a confirmation. The attempts
 // then end after TrialEnd, and nothing is rolled back if they fail.
@@ -316,19 +318,35 @@ func (e *Engine) ConfirmTrial(ctx context.Context, name, version, previous strin
 		return e.rollbackTrial(ctx, name, version, previous, deadline, failure)
 	}
 	e.say("%s: waiting for a new connection and the node's health to confirm config %s", name, version)
+	// blocked is why the last attempt could not be dispatched, and last is the node's last answer.
 	var (
-		last     error
-		warnings []string
+		blocked, last error
+		warnings      []string
 	)
-	permanent := false
-	err := poll.Until(ctx, "", time.Until(until), e.poll(), func(ctx context.Context) error {
+	permanent, warned := false, false
+	run := ctx
+	err := poll.Until(run, "", time.Until(until), e.poll(), func(ctx context.Context) error {
 		if err := e.dispatch(ctx, e.runNode(name), Confirming, "ensure-confirmed", &Expect{Version: version}); err != nil {
-			if ctx.Err() != nil {
+			// The run was stopped, or the deadline cut the attempt off. A save that was cut off says
+			// nothing about the store. The last attempt often ends like this, because it starts at the
+			// deadline. The reason from before, such as the node's last answer, then says more.
+			if run.Err() != nil || poll.CutOff(ctx) && !errors.Is(err, ErrConflict) {
+				return err
+			}
+			blocked = err
+			// A store that failed or did not answer may work again. The other errors do not pass.
+			if _, unsaved := errors.AsType[*saveError](err); unsaved && !errors.Is(err, ErrConflict) {
+				if !warned {
+					warned = true
+					e.warn("%s: %v; trying again until %s, because the node is asked to confirm config %s only once the record is saved",
+						name, err, until.UTC().Format(time.RFC3339), version)
+				}
 				return err
 			}
 			permanent = true
 			return poll.Permanent{Err: err}
 		}
+		blocked = nil
 		var err error
 		warnings, err = e.confirmOnce(ctx, name, version, time.Until(until))
 		if err != nil && (last == nil || !cutShort(err)) {
@@ -358,11 +376,12 @@ func (e *Engine) ConfirmTrial(ctx context.Context, name, version, previous strin
 	case ctx.Err() != nil:
 		return &flavor.NodeError{Node: name, Err: fmt.Errorf("%w; %s runs config %s on trial until %s; %s", err, name, version, deadline.UTC().Format(time.RFC3339), EndTrialHint(name)), Named: true}
 	}
-	failure := &flavor.NodeError{Node: name, Err: fmt.Errorf("config %s was not confirmed within its trial: %w", version, cmp.Or(last, err))}
+	cause := cmp.Or(blocked, last, err)
+	failure := &flavor.NodeError{Node: name, Err: fmt.Errorf("config %s was not confirmed within its trial: %w", version, cause)}
 	switch {
 	// If the node cannot read the trial record, its error already names the remedy. Neither the
 	// deadline nor a confirmation changes that.
-	case late, unreadableTrial(cmp.Or(last, err)):
+	case late, unreadableTrial(cause):
 		return failure
 	case permanent:
 		return fmt.Errorf("%w; it rolls back at %s unless confirmed; %s", failure, deadline.UTC().Format(time.RFC3339), EndTrialHint(name))

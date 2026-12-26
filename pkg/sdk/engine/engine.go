@@ -268,6 +268,9 @@ type Engine struct {
 	mu      sync.Mutex
 	rec     *Record
 	version string
+	// failedSaves are the forms of the records whose saves failed since the last one that
+	// succeeded, as keptForm returns them. The store may have kept one of these records.
+	failedSaves []string
 	// at is the index of the current stage in the record's plan, wave is the index of its next
 	// wave, and ran counts the waves the run has run. planners holds, for each stage, the
 	// descriptor policy whose plan hook returned it. It is nil for a stage of the run's own kind or
@@ -702,20 +705,80 @@ func (e *Engine) decidedInputs(rec *Record) {
 	}
 }
 
-// save saves the record.
+// saveError is the error of a save that failed. The store may have kept the record all the same, for
+// example if only its answer was lost.
+type saveError struct{ err error }
+
+func (e *saveError) Error() string { return "save the run record: " + e.err.Error() }
+func (e *saveError) Unwrap() error { return e.err }
+
+// save saves the record. If the store returns an error, save returns a *saveError.
 func (e *Engine) save(ctx context.Context) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	return e.saveLocked(ctx)
+}
+
+// saveLocked is save for a caller that holds the record's lock.
+func (e *Engine) saveLocked(ctx context.Context) error {
 	if e.rec == nil {
 		return nil
 	}
 	e.rec.Updated = time.Now().UTC()
 	version, err := e.store().Save(ctx, e.rec, e.version)
 	if err != nil {
-		return fmt.Errorf("save the run record: %w", err)
+		if form, ferr := keptForm(e.rec); ferr == nil {
+			e.failedSaves = append(e.failedSaves, form)
+		}
+		return &saveError{err}
 	}
-	e.version = version
+	e.version, e.failedSaves = version, nil
 	return nil
+}
+
+// confirmSaveTimeout limits the saves of one attempt to confirm a trial, so that a store that does
+// not answer cannot use up the trial. confirmSaves is how many saves an attempt makes at most.
+const (
+	confirmSaveTimeout = 10 * time.Second
+	confirmSaves       = 3
+)
+
+// saveOverOwn is save for a confirmation, which has to survive a lost answer of the store. The
+// store then has a newer version than the run knows, and the next save conflicts with it.
+//
+// On a conflict, saveOverOwn reads the stored record. If it is the record of a failed save of this
+// run, with the run's fence and without any change by another writer, nothing is lost by replacing
+// it. saveOverOwn then takes over its version and saves again, because only a save that succeeded
+// allows the confirmation. If the stored record is another writer's, the error wraps ErrConflict.
+// If it cannot be read, or if every save conflicted with the run's own record, the error does not
+// wrap ErrConflict, and the next attempt checks again.
+//
+// Only confirmations do this. After a lost answer, any other save of the run still fails with
+// ErrConflict until a confirmation has saved, for example the dispatch of another node in the same
+// wave or the save of the run's end.
+func (e *Engine) saveOverOwn(ctx context.Context) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	ctx, cancel := context.WithTimeout(ctx, confirmSaveTimeout)
+	defer cancel()
+	for range confirmSaves {
+		err := e.saveLocked(ctx)
+		if !errors.Is(err, ErrConflict) {
+			return err
+		}
+		stored, version, lerr := e.store().Load(ctx)
+		if lerr != nil {
+			return &saveError{fmt.Errorf("%v; reading it again failed: %w", errors.Unwrap(err), lerr)}
+		}
+		if stored == nil {
+			return err
+		}
+		if form, ferr := keptForm(stored); ferr != nil || !slices.Contains(e.failedSaves, form) {
+			return err
+		}
+		e.version = version
+	}
+	return &saveError{fmt.Errorf("the store kept the record %d times but answered with a conflict", confirmSaves)}
 }
 
 // nodeRecord returns the node's record in the run's current stage, or else in the last stage of the
@@ -873,7 +936,12 @@ func (e *Engine) dispatch(ctx context.Context, n *node, state NodeState, step st
 		r.State, r.Step, r.Held, r.Dispatched, r.Expect = state, step, n.held, time.Now().UTC(), expect
 	}
 	e.mu.Unlock()
-	if err := e.save(ctx); err != nil {
+	save := e.save
+	// A confirmation cannot wait for a resume, because the node rolls back at the trial's deadline.
+	if state == Confirming {
+		save = e.saveOverOwn
+	}
+	if err := save(ctx); err != nil {
 		return err
 	}
 	return e.allowed(ctx)

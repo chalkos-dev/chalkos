@@ -593,6 +593,10 @@ new image's boot finds it.
 [The health check decides whether a counted boot is good](boot-and-rollback.md#the-health-check-decides-whether-a-counted-boot-is-good)
 lists what the check requires.
 
+A run saves its record before each attempt, and asks the node only once the record is saved. When a
+save fails, for example because the disk is full, chalkctl warns once and tries again until the
+deadline. A record that another command changed ends the attempts at once.
+
 A unit that failed before the trial keeps the node from confirming as well. The check leaves out
 the units the image lists in
 [`chalkos.upgrade.healthIgnoreUnits`](../../reference/image-options.md#chalkosupgradehealthignoreunits)

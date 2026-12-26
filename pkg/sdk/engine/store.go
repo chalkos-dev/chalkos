@@ -26,6 +26,11 @@ type Store interface {
 	Load(ctx context.Context) (rec *Record, version string, err error)
 	// Save stores rec and returns the new version. If the stored version is no longer version, it
 	// stores nothing and the error wraps ErrConflict.
+	//
+	// After any other error, the record may be stored or not. The engine recognises a stored record
+	// of its own by its content. A store may therefore cut the record's times, to whole seconds at
+	// most, and rewrite its free text, as RunStore in the package kube redacts it. It keeps
+	// everything else as it is.
 	Save(ctx context.Context, rec *Record, version string) (string, error)
 	// Trail appends e to the run's trail.
 	Trail(ctx context.Context, e TrailEntry) error
@@ -33,6 +38,56 @@ type Store interface {
 
 // ErrConflict is the error of Save if the record has changed since it was loaded.
 var ErrConflict = errors.New("the run record changed since it was loaded")
+
+// keptForm returns the hash of what every Store keeps of rec, so that a stored record can be
+// compared with one that was saved. It leaves out what a Store may change: fractions of seconds and
+// free text. rec is not changed. The free text is what RunStore.redacted in the package kube
+// redacts. A new one belongs in both.
+func keptForm(rec *Record) (string, error) {
+	data, err := json.Marshal(rec)
+	if err != nil {
+		return "", err
+	}
+	var kept Record
+	if err := json.Unmarshal(data, &kept); err != nil {
+		return "", err
+	}
+	times := []*time.Time{&kept.Started, &kept.Updated}
+	texts := []*string{&kept.Reason, &kept.Degraded, &kept.Trail.Last}
+	for i := range kept.Open {
+		texts = append(texts, &kept.Open[i])
+	}
+	for i := range kept.Resumes {
+		times = append(times, &kept.Resumes[i].At)
+	}
+	if h := kept.Handover; h != nil {
+		times = append(times, &h.At)
+	}
+	if h := kept.Health; h != nil {
+		times, texts = append(times, &h.Since), append(texts, &h.Reason, &h.Message)
+	}
+	for _, stage := range kept.Plan {
+		for _, nr := range stage.Nodes {
+			if nr == nil {
+				continue
+			}
+			times, texts = append(times, &nr.Dispatched), append(texts, &nr.Error)
+			if nr.Trial != nil {
+				times = append(times, &nr.Trial.Deadline)
+			}
+		}
+	}
+	for _, at := range times {
+		*at = at.UTC().Truncate(time.Second)
+	}
+	for _, text := range texts {
+		*text = ""
+	}
+	if data, err = json.Marshal(kept); err != nil {
+		return "", err
+	}
+	return version(data), nil
+}
 
 // TrailEntry is a line of a run's trail.
 type TrailEntry struct {
