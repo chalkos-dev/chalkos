@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+	"unicode"
 
 	"filippo.io/age"
 	"filippo.io/age/plugin"
@@ -52,7 +53,7 @@ func bootstrapCANewCommand() *cobra.Command {
 		Example: bootstrapCANewExample,
 		Args:    cli.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return bootstrapCANew(cmd.OutOrStdout(), cmd.ErrOrStderr(), name, out, recipients)
+			return bootstrapCANew(cmd.Context(), cmd.OutOrStdout(), cmd.ErrOrStderr(), name, out, recipients)
 		},
 	}
 	fs := cmd.Flags()
@@ -62,14 +63,14 @@ func bootstrapCANewCommand() *cobra.Command {
 	return cmd
 }
 
-func bootstrapCANew(stdout, stderr io.Writer, name, out string, recipients []string) error {
+func bootstrapCANew(ctx context.Context, stdout, stderr io.Writer, name, out string, recipients []string) error {
 	if name == "" {
 		return cli.Usagef("bootstrap-ca new needs --name, the CA's common name")
 	}
 	if len(recipients) == 0 {
 		return cli.Usagef("bootstrap-ca new needs --recipient, whom the CA's key is encrypted to")
 	}
-	parsed, err := ageRecipients(stderr, recipients)
+	parsed, err := ageRecipients(ctx, stderr, recipients)
 	if err != nil {
 		return err
 	}
@@ -201,17 +202,17 @@ func readCAKey(ctx context.Context, stderr io.Writer, path string, identities []
 // for identities where SOPS does.
 func ageIdentities(ctx context.Context, stderr io.Writer, files []string) ([]age.Identity, error) {
 	return agefile.Lookup{
-		UI:         pluginUI(stderr),
+		UI:         pluginUI(ctx, stderr),
 		Passphrase: passphrase,
 		Warn:       func(err error) { fmt.Fprintf(stderr, "chalkbuild: warning: skipping %v\n", err) },
 		Legacy:     func(w string) { fmt.Fprintf(stderr, "chalkbuild: warning: %s\n", w) },
 	}.Identities(ctx, files)
 }
 
-func ageRecipients(stderr io.Writer, recipients []string) ([]age.Recipient, error) {
+func ageRecipients(ctx context.Context, stderr io.Writer, recipients []string) ([]age.Recipient, error) {
 	parsed := make([]age.Recipient, 0, len(recipients))
 	for _, r := range recipients {
-		rec, err := agefile.ParseRecipient(r, pluginUI(stderr))
+		rec, err := agefile.ParseRecipient(r, pluginUI(ctx, stderr))
 		if err != nil {
 			return nil, err
 		}
@@ -220,12 +221,53 @@ func ageRecipients(stderr io.Writer, recipients []string) ([]age.Recipient, erro
 	return parsed, nil
 }
 
-func pluginUI(stderr io.Writer) *plugin.ClientUI {
-	return plugin.NewTerminalUI(func(format string, v ...any) {
-		fmt.Fprintf(stderr, "chalkbuild: "+format+"\n", v...)
-	}, func(format string, v ...any) {
+// pluginUI lets an age plugin talk to the user on the terminal. age's own UI turns the echo off to
+// ask for a secret, such as the PIN of a hardware key, or for Enter, and then waits even when ctx
+// has ended. cli.ReadSecret asks for these two instead, unless there is no /dev/tty: age then asks on
+// standard input. At age's other prompts Ctrl-C is a key, which ends them.
+func pluginUI(ctx context.Context, stderr io.Writer) *plugin.ClientUI {
+	warn := func(format string, v ...any) {
 		fmt.Fprintf(stderr, "chalkbuild: warning: "+format+"\n", v...)
-	})
+	}
+	ui := plugin.NewTerminalUI(func(format string, v ...any) {
+		fmt.Fprintf(stderr, "chalkbuild: "+format+"\n", v...)
+	}, warn)
+	ask := func(name, prompt string) (string, error) {
+		// The prompt comes from the plugin and must not control the terminal.
+		printable := strings.Map(func(r rune) rune {
+			if unicode.IsControl(r) {
+				return unicode.ReplacementChar
+			}
+			return r
+		}, prompt)
+		answer, err := cli.ReadSecret(ctx, printable+" ")
+		if err != nil && !errors.Is(err, cli.ErrNoTerminal) {
+			warn("could not read value for age-plugin-%s: %v", name, err)
+		}
+		return string(answer), err
+	}
+	requestValue, confirm := ui.RequestValue, ui.Confirm
+	ui.RequestValue = func(name, prompt string, secret bool) (string, error) {
+		if !secret {
+			return requestValue(name, prompt, secret)
+		}
+		answer, err := ask(name, prompt)
+		if errors.Is(err, cli.ErrNoTerminal) {
+			return requestValue(name, prompt, secret)
+		}
+		return answer, err
+	}
+	ui.Confirm = func(name, prompt, yes, no string) (choseYes bool, err error) {
+		if no != "" {
+			return confirm(name, prompt, yes, no)
+		}
+		_, err = ask(name, fmt.Sprintf("%s (press enter for %q)", prompt, yes))
+		if errors.Is(err, cli.ErrNoTerminal) {
+			return confirm(name, prompt, yes, no)
+		}
+		return err == nil, err
+	}
+	return ui
 }
 
 // passphrase asks for the passphrase of the SSH key file on the terminal.

@@ -206,7 +206,7 @@ func (a *app) askLine(ctx context.Context, prompt string) (string, error) {
 			err = nil
 		}
 		return line, err
-	}, func() {})
+	})
 	if errors.Is(err, cli.ErrInterrupted) {
 		fmt.Fprintln(a.stderr)
 	}
