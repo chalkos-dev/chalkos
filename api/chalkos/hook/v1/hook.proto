@@ -4,12 +4,10 @@ syntax = "proto3";
 // program.
 //
 // A hook is a gate, an action, a facts or health check, or a plan step in the flavor's
-// orchestration descriptor. There are two kinds, and both describe themselves with a Description:
-//
-//   - Built-in hooks are written in Go in chalkd's flavor plugin and run in chalkd's own process.
-//   - Hook programs are shipped by the image. chalkd runs one process per call in a transient
-//     systemd unit. It writes a ProgramRequest as JSON to the program's standard input and reads one
-//     ProgramResponse from its standard output.
+// orchestration descriptor. The image ships it in a program, which describes its hooks with a
+// Description. chalkd runs one process per call in a transient systemd unit. It writes a
+// ProgramRequest as JSON to the program's standard input and reads one ProgramResponse from its
+// standard output.
 package chalkos.hook.v1;
 
 import "chalkos/node/v1/node.proto";
@@ -19,9 +17,9 @@ import "google/protobuf/timestamp.proto";
 
 option go_package = "github.com/chalkos-dev/chalkos/pkg/api/hook/v1;hookv1";
 
-// HookService runs the hooks of the image's flavor, both the Go hooks built into chalkd's flavor
-// plugin and the hook programs the image ships. chalkctl and the chalkos controller use it to drive
-// flavor behaviour, so neither links flavor code. NodeService.Contract lists the hooks.
+// HookService runs the hooks of the image's flavor, which are programs the image ships. chalkctl
+// and the chalkos controller use it to drive flavor behaviour, so neither links flavor code.
+// NodeService.Contract lists the hooks.
 service HookService {
   // Run runs one hook once. A long hook answers RESULT_RETRY with a delay until it is done.
   //
@@ -138,8 +136,8 @@ message ProgramResponse {
   }
 }
 
-// The interface of a set of hooks, generated from their own code. A program answers METHOD_DESCRIBE
-// with it, and `chalkd hooks describe` prints it for chalkd's built-in hooks.
+// The interface of a program's hooks, generated from their own code. The program answers
+// METHOD_DESCRIBE with it.
 message Description {
   repeated string api_versions = 1;
   repeated HookSchema hooks = 2;

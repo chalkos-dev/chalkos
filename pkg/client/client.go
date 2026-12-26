@@ -320,8 +320,8 @@ func answered(ce *connect.Error) bool {
 	return ce.IsRemote() && ce.Unwrap() == nil
 }
 
-// RPC returns the client for the node's other services, such as a flavor's. Pass it to connect's
-// generated New…Client. It uses the same connections and checks.
+// RPC returns the client for HookService, which chalkd serves beside NodeService. Pass it to
+// hookv1connect.NewHookServiceClient. It uses the same connections and checks.
 func (c *Conn) RPC() *connect.Client { return c.rpc }
 
 // dialTLS connects to the node and runs the TLS handshake with the transport's cfg. It keeps the

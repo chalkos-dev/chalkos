@@ -9,8 +9,8 @@ This page is for authors of clients of the node API, the API chalkd serves on ev
 readers want [chalkctl](cli/chalkctl.md), its client, instead. chalkd serves the API on TCP port
 50000 over TLS, as a Connect service that also answers gRPC and gRPC-Web.
 
-Beside NodeService, which every image serves, chalkd serves the API of a flavor whose program
-adds one.
+On every image, chalkd serves two services: NodeService, and HookService, which runs the hooks of
+the image's flavor.
 
 Each method names the modes it is available in and the least role it needs, which
 [Roles and credentials](access.md) explains, followed by its request and response messages. The
@@ -26,7 +26,8 @@ The definition is `api/chalkos/node/v1/node.proto`, package `chalkos.node.v1`.
 NodeService is the API chalkd serves on each node. Each method's comment says in which modes it
 is available: maintenance mode, normal mode or both. It also names the least role a client
 certificate needs to call it: reader, operator or admin. Each role may also call what the roles
-before it may. A flavor's program may serve its own API beside this one.
+before it may. Beside NodeService, chalkd serves HookService, which runs the hooks of the image's
+flavor.
 
 chalkd also serves the API without TLS to the console on the machine's screen, through the socket
 /run/chalkd/console.sock, which only root can reach. The console has no certificate. Each
@@ -56,9 +57,9 @@ call has begun changing the node, it finishes. An Upgrade is checked once more b
 activates the image it wrote; if it is refused then, the image stays staged.
 
 These calls are fenced: ApplyConfig, ConfirmConfig, RollbackConfig, ResetVolume, Reboot,
-Shutdown, Upgrade, ActivateImage, RollbackImage, Fence, and those calls of the flavor services
-that change the cluster, as each says. Reads, an ApplyConfig dry run, calls in maintenance mode
-and calls from the console are never fenced.
+Shutdown, Upgrade, ActivateImage, DeactivateImage, RollbackImage, UpdateTrust, Fence, and
+HookService.Run for a write hook or for any hook of the staged image. Other reads, an ApplyConfig
+dry run, calls in maintenance mode and calls from the console are never fenced.
 
 ### Info { #method-info }
 
@@ -312,10 +313,10 @@ No fields.
 ### Status { #method-status }
 
 Status reports the state of an installed node: its config versions, storage, failed units,
-certificates, trust, clock, boot and outputs. Each flavor reports its own state in its
-service's Status. If the node cannot read a section, it leaves it empty, names it in
-StatusResponse.errors and still returns the others. Available in normal mode to readers. The
-console may call it.
+certificates, trust, clock, boot and outputs. A flavor reports its own state through its
+status hooks, which HookService runs. If the node cannot read a section, it leaves it empty,
+names it in StatusResponse.errors and still returns the others. Available in normal mode to
+readers. The console may call it.
 
 Request: StatusRequest. Response: StatusResponse.
 
@@ -592,7 +593,7 @@ refusal names the rule. The config it replaces becomes the previous one, so a se
 undoes the first.
 
 Only the config documents are rolled back. The cluster CAs, the node certificate and the
-flavor's payloads stay as they are. An image installed by an upgrade starts without a previous
+node's materials stay as they are. An image installed by an upgrade starts without a previous
 config.
 
 During a trial it accepts only the version from before the trial, ConfigTrial.previous_version.
@@ -672,9 +673,8 @@ The response of RollbackImage.
 ConfirmConfig ends the trial of a config that ApplyConfig delivered with try, and the node
 keeps the config from then on. Available in normal mode to admins.
 
-The node must be healthy, as the health check of a boot defines it: chalkd serves, the image's
-flavor finds its services healthy, and no unit of the boot failed except those the image
-ignores.
+The node must be healthy, as the health check of a boot defines it. BootHealth.healthy lists
+what it checks.
 
 A confirmation also writes what the trial's delivery held back until then: the config slot of
 the image staged in the inactive slot, or the pending config that the config on trial replaces.
@@ -916,7 +916,7 @@ The health of the boot a node runs.
 
 | Field | Type | Description |
 | ----- | ---- | ----------- |
-| `healthy` | bool | Whether the node passes a boot's health check. chalkd must serve. If the image's flavor has its own check, that check decides the rest. Otherwise the config must be applied, and no unit of the boot may have failed except those the image ignores. |
+| `healthy` | bool | Whether the node passes a boot's health check. chalkd must serve, the config must be applied, and no unit of the boot may have failed except those the image ignores. The units the image requires must be active, and each node health hook of the image's flavor must answer OK. |
 | `error` | string | Why the node is not healthy; empty when it is. |
 | `settled` | bool | Whether the boot has settled. That means systemd has finished starting (running or degraded) and the image's health timeout has passed since. The health timeout is the time a counted boot has to become healthy. Before the boot settles, the image's flavor may still be starting. A boot that is unhealthy after it settled is likely to stay so. A client should stop waiting only once the boot stays unhealthy for a while, because a single check of the flavor's services may fail on a healthy node. |
 
@@ -1635,9 +1635,9 @@ The definition is `api/chalkos/hook/v1/hook.proto`, package `chalkos.hook.v1`.
 
 ## HookService { #hookservice }
 
-HookService runs the hooks of the image's flavor, both the Go hooks built into chalkd's flavor
-plugin and the hook programs the image ships. chalkctl and the chalkos controller use it to drive
-flavor behaviour, so neither links flavor code. NodeService.Contract lists the hooks.
+HookService runs the hooks of the image's flavor, which are programs the image ships. chalkctl
+and the chalkos controller use it to drive flavor behaviour, so neither links flavor code.
+NodeService.Contract lists the hooks.
 
 ### Run { #hook-method-run }
 
@@ -1695,8 +1695,8 @@ These messages are held by fields of other messages.
 
 ### Description { #hook-message-description }
 
-The interface of a set of hooks, generated from their own code. A program answers METHOD_DESCRIBE
-with it, and `chalkd hooks describe` prints it for chalkd's built-in hooks.
+The interface of a program's hooks, generated from their own code. The program answers
+METHOD_DESCRIBE with it.
 
 | Field | Type | Description |
 | ----- | ---- | ----------- |

@@ -9,8 +9,8 @@ This page is for authors of clients of the node API, the API chalkd serves on ev
 readers want [chalkctl](cli/chalkctl.md), its client, instead. chalkd serves the API on TCP port
 50000 over TLS, as a Connect service that also answers gRPC and gRPC-Web.
 
-Beside NodeService, which every image serves, chalkd serves the API of a flavor whose program
-adds one.
+On every image, chalkd serves two services: NodeService, and HookService, which runs the hooks of
+the image's flavor.
 
 Each method names the modes it is available in and the least role it needs, which
 [Roles and credentials](access.md) explains, followed by its request and response messages. The

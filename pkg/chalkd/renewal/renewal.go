@@ -1,5 +1,5 @@
 // Package renewal renews one or more certificates when they are due. chalkd uses it for the node
-// certificate, and flavors for their own.
+// certificate, and a flavor's own programs use it for theirs.
 package renewal
 
 import (

@@ -217,3 +217,28 @@ func runChalkd(t *testing.T, stdin string, args ...string) (int, string, string)
 	root.SetErr(&stderr)
 	return chalkd.Execute(root), stdout.String(), stderr.String()
 }
+
+// The check reads only a program's answer to METHOD_DESCRIBE: a ProgramResponse with a description.
+func TestOrchestrationCheckRefusesOtherDescriptions(t *testing.T) {
+	description, err := protojson.Marshal(hook.Describe(hook.Read("quorum", func(context.Context, hook.Call, quorumArgs) hook.Result[hook.None] {
+		return hook.OK(hook.None{}, "")
+	})))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, tc := range map[string]struct{ data, want string }{
+		"a bare Description": {string(description), "describe-0.json holds no response of a hook program"},
+		"an empty response":  {"{}", "describe-0.json holds no description"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := orchestrationDir(t, `{"excluding": "target.name"}`)
+			if err := os.WriteFile(filepath.Join(dir, "describe-0.json"), []byte(tc.data), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			status, _, errOut := runChalkd(t, "", "orchestration", "check", "--flavor", "acmedb", "--hooks", filepath.Join(dir, "spec.json"), "--out", filepath.Join(dir, "out"), filepath.Join(dir, "descriptor.json"))
+			if status == 0 || !strings.Contains(errOut, tc.want) {
+				t.Errorf("exit %d: %s, want %q", status, errOut, tc.want)
+			}
+		})
+	}
+}

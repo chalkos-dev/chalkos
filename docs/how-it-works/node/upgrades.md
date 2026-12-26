@@ -290,8 +290,8 @@ starting it and the image's health timeout passed, chalkctl stops when the boot 
 a minute. A check that fails once, such as a health hook that answered late, does not stop
 it, and a healthy look starts the minute over. systemd-boot counts the new entry's tries, and the
 health check blesses the entry once the boot is good. A boot is good when chalkd serves, the
-flavor's plugin or the common checks of the config and the boot's units pass, and then each node
-health hook of the image's descriptor answers `OK`, in this order.
+config is applied and no unit of the boot failed, the units the image requires are active, and each
+node health hook of the image's descriptor answers `OK`, in this order.
 [Boot, health and rollback](boot-and-rollback.md) explains the counted tries, the health check,
 the blessed boot and the fallback.
 

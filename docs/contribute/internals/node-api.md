@@ -1,6 +1,6 @@
 ---
 title: "The node API in code"
-description: "Where the node API is defined, how chalkd serves it and a flavor's API, and where their permissions live"
+description: "Where the node API is defined, how chalkd serves it, and where its permissions live"
 ---
 
 # The node API in code
@@ -89,9 +89,9 @@ changes nothing. The authoriser keeps the newest token in memory, next to the fi
 check on the call's context. A handler calls it once it holds the lock that serialises its changes:
 
 ```go
-func (p *Plugin) Backup(ctx context.Context, req *acmedbv1.BackupRequest) (*acmedbv1.BackupResponse, error) {
-	p.node.Changes().Lock()
-	defer p.node.Changes().Unlock()
+func (s *Server) RollbackConfig(ctx context.Context, req *nodev1.RollbackConfigRequest) (*nodev1.RollbackConfigResponse, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	if err := rpc.FenceStill(ctx); err != nil {
 		return nil, err // STALE_FENCE, or FENCE_REQUIRED for a call admitted without a token
 	}
@@ -111,17 +111,13 @@ fence was raised while it waited.
 A call that waited while the console cleared the fence passes the check, and chalkd does not store
 its token again: the node holds no fence until the next call that carries one.
 
-A flavor's method that waits for minutes, such as a drain of the node's workloads, checks the token
-before each round of work. A drain whose executor was replaced then stops with `STALE_FENCE` and
-leaves the node as the last round left it.
-
 ### Fences are per node
 
 Each node keeps its own fence, and nothing spreads a token from one node to another. An executor
 fences, before it acts, every node it may act through and every node its cluster-level effects
-reach: for a flavor with coordinators, every coordinator it may send a hook call or a flavor's
-method to, and every node whose membership or workloads those calls change. A node it never fenced still
-admits the older executor.
+reach: for a flavor with coordinators, every coordinator it may send a hook call to, and every node
+whose membership or workloads those calls change. A node it never fenced still admits the older
+executor.
 
 ### A fence nobody can satisfy
 

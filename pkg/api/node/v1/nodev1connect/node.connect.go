@@ -315,10 +315,10 @@ type NodeServiceClient interface {
 	// disk. Available in normal mode to admins.
 	ResetVolume(context.Context, *v1.ResetVolumeRequest) (*v1.ResetVolumeResponse, error)
 	// Status reports the state of an installed node: its config versions, storage, failed units,
-	// certificates, trust, clock, boot and outputs. Each flavor reports its own state in its
-	// service's Status. If the node cannot read a section, it leaves it empty, names it in
-	// StatusResponse.errors and still returns the others. Available in normal mode to readers. The
-	// console may call it.
+	// certificates, trust, clock, boot and outputs. A flavor reports its own state through its
+	// status hooks, which HookService runs. If the node cannot read a section, it leaves it empty,
+	// names it in StatusResponse.errors and still returns the others. Available in normal mode to
+	// readers. The console may call it.
 	Status(context.Context, *v1.StatusRequest) (*v1.StatusResponse, error)
 	// Logs streams the journal of the current boot, or of one unit in it. Available in maintenance
 	// and normal mode to readers. The console may call it.
@@ -396,7 +396,7 @@ type NodeServiceClient interface {
 	// undoes the first.
 	//
 	// Only the config documents are rolled back. The cluster CAs, the node certificate and the
-	// flavor's payloads stay as they are. An image installed by an upgrade starts without a previous
+	// node's materials stay as they are. An image installed by an upgrade starts without a previous
 	// config.
 	//
 	// During a trial it accepts only the version from before the trial, ConfigTrial.previous_version.
@@ -427,9 +427,8 @@ type NodeServiceClient interface {
 	// ConfirmConfig ends the trial of a config that ApplyConfig delivered with try, and the node
 	// keeps the config from then on. Available in normal mode to admins.
 	//
-	// The node must be healthy, as the health check of a boot defines it: chalkd serves, the image's
-	// flavor finds its services healthy, and no unit of the boot failed except those the image
-	// ignores.
+	// The node must be healthy, as the health check of a boot defines it. BootHealth.healthy lists
+	// what it checks.
 	//
 	// A confirmation also writes what the trial's delivery held back until then: the config slot of
 	// the image staged in the inactive slot, or the pending config that the config on trial replaces.
@@ -678,10 +677,10 @@ type NodeServiceHandler interface {
 	// disk. Available in normal mode to admins.
 	ResetVolume(context.Context, *v1.ResetVolumeRequest) (*v1.ResetVolumeResponse, error)
 	// Status reports the state of an installed node: its config versions, storage, failed units,
-	// certificates, trust, clock, boot and outputs. Each flavor reports its own state in its
-	// service's Status. If the node cannot read a section, it leaves it empty, names it in
-	// StatusResponse.errors and still returns the others. Available in normal mode to readers. The
-	// console may call it.
+	// certificates, trust, clock, boot and outputs. A flavor reports its own state through its
+	// status hooks, which HookService runs. If the node cannot read a section, it leaves it empty,
+	// names it in StatusResponse.errors and still returns the others. Available in normal mode to
+	// readers. The console may call it.
 	Status(context.Context, *v1.StatusRequest) (*v1.StatusResponse, error)
 	// Logs streams the journal of the current boot, or of one unit in it. Available in maintenance
 	// and normal mode to readers. The console may call it.
@@ -759,7 +758,7 @@ type NodeServiceHandler interface {
 	// undoes the first.
 	//
 	// Only the config documents are rolled back. The cluster CAs, the node certificate and the
-	// flavor's payloads stay as they are. An image installed by an upgrade starts without a previous
+	// node's materials stay as they are. An image installed by an upgrade starts without a previous
 	// config.
 	//
 	// During a trial it accepts only the version from before the trial, ConfigTrial.previous_version.
@@ -790,9 +789,8 @@ type NodeServiceHandler interface {
 	// ConfirmConfig ends the trial of a config that ApplyConfig delivered with try, and the node
 	// keeps the config from then on. Available in normal mode to admins.
 	//
-	// The node must be healthy, as the health check of a boot defines it: chalkd serves, the image's
-	// flavor finds its services healthy, and no unit of the boot failed except those the image
-	// ignores.
+	// The node must be healthy, as the health check of a boot defines it. BootHealth.healthy lists
+	// what it checks.
 	//
 	// A confirmation also writes what the trial's delivery held back until then: the config slot of
 	// the image staged in the inactive slot, or the pending config that the config on trial replaces.

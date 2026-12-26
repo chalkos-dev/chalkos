@@ -8,12 +8,10 @@
 // program.
 //
 // A hook is a gate, an action, a facts or health check, or a plan step in the flavor's
-// orchestration descriptor. There are two kinds, and both describe themselves with a Description:
-//
-//   - Built-in hooks are written in Go in chalkd's flavor plugin and run in chalkd's own process.
-//   - Hook programs are shipped by the image. chalkd runs one process per call in a transient
-//     systemd unit. It writes a ProgramRequest as JSON to the program's standard input and reads one
-//     ProgramResponse from its standard output.
+// orchestration descriptor. The image ships it in a program, which describes its hooks with a
+// Description. chalkd runs one process per call in a transient systemd unit. It writes a
+// ProgramRequest as JSON to the program's standard input and reads one ProgramResponse from its
+// standard output.
 
 package hookv1
 
@@ -694,8 +692,8 @@ func (*ProgramResponse_Run) isProgramResponse_Response() {}
 
 func (*ProgramResponse_Description) isProgramResponse_Response() {}
 
-// The interface of a set of hooks, generated from their own code. A program answers METHOD_DESCRIBE
-// with it, and `chalkd hooks describe` prints it for chalkd's built-in hooks.
+// The interface of a program's hooks, generated from their own code. The program answers
+// METHOD_DESCRIBE with it.
 type Description struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	ApiVersions   []string               `protobuf:"bytes,1,rep,name=api_versions,json=apiVersions,proto3" json:"api_versions,omitempty"`

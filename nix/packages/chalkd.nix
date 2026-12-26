@@ -56,7 +56,6 @@ buildGoProgram {
     ../../pkg/rules
     ../../pkg/networkdschema
     ../../pkg/schema
-    # The flavor contract that chalkd's plugins return.
     ../../pkg/imageref
     ../../pkg/secureboot
     ../../pkg/storage
