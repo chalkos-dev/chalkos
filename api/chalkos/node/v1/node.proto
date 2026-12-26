@@ -192,6 +192,11 @@ service NodeService {
   // flavor's payloads stay as they are. An image installed by an upgrade starts without a previous
   // config.
   //
+  // Outside a trial, the rollback also writes the config to the config slot of the staged image, or
+  // replaces the pending config, as ApplyConfig does. If the staged image refuses the config, its
+  // slot stays as it is and the response has a warning. The node does not keep the config that was
+  // there, so a second rollback does not bring it back. A rollback from the console writes neither.
+  //
   // During a trial it accepts only the version from before the trial, ConfigTrial.previous_version.
   // It rolls the config on trial back at once and ends the trial. If a rollback at the trial's
   // deadline wrote that config and then failed, the node runs it already. RollbackConfig then
@@ -1067,8 +1072,15 @@ message RollbackConfigResponse {
   // Units the delivery restarted because of the image's effects.
   repeated string restarted_units = 2;
   // Why the rule of an effect could not be evaluated, without the values it read. The delivery ran
-  // the effect anyway.
+  // the effect anyway. Also why the staged image's config slot or the pending config keeps the
+  // config it holds.
   repeated string warnings = 3;
+  // The staged image's config slot, if the rollback wrote the previous config there too; unset
+  // otherwise.
+  StagedSlot staged = 4;
+  // The node's pending config, if the rollback replaced it with the previous config; unset
+  // otherwise.
+  PendingConfig pending = 5;
 }
 
 // The request of RollbackImage.

@@ -399,6 +399,11 @@ type NodeServiceClient interface {
 	// flavor's payloads stay as they are. An image installed by an upgrade starts without a previous
 	// config.
 	//
+	// Outside a trial, the rollback also writes the config to the config slot of the staged image, or
+	// replaces the pending config, as ApplyConfig does. If the staged image refuses the config, its
+	// slot stays as it is and the response has a warning. The node does not keep the config that was
+	// there, so a second rollback does not bring it back. A rollback from the console writes neither.
+	//
 	// During a trial it accepts only the version from before the trial, ConfigTrial.previous_version.
 	// It rolls the config on trial back at once and ends the trial. If a rollback at the trial's
 	// deadline wrote that config and then failed, the node runs it already. RollbackConfig then
@@ -761,6 +766,11 @@ type NodeServiceHandler interface {
 	// Only the config documents are rolled back. The cluster CAs, the node certificate and the
 	// flavor's payloads stay as they are. An image installed by an upgrade starts without a previous
 	// config.
+	//
+	// Outside a trial, the rollback also writes the config to the config slot of the staged image, or
+	// replaces the pending config, as ApplyConfig does. If the staged image refuses the config, its
+	// slot stays as it is and the response has a warning. The node does not keep the config that was
+	// there, so a second rollback does not bring it back. A rollback from the console writes neither.
 	//
 	// During a trial it accepts only the version from before the trial, ConfigTrial.previous_version.
 	// It rolls the config on trial back at once and ends the trial. If a rollback at the trial's

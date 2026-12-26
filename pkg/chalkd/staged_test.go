@@ -411,19 +411,33 @@ func TestStagedSlotOfItsOwnVolumeIsWrittenAfterIt(t *testing.T) {
 
 // TestStagedStorageChangeFailingPartWay checks a storage change for the staged image that fails
 // after it recorded a volume, here because the volume's units do not start. The delivery's error
-// lists the volume and the slot stays as it was. A change that fails before it records anything
-// lists no volume.
+// lists the volume and the slot stays as it was. A change that fails before it records the volume
+// lists none, also if it had written the disks' pins and only syncing them failed.
 func TestStagedStorageChangeFailingPartWay(t *testing.T) {
 	for name, tc := range map[string]struct {
 		fail string
 		want string
 	}{
 		"after the record":  {"systemctl start systemd-cryptsetup@extra.service", "the node runs config v1 (volume extra: new volume on new disk extra), but "},
+		"syncing the pins":  {"", "the node runs config v1, but "},
 		"before the record": {"systemd-repart --dry-run=no", "the node runs config v1, but "},
 	} {
 		t.Run(name, func(t *testing.T) {
 			s, r := stagedServer(t, fixtureSchemas(t))
-			r.Rules = append([]tooltest.Rule{{Prefix: tc.fail, Err: errors.New("exit status 1")}}, volumeRules(s)...)
+			r.Rules = volumeRules(s)
+			if tc.fail != "" {
+				r.Rules = append([]tooltest.Rule{{Prefix: tc.fail, Err: errors.New("exit status 1")}}, r.Rules...)
+			} else {
+				if os.Geteuid() == 0 {
+					t.Skip("root reads every directory")
+				}
+				// A directory that cannot be read takes new files, but cannot be opened to sync it.
+				dir := filepath.Dir(s.storage().SectionFile())
+				if err := os.Chmod(dir, 0o300); err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() { os.Chmod(dir, 0o755) })
+			}
 			schemas := s.Loader.Contract.Schemas
 			next, err := configure("n1", extraConfig("ext4"), schemas, config.Target{Platform: "metal"})
 			if err != nil {
@@ -434,12 +448,16 @@ func TestStagedStorageChangeFailingPartWay(t *testing.T) {
 				t.Fatal(err)
 			}
 			w := secondWrite{image: stagedImage, held: hashOf(t, baseConfig), slot: slotWrite{next: next, machine: machineChange{section: id.Storage}}}
-			err = w.write(context.Background(), s, "v1", secret, &nodev1.ApplyConfigResponse{})
+			resp := &nodev1.ApplyConfigResponse{}
+			err = w.write(context.Background(), s, "v1", secret, resp)
 			if err == nil || !strings.Contains(err.Error(), tc.want+"writing the config slot of the image 333333333333 staged in the inactive slot failed") {
 				t.Fatalf("err = %v, want %q", err, tc.want)
 			}
 			if v := slotVersion(t, s, stagedImage); v != hashOf(t, baseConfig) {
 				t.Errorf("staged version = %q, want it kept", v)
+			}
+			if resp.Staged != nil {
+				t.Errorf("the response names the staged slot %v, want none", resp.Staged)
 			}
 		})
 	}
@@ -497,6 +515,9 @@ func TestRollbackConfigCoversTheStagedImage(t *testing.T) {
 		if len(resp.Warnings) != 0 {
 			t.Errorf("warnings = %v", resp.Warnings)
 		}
+		if got := resp.Staged; got.GetVersion() != hashOf(t, baseConfig) || got.GetReplaces() != hashOf(t, nextConfig) || resp.Pending != nil {
+			t.Errorf("the response names the staged slot %v and the pending config %v", got, resp.Pending)
+		}
 	})
 	t.Run("pending config", func(t *testing.T) {
 		s, _ := configServer(t)
@@ -504,11 +525,38 @@ func TestRollbackConfigCoversTheStagedImage(t *testing.T) {
 			t.Fatal(err)
 		}
 		sendPending(t, s, nextConfig)
-		if _, err := sendRollback(s, hashOf(t, baseConfig)); err != nil {
+		resp, err := sendRollback(s, hashOf(t, baseConfig))
+		if err != nil {
 			t.Fatal(err)
+		}
+		if got := resp.Pending; got.GetVersion() != hashOf(t, baseConfig) || got.GetSince() == nil || resp.Staged != nil {
+			t.Errorf("the response names the pending config %v and the staged slot %v", got, resp.Staged)
 		}
 		if v := pendingVersion(t, s); v != hashOf(t, baseConfig) {
 			t.Errorf("pending version = %q, want the config rolled back to", v)
+		}
+	})
+	// While only the running image has a config slot, the image on the ESP does not count as staged.
+	// Status then names the image without a staged config version, from which chalkctl tells the two
+	// cases apart.
+	t.Run("staged image without a slot", func(t *testing.T) {
+		s, _ := stagedServer(t, fixtureSchemas(t))
+		if err := slot.Retire(s.Loader.Slots, [][]byte{runningImage}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := sendConfig(s, nextConfig); err != nil {
+			t.Fatal(err)
+		}
+		sendPending(t, s, nextConfig)
+		if st := status(t, s); st.Boot.GetStaged() == nil || st.StagedConfigVersion != "" {
+			t.Errorf("status names the staged image %v with config %q", st.Boot.GetStaged(), st.StagedConfigVersion)
+		}
+		resp, err := sendRollback(s, hashOf(t, baseConfig))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if resp.Pending.GetVersion() != hashOf(t, baseConfig) || resp.Staged != nil {
+			t.Errorf("the response names the pending config %v and the staged slot %v", resp.Pending, resp.Staged)
 		}
 	})
 	t.Run("refused by the staged image", func(t *testing.T) {
@@ -528,6 +576,9 @@ func TestRollbackConfigCoversTheStagedImage(t *testing.T) {
 		}
 		if v := slotVersion(t, s, stagedImage); v != hashOf(t, nextConfig) {
 			t.Errorf("staged version = %q, want it kept", v)
+		}
+		if resp.Staged != nil || resp.Pending != nil {
+			t.Errorf("the response names the staged slot %v and the pending config %v, want neither", resp.Staged, resp.Pending)
 		}
 		want := "the image 333333333333 staged in the inactive slot: the config does not suit the image"
 		if len(resp.Warnings) != 1 || !strings.Contains(resp.Warnings[0], want) || !strings.Contains(resp.Warnings[0], "not config "+hashOf(t, baseConfig)) {
@@ -591,6 +642,90 @@ func TestRollbackConfigWarnsOfASecondWriteThatFails(t *testing.T) {
 	}
 }
 
+// TestRollbackConfigNamesASecondWriteWithAFailedCleanup checks a rollback that wrote the staged
+// image's slot or the pending config, but then failed to clean up. The response has the warning, and
+// it also names the config that was replaced.
+func TestRollbackConfigNamesASecondWriteWithAFailedCleanup(t *testing.T) {
+	for name, tc := range map[string]struct {
+		server          func(t *testing.T) *Server
+		dir             func(s *Server) string
+		staged, pending string
+		want            string
+	}{
+		"staged image": {
+			server: func(t *testing.T) *Server { s, _ := stagedServer(t, fixtureSchemas(t)); return s },
+			dir:    func(s *Server) string { return slot.Dir(s.Loader.Slots, stagedImage) },
+			staged: hashOf(t, baseConfig),
+			want:   "and the config slot of the image 333333333333 staged in the inactive slot holds config " + hashOf(t, baseConfig) + ", but its write failed after: ",
+		},
+		"pending config": {
+			server:  func(t *testing.T) *Server { s, _ := configServer(t); sendPending(t, s, nextConfig); return s },
+			dir:     func(s *Server) string { return slot.Pending(s.Loader.Slots) },
+			pending: hashOf(t, baseConfig),
+			want:    "and the pending config " + hashOf(t, nextConfig) + " is replaced with it, but storing it failed after: ",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := tc.server(t)
+			if _, err := sendConfig(s, nextConfig); err != nil {
+				t.Fatal(err)
+			}
+			dir := tc.dir(s)
+			failCleanup(t, dir)
+			resp, err := sendRollback(s, hashOf(t, baseConfig))
+			if err != nil {
+				t.Fatalf("err = %v, want a warning", err)
+			}
+			if len(resp.Warnings) != 1 || !strings.Contains(resp.Warnings[0], tc.want) {
+				t.Errorf("warnings = %q, want %q", resp.Warnings, tc.want)
+			}
+			if resp.Staged.GetVersion() != tc.staged || resp.Pending.GetVersion() != tc.pending || tc.staged != "" && resp.Staged.Replaces != hashOf(t, nextConfig) || tc.pending != "" && resp.Pending.Since == nil {
+				t.Errorf("the response names the staged slot %v and the pending config %v", resp.Staged, resp.Pending)
+			}
+			if v, err := slot.Version(dir); err != nil || v != hashOf(t, baseConfig) {
+				t.Errorf("the other slot's version = %q, %v; want the config rolled back to", v, err)
+			}
+		})
+	}
+}
+
+// TestFailedCleanupKeepsTheStagedWarnings checks that a write of the staged image's slot that only
+// failed to clean up also reports what the image's check warned about, as the slot has the config.
+func TestFailedCleanupKeepsTheStagedWarnings(t *testing.T) {
+	s, _ := stagedServer(t, fixtureSchemas(t))
+	next, err := configure("n1", nextConfig, s.Loader.Contract.Schemas, config.Target{Platform: "metal"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	failCleanup(t, slot.Dir(s.Loader.Slots, stagedImage))
+	w := secondWrite{image: stagedImage, slot: slotWrite{next: next, warnings: []string{"careful"}}, rollback: true}
+	resp := &nodev1.ApplyConfigResponse{}
+	if err := w.write(context.Background(), s, "v1", "", resp); err != nil {
+		t.Fatal(err)
+	}
+	if len(resp.Warnings) != 2 || !strings.HasSuffix(resp.Warnings[0], ": careful") || !strings.Contains(resp.Warnings[1], "its write failed after") {
+		t.Errorf("warnings = %q, want the check's and the failed cleanup", resp.Warnings)
+	}
+}
+
+// failCleanup makes the next write of the slot dir fail after it replaced the config, because it
+// cannot remove an older directory. It skips the test for root, which can.
+func failCleanup(t *testing.T, dir string) {
+	t.Helper()
+	if os.Geteuid() == 0 {
+		t.Skip("root removes what it cannot write")
+	}
+	stuck := filepath.Join(filepath.Dir(dir), "."+filepath.Base(dir)+"-stale", "sub")
+	if err := os.MkdirAll(stuck, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(stuck, "f"), "")
+	if err := os.Chmod(stuck, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(stuck, 0o755) })
+}
+
 // TestRollbackConfigNamesARefusalWhenAnEffectFails checks that the error of a rollback with a
 // failed effect includes the staged image's refusal. There is no response in that case to carry the
 // warning.
@@ -638,8 +773,12 @@ func TestConsoleRollbackKeepsTheStagedSlot(t *testing.T) {
 		if _, err := sendConfig(s, nextConfig); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := serveConsole(t, s).RollbackConfig(context.Background(), &nodev1.RollbackConfigRequest{Version: hashOf(t, baseConfig)}); err != nil {
+		resp, err := serveConsole(t, s).RollbackConfig(context.Background(), &nodev1.RollbackConfigRequest{Version: hashOf(t, baseConfig)})
+		if err != nil {
 			t.Fatal(err)
+		}
+		if resp.Staged != nil || resp.Pending != nil {
+			t.Errorf("the response names the staged slot %v and the pending config %v, want neither", resp.Staged, resp.Pending)
 		}
 		if v := slotVersion(t, s, runningImage); v != hashOf(t, baseConfig) {
 			t.Errorf("running version = %q, want the config rolled back to", v)
@@ -655,8 +794,12 @@ func TestConsoleRollbackKeepsTheStagedSlot(t *testing.T) {
 			t.Fatal(err)
 		}
 		sendPending(t, s, nextConfig)
-		if _, err := serveConsole(t, s).RollbackConfig(context.Background(), &nodev1.RollbackConfigRequest{Version: hashOf(t, baseConfig)}); err != nil {
+		resp, err := serveConsole(t, s).RollbackConfig(context.Background(), &nodev1.RollbackConfigRequest{Version: hashOf(t, baseConfig)})
+		if err != nil {
 			t.Fatal(err)
+		}
+		if resp.Staged != nil || resp.Pending != nil {
+			t.Errorf("the response names the staged slot %v and the pending config %v, want neither", resp.Staged, resp.Pending)
 		}
 		if v := pendingVersion(t, s); v != hashOf(t, nextConfig) {
 			t.Errorf("pending version = %q, want it kept", v)
@@ -1212,20 +1355,8 @@ func TestKnownGoodImageKeepsItsConfig(t *testing.T) {
 // that replaced the config but failed to clean up. The running image has the new config, so the
 // staged image's slot is written too. The error mentions the cleanup.
 func TestStagedSlotFollowsARunningSlotWrittenWithAFailedCleanup(t *testing.T) {
-	if os.Geteuid() == 0 {
-		t.Skip("root removes what it cannot write")
-	}
 	s, _ := stagedServer(t, fixtureSchemas(t))
-	running := slot.Dir(s.Loader.Slots, runningImage)
-	stuck := filepath.Join(filepath.Dir(running), "."+filepath.Base(running)+"-stale", "sub")
-	if err := os.MkdirAll(stuck, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	write(t, filepath.Join(stuck, "f"), "")
-	if err := os.Chmod(stuck, 0o500); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.Chmod(stuck, 0o755) })
+	failCleanup(t, slot.Dir(s.Loader.Slots, runningImage))
 	if _, err := sendConfig(s, nextConfig); err == nil || !strings.Contains(err.Error(), "store the config: ") {
 		t.Fatalf("err = %v, want the failed cleanup", err)
 	}
