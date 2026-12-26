@@ -67,7 +67,7 @@ type bundledNode struct {
 	mu *sync.Mutex
 	// hooks are the names of the hooks it was asked for.
 	hooks []string
-	// refuses makes it refuse every hook, and its status lack the volumes.
+	// refuses makes it refuse every hook, and its status lack the volumes, trial, boot and clock.
 	refuses bool
 }
 
@@ -87,8 +87,11 @@ func (n *bundledNode) Status(context.Context, *nodev1.StatusRequest) (*nodev1.St
 	st.FailedUnits = []string{"demo.service"}
 	n.mu.Lock()
 	defer n.mu.Unlock()
+	st.TrialError = ""
 	if n.refuses {
 		st.Volumes, st.Errors = nil, []*nodev1.SectionError{{Section: "volumes", Message: "the table is unreadable"}}
+		st.Trial, st.TrialError = nil, "the record is cut off"
+		st.Boot, st.Time = &nodev1.BootStatus{Error: "no ESP"}, &nodev1.TimeStatus{Error: "no chrony"}
 	}
 	return st, nil
 }
@@ -297,7 +300,7 @@ func TestDebugBundleNamesWhatIsMissing(t *testing.T) {
 	missing := index.Nodes["n1"].Missing
 	refusal := "the hook status needs the operator role; the client file alice.json grants the reader role"
 	for _, name := range []string{"status.txt", "status.json"} {
-		if got, want := missing[name], "volumes unknown: the table is unreadable; chalktest unknown: "+refusal; got != want {
+		if got, want := missing[name], "volumes unknown: the table is unreadable; trial record unknown: the record is cut off; boot unknown: no ESP; clock unknown: no chrony; chalktest unknown: "+refusal; got != want {
 			t.Errorf("%s: %q, want %q", name, got, want)
 		}
 		if !strings.Contains(files["n1/"+name], refusal) {
@@ -544,7 +547,8 @@ func TestDebugBundleOfASlowNode(t *testing.T) {
 }
 
 // The archive holds what was read from a node before it stopped answering, also when that is only its
-// Status, and bundle.json says what is missing and that the node stopped.
+// Status, and bundle.json says what is missing and that the node stopped. The status then says that it
+// lacks the node's Info, and chalkctl status still fails.
 func TestDebugBundleOfANodeThatStops(t *testing.T) {
 	for at, missing := range map[string][]string{
 		nodev1connect.NodeServiceInfoProcedure: {"status.json", "status.txt"},
@@ -586,10 +590,51 @@ func TestDebugBundleOfANodeThatStops(t *testing.T) {
 			if got := slices.Sorted(maps.Keys(index.Nodes["n1"].Missing)); !slices.Equal(got, missing) {
 				t.Errorf("bundle.json names %q as missing, want %q", got, missing)
 			}
+			if at == nodev1connect.NodeServiceInfoProcedure {
+				if got := index.Nodes["n1"].Missing["status.json"]; !strings.HasPrefix(got, "info unknown: ") {
+					t.Errorf("bundle.json says of status.json: %q", got)
+				}
+				if got := files["n1/status.txt"]; !strings.Contains(got, "info unknown") {
+					t.Errorf("status.txt does not say that Info is missing:\n%s", got)
+				}
+				var status statusJSON
+				if err := json.Unmarshal([]byte(files["n1/status.json"]), &status); err != nil {
+					t.Fatal(err)
+				}
+				if status.Healthy || !slices.Contains(status.Problems, "info unknown") || status.Info != nil {
+					t.Errorf("status.json: healthy %v, problems %q, info %s", status.Healthy, status.Problems, status.Info)
+				}
+			}
 			if got := index.Nodes["n1"].Error; !strings.HasPrefix(got, "stopped answering: ") {
 				t.Errorf("bundle.json says of n1: %q", got)
 			}
 		})
+	}
+}
+
+// Although readStatus returns what Status has when Info fails, chalkctl status does not print it as a
+// complete status.
+func TestStatusWithoutInfo(t *testing.T) {
+	ta := newTestApp(t)
+	addr, _ := bundledNodeAt(t, ta, &fakeDiagnose{})
+	bundled := ta.wrap
+	ta.setWrap(func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == nodev1connect.NodeServiceInfoProcedure {
+				panic(http.ErrAbortHandler)
+			}
+			bundled(next).ServeHTTP(w, r)
+		})
+	})
+	for _, output := range []string{"text", "json"} {
+		ta.stdout.Reset()
+		if err := ta.run(context.Background(), ta.args([]string{"status", "n1", "-o", output}, addr)); err == nil || ta.stdout.Len() > 0 {
+			t.Errorf("status n1 -o %s: %v, it prints:\n%s", output, err, ta.stdout)
+		}
+	}
+	ta.stdout.Reset()
+	if err := ta.run(context.Background(), ta.args([]string{"status"}, "n1="+addr)); err != nil || !strings.Contains(ta.stdout.String(), "unreachable") {
+		t.Errorf("status: %v\n%s", err, ta.stdout)
 	}
 }
 

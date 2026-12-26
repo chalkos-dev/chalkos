@@ -591,7 +591,8 @@ directory for each node:
 `bundle.json` names each node that did not answer and each file that could not be read in full,
 with the reason, such as a section of the status that the node could not read. chalkctl prints the
 same as warnings. It ends a read once the node has sent nothing for a minute, or for a diagnostic a
-minute beyond its timeout. If it can read nothing from any node, it fails and writes no archive.
+minute beyond its timeout. The status has to be complete within a minute. If chalkctl can read
+nothing from any node, it fails and writes no archive.
 
 chalkctl puts no key, no `Secret` value and no config document into the archive. Apart from the
 firewall, it takes only what a reader may read, also when you run it with the secrets file. The

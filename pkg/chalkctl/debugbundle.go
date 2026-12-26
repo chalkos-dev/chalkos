@@ -34,7 +34,7 @@ const bundleLines = 5000
 
 // bundleSilence is how long a node may send nothing during a read before debug-bundle ends it. It
 // limits the silence and not the whole read, so a long journal is taken whole over a slow
-// connection.
+// connection. A status is written only once it is read, so it limits the whole read of that.
 const bundleSilence = time.Minute
 
 // bundleRuns are the runs of the base diagnostics whose defaults show too little.
@@ -261,7 +261,9 @@ func (a *app) readBundle(ctx context.Context, t *target, conn *client.Conn, loca
 		if st, incomplete = a.readStatus(ctx, t, conn, pki.RoleReader); st == nil {
 			return incomplete
 		}
-		if incomplete == nil {
+		if incomplete != nil {
+			incomplete = fmt.Errorf("info unknown: %w", incomplete)
+		} else {
 			incomplete = st.incomplete()
 		}
 		// The error of the flavor's section can name the client file.

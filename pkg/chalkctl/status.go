@@ -105,7 +105,7 @@ func (r *statusRead) write(w io.Writer) error {
 
 // readStatus reads the status of the node t over conn, including the section of the flavor in the
 // node's Info, as far as role may see it. If the node answers Status but not Info, it returns the
-// error with what Status has.
+// error with what Status has, which counts the missing Info as a problem.
 func (a *app) readStatus(ctx context.Context, t *target, conn *client.Conn, role pki.Role) (*statusRead, error) {
 	st, err := conn.Status(ctx, &nodev1.StatusRequest{})
 	if err != nil {
@@ -120,6 +120,9 @@ func (a *app) readStatus(ctx context.Context, t *target, conn *client.Conn, role
 		Flavor:       readFlavor(ctx, t, conn, info.GetFlavor(), role),
 	}
 	r.problems = statusview.Problems(st, r.options)
+	if err != nil {
+		r.problems = slices.Insert(r.problems, 0, "info unknown")
+	}
 	// A node with a retired name gets no new certificate and has to be removed from the cluster
 	// files.
 	if t.creds.secrets != nil && !t.cluster.Partial() && t.secrets.IsRetired(t.name) {
@@ -132,11 +135,19 @@ func (a *app) readStatus(ctx context.Context, t *target, conn *client.Conn, role
 // reason, or nil if it has them all.
 func (r *statusRead) incomplete() error {
 	var missing []string
-	for _, e := range r.status.Errors {
-		missing = append(missing, statusview.SectionErrorLine(e.Section, e.Message))
+	add := func(section, reason string) {
+		if reason != "" {
+			missing = append(missing, statusview.SectionErrorLine(section, reason))
+		}
 	}
+	for _, e := range r.status.Errors {
+		add(e.Section, e.Message)
+	}
+	add("trial record", r.status.TrialError)
+	add("boot", r.status.Boot.GetError())
+	add("clock", r.status.Time.GetError())
 	if f := r.options.Flavor; f != nil && f.Err != nil {
-		missing = append(missing, statusview.SectionErrorLine(f.Name, f.Err.Error()))
+		add(f.Name, f.Err.Error())
 	}
 	if len(missing) == 0 {
 		return nil
