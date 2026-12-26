@@ -299,6 +299,8 @@ func (s *Server) stagedRefusal(staged []byte, err error, secret string) error {
 // written. A boot only sets up volumes that storage.json records, so the slot never refers to a
 // volume that does not exist. The worst case is a recorded volume that no slot uses yet. Every boot
 // mounts it, and a repeated delivery finds it already made.
+//
+// A write can fail after it replaced the config. resp names the new config then too.
 func (w secondWrite) write(ctx context.Context, s *Server, version, secret string, resp *nodev1.ApplyConfigResponse) error {
 	resp.Warnings = append(resp.Warnings, w.warnings...)
 	// failed reports err. what says what the write left behind, and again is the verb for repeating
@@ -325,12 +327,17 @@ func (w secondWrite) write(ctx context.Context, s *Server, version, secret strin
 			}
 			resp.Changes = append(resp.Changes, storageChanges(made)...)
 		}
+		// The storage change can return a ReplacedError too, about its record.
+		slotReplaced := false
 		if err == nil {
 			if err = slot.Write(slot.Dir(s.Loader.Slots, w.image), w.slot.next); err != nil {
+				_, slotReplaced = errors.AsType[*slot.ReplacedError](err)
 				err = fmt.Errorf("store the config: %w", err)
 			}
 		}
-		if _, ok := errors.AsType[*slot.ReplacedError](err); ok {
+		written := &nodev1.StagedSlot{Version: w.slot.next.Version, Replaces: w.held}
+		if slotReplaced {
+			resp.Staged = written
 			return failed(fmt.Sprintf("and the config slot of the image %x staged in the inactive slot holds config %s, but its write failed after", w.image[:6], w.slot.next.Version), "write", err)
 		}
 		if err != nil {
@@ -338,10 +345,11 @@ func (w secondWrite) write(ctx context.Context, s *Server, version, secret strin
 		}
 		log.Printf("the image %x staged in the inactive slot has config %s too", w.image[:6], w.slot.next.Version)
 		resp.Warnings = append(resp.Warnings, w.stagedWarnings()...)
-		resp.Staged = &nodev1.StagedSlot{Version: w.slot.next.Version, Replaces: w.held}
+		resp.Staged = written
 	case w.pending != "":
 		p, err := s.storePending(w.next)
 		if _, ok := errors.AsType[*slot.ReplacedError](err); ok {
+			resp.Pending = &nodev1.PendingConfig{Version: w.next.Version}
 			return failed(fmt.Sprintf("and the pending config %s is replaced with it, but storing it failed after", w.pending), "store", err)
 		}
 		if err != nil {

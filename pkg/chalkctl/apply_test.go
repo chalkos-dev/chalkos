@@ -420,6 +420,10 @@ func TestWriteRollbackSecond(t *testing.T) {
 	}
 	onTrial, unreadable := staged("v2", false), staged("v2", false)
 	onTrial.Trial, unreadable.TrialError = &nodev1.ConfigTrial{}, "unexpected end of JSON input"
+	noStagedConfig, noKnownGoodConfig := staged("", false), staged("", true)
+	noStagedConfig.Errors = []*nodev1.SectionError{{Section: "disks", Message: "no disks"}, {Section: "staged config", Message: "input/output error"}}
+	noKnownGoodConfig.Errors = noStagedConfig.Errors
+	noBoot := &nodev1.StatusResponse{Boot: &nodev1.BootStatus{Error: "no ESP"}, PendingConfig: pending}
 	for name, tc := range map[string]struct {
 		status *nodev1.StatusResponse
 		want   string
@@ -433,6 +437,9 @@ func TestWriteRollbackSecond(t *testing.T) {
 		"a pending config with the version": {&nodev1.StatusResponse{PendingConfig: &nodev1.PendingConfig{Version: "v1"}}, ""},
 		"a trial":                           {onTrial, ""},
 		"an unreadable trial":               {unreadable, ""},
+		"an unreadable staged config":       {noStagedConfig, "n1: cannot tell whether the rollback also replaces the staged image's or the pending config: input/output error\n"},
+		"an unreadable known-good config":   {noKnownGoodConfig, "n1: pending config v3 → v1, unchecked; the next upgrade checks it against its image\n"},
+		"unreadable boot entries":           {noBoot, "n1: cannot tell whether the rollback also replaces the staged image's or the pending config: no ESP\n"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			var out strings.Builder
