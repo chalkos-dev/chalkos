@@ -138,6 +138,9 @@ type upgradeFake struct {
 	// config is the config the node runs, and stagedConfig is the one stored for the staged image.
 	// Both are kept as delivered.
 	config, stagedConfig string
+	// earlierConfig is the previous config of the image the node runs, or empty if it keeps none.
+	// config rollback delivers it again outside a trial.
+	earlierConfig string
 	// pending is the config kept for the node's next upgrade, or empty. config apply --staged
 	// stores it if no image is staged.
 	pending string
@@ -414,7 +417,7 @@ func (n *upgradeFake) Status(ctx context.Context, req *nodev1.StatusRequest) (*n
 	if n.failed != "" {
 		st.Boot.Failed = &nodev1.BootImage{RootHash: n.failedRoot, Generation: n.generation + 1}
 	}
-	st.ConfigVersion = versionOf(n.config)
+	st.ConfigVersion, st.PreviousConfigVersion = versionOf(n.config), versionOf(n.earlierConfig)
 	st.Materials = n.materials
 	st.Trial = n.trial
 	st.Fence = n.fence
@@ -2612,6 +2615,8 @@ func (n *upgradeFake) GetConfig(ctx context.Context, req *nodev1.GetConfigReques
 	defer n.mu.Unlock()
 	text := n.config
 	switch {
+	case req.Previous:
+		text = n.earlierConfig
 	case req.Staged && n.staged != "":
 		text = n.stagedConfig
 	case req.Staged && n.pending != "":

@@ -356,6 +356,19 @@ delivery. The config a rollback replaces becomes the previous one, so a second r
 first. A rollback restores the config documents alone. The cluster CAs, the node certificate and the
 node's materials stay as they are.
 
+If an image is staged for the node's next boot, the rollback gives it the previous config too. If
+that image refuses the config, it keeps its own and the command warns. On a node without a staged
+image, the rollback replaces the pending config, if the node holds one. The preview then has one of
+these lines:
+
+```text
+node1: staged image's config <staged-version> → <previous-version>, if the staged image accepts it
+node1: pending config <pending-version> → <previous-version>, unchecked; the next upgrade checks it against its image
+```
+
+The node keeps no copy of the config it replaces there, so a second rollback does not bring it back.
+`chalkctl config apply --staged` delivers the cluster files' config to the same place.
+
 `chalkctl status` names the config a rollback restores, below the `config` line:
 
 ```text

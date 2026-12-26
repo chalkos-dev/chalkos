@@ -438,7 +438,9 @@ difference: a refusal by the staged image in step 2 does not stop the rollback o
 image. The staged slot then keeps the config it holds, and the rollback's response warns with the
 staged image's refusal. `chalkctl config apply --staged` delivers other config to that image. A
 failure in step 4 is a warning too: the running image is rolled back, and a second rollback would
-undo that. The next `chalkctl config apply` writes the staged or the pending slot.
+undo that. The next `chalkctl config apply` writes the staged or the pending slot. The response
+names the slot that step 4 wrote. Neither slot keeps the config it held before, so a second
+rollback does not bring it back.
 
 A trial writes neither the staged slot nor the pending slot in step 4. It keeps the staged slot
 the staged image passed in `/state/chalkd/trial-staged`, next to the trial's record, and the

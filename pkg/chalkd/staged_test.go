@@ -497,6 +497,9 @@ func TestRollbackConfigCoversTheStagedImage(t *testing.T) {
 		if len(resp.Warnings) != 0 {
 			t.Errorf("warnings = %v", resp.Warnings)
 		}
+		if got := resp.Staged; got.GetVersion() != hashOf(t, baseConfig) || got.GetReplaces() != hashOf(t, nextConfig) || resp.Pending != nil {
+			t.Errorf("the response names the staged slot %v and the pending config %v", got, resp.Pending)
+		}
 	})
 	t.Run("pending config", func(t *testing.T) {
 		s, _ := configServer(t)
@@ -504,11 +507,37 @@ func TestRollbackConfigCoversTheStagedImage(t *testing.T) {
 			t.Fatal(err)
 		}
 		sendPending(t, s, nextConfig)
-		if _, err := sendRollback(s, hashOf(t, baseConfig)); err != nil {
+		resp, err := sendRollback(s, hashOf(t, baseConfig))
+		if err != nil {
 			t.Fatal(err)
+		}
+		if got := resp.Pending; got.GetVersion() != hashOf(t, baseConfig) || got.GetSince() == nil || resp.Staged != nil {
+			t.Errorf("the response names the pending config %v and the staged slot %v", got, resp.Staged)
 		}
 		if v := pendingVersion(t, s); v != hashOf(t, baseConfig) {
 			t.Errorf("pending version = %q, want the config rolled back to", v)
+		}
+	})
+	// Without a config slot of its own, the image on the ESP does not count as staged. Status then
+	// names the image without a staged config version, from which chalkctl tells the two cases apart.
+	t.Run("staged image without a slot", func(t *testing.T) {
+		s, _ := stagedServer(t, fixtureSchemas(t))
+		if err := slot.Retire(s.Loader.Slots, [][]byte{runningImage}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := sendConfig(s, nextConfig); err != nil {
+			t.Fatal(err)
+		}
+		sendPending(t, s, nextConfig)
+		if st := status(t, s); st.Boot.GetStaged() == nil || st.StagedConfigVersion != "" {
+			t.Errorf("status names the staged image %v with config %q", st.Boot.GetStaged(), st.StagedConfigVersion)
+		}
+		resp, err := sendRollback(s, hashOf(t, baseConfig))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if resp.Pending.GetVersion() != hashOf(t, baseConfig) || resp.Staged != nil {
+			t.Errorf("the response names the pending config %v and the staged slot %v", resp.Pending, resp.Staged)
 		}
 	})
 	t.Run("refused by the staged image", func(t *testing.T) {
@@ -528,6 +557,9 @@ func TestRollbackConfigCoversTheStagedImage(t *testing.T) {
 		}
 		if v := slotVersion(t, s, stagedImage); v != hashOf(t, nextConfig) {
 			t.Errorf("staged version = %q, want it kept", v)
+		}
+		if resp.Staged != nil || resp.Pending != nil {
+			t.Errorf("the response names the staged slot %v and the pending config %v, want neither", resp.Staged, resp.Pending)
 		}
 		want := "the image 333333333333 staged in the inactive slot: the config does not suit the image"
 		if len(resp.Warnings) != 1 || !strings.Contains(resp.Warnings[0], want) || !strings.Contains(resp.Warnings[0], "not config "+hashOf(t, baseConfig)) {
@@ -638,8 +670,12 @@ func TestConsoleRollbackKeepsTheStagedSlot(t *testing.T) {
 		if _, err := sendConfig(s, nextConfig); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := serveConsole(t, s).RollbackConfig(context.Background(), &nodev1.RollbackConfigRequest{Version: hashOf(t, baseConfig)}); err != nil {
+		resp, err := serveConsole(t, s).RollbackConfig(context.Background(), &nodev1.RollbackConfigRequest{Version: hashOf(t, baseConfig)})
+		if err != nil {
 			t.Fatal(err)
+		}
+		if resp.Staged != nil || resp.Pending != nil {
+			t.Errorf("the response names the staged slot %v and the pending config %v, want neither", resp.Staged, resp.Pending)
 		}
 		if v := slotVersion(t, s, runningImage); v != hashOf(t, baseConfig) {
 			t.Errorf("running version = %q, want the config rolled back to", v)
@@ -655,8 +691,12 @@ func TestConsoleRollbackKeepsTheStagedSlot(t *testing.T) {
 			t.Fatal(err)
 		}
 		sendPending(t, s, nextConfig)
-		if _, err := serveConsole(t, s).RollbackConfig(context.Background(), &nodev1.RollbackConfigRequest{Version: hashOf(t, baseConfig)}); err != nil {
+		resp, err := serveConsole(t, s).RollbackConfig(context.Background(), &nodev1.RollbackConfigRequest{Version: hashOf(t, baseConfig)})
+		if err != nil {
 			t.Fatal(err)
+		}
+		if resp.Staged != nil || resp.Pending != nil {
+			t.Errorf("the response names the staged slot %v and the pending config %v, want neither", resp.Staged, resp.Pending)
 		}
 		if v := pendingVersion(t, s); v != hashOf(t, nextConfig) {
 			t.Errorf("pending version = %q, want it kept", v)

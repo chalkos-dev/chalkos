@@ -662,6 +662,9 @@ func (a *app) rollbackConfig(ctx context.Context, f rollbackConfigFlags, name st
 	fmt.Fprintf(a.stdout, "%s: %s\n", t.name, changes.summary())
 	if f.diff {
 		changes.writeRemoved(a.stdout, "in the running config, not in the previous one")
+	}
+	writeRollbackSecond(a.stdout, t.name, version, st)
+	if f.diff {
 		return nil
 	}
 	ctx, fz, err := a.oneOff(ctx, t.nodes, f.node.NodeFlags, "config rollback", t.name)
@@ -680,11 +683,36 @@ func (a *app) rollbackConfig(ctx context.Context, f rollbackConfigFlags, name st
 	} else {
 		fmt.Fprintf(a.stdout, "%s runs config %s again; config %s is its previous one now\n", t.name, version, replaced)
 	}
+	if s := resp.GetStaged(); s != nil {
+		fmt.Fprintf(a.stdout, "%s boots config %s with its staged image too\n", t.name, s.GetVersion())
+	}
+	if p := resp.GetPending(); p != nil {
+		fmt.Fprintf(a.stdout, "%s holds config %s pending, unchecked, in place of its pending config; the next upgrade checks it against its image\n", t.name, p.GetVersion())
+	}
 	if tr != nil {
 		fmt.Fprintf(a.stdout, "%s: the trial of config %s ended\n", t.name, tr.Version)
 		a.endTrial(ctx, fz, t.name, tr, false)
 	}
 	return nil
+}
+
+// writeRollbackSecond prints which config a rollback to version replaces besides the running
+// image's: the staged image's or the pending one, as chalkd chooses between them. chalkd does not
+// count a staged image without a config slot, which has no staged config version, and leaves the
+// known-good image alone. A rollback that ends a trial, or removes a trial's unreadable record,
+// replaces neither.
+func writeRollbackSecond(w io.Writer, name, version string, st *nodev1.StatusResponse) {
+	if st.Trial != nil || st.TrialError != "" {
+		return
+	}
+	switch {
+	case st.StagedConfigVersion != "" && !st.GetBoot().GetStagedKnownGood():
+		if st.StagedConfigVersion != version {
+			fmt.Fprintf(w, "%s: staged image's config %s → %s, if the staged image accepts it\n", name, st.StagedConfigVersion, version)
+		}
+	case st.PendingConfig != nil && st.PendingConfig.Version != version:
+		fmt.Fprintf(w, "%s: pending config %s → %s, unchecked; the next upgrade checks it against its image\n", name, st.PendingConfig.Version, version)
+	}
 }
 
 // printApplied prints the storage changes and the restarted units of a delivery.
