@@ -2,8 +2,8 @@
 // what is delivered to them, report it in their status, and answer a flavor's hooks from scripts.
 // The tests of the rotation driver, of chalkctl rotate and of orchestration use it.
 //
-// Spec.Flavor can add another flavor's own API and its part of the status. The package itself does
-// not depend on any particular flavor.
+// Spec.Flavor can add another flavor's part of the status and a service of its own. The package
+// itself does not depend on any particular flavor.
 package rotationtest
 
 import (
@@ -116,11 +116,12 @@ func (c *Cluster) TakeEvents() []string {
 }
 
 // Flavor is another flavor's fake for a Node, set in a Spec. The node's RPCs call it for the
-// flavor's part, as chalkd calls its flavors.
+// flavor's part.
 type Flavor interface {
 	// FlavorName is the flavor that Info reports.
 	FlavorName() string
-	// Register adds the flavor's own API next to the node API, as a flavor in chalkd does.
+	// Register adds the flavor's own service to the server that serves the node API. A real node
+	// serves such a service from the flavor's own units.
 	Register(server *connect.Server)
 	// ApplyFlavor applies the node's materials (ApplyConfigRequest.materials).
 	ApplyFlavor(ms *nodev1.Materials) error

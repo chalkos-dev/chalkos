@@ -5192,9 +5192,9 @@ func (x *BootStatus) GetStagedKnownGood() bool {
 // The health of the boot a node runs.
 type BootHealth struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// Whether the node passes a boot's health check. chalkd must serve. If the image's flavor has its
-	// own check, that check decides the rest. Otherwise the config must be applied, and no unit of
-	// the boot may have failed except those the image ignores.
+	// Whether the node passes a boot's health check. chalkd must serve, the config must be applied,
+	// and no unit of the boot may have failed except those the image ignores. The units the image
+	// requires must be active, and each node health hook of the image's flavor must answer OK.
 	Healthy bool `protobuf:"varint,1,opt,name=healthy,proto3" json:"healthy,omitempty"`
 	// Why the node is not healthy; empty when it is.
 	Error string `protobuf:"bytes,2,opt,name=error,proto3" json:"error,omitempty"`

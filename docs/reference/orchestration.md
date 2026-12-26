@@ -100,9 +100,9 @@ every check passed:
 }
 ```
 
-Beside it the image carries `/etc/chalkos/hooks.json`, the hook table: each hook's program or
-`builtin`, its role, its sandbox and the schema its program described. Both files are in the image
-directory and the OCI image's contract layer too, so tools plan from an image without a node.
+Beside it the image carries `/etc/chalkos/hooks.json`, the hook table: each hook's program, its
+role, its sandbox and the schema its program described. Both files are in the image directory and
+the OCI image's contract layer too, so tools plan from an image without a node.
 `NodeService.Contract` serves them with `descriptorDigest`, the SHA-256 of both files, and with
 `staged: true` serves those of the image staged in the node's inactive slot.
 
@@ -111,7 +111,7 @@ directory and the OCI image's contract layer too, so tools plan from an image wi
 | Check | When |
 | --- | --- |
 | option types, enums, required fields; hook names by attribute | Nix evaluation |
-| a flavor is set; each hook is a program or built in | Nix evaluation |
+| a flavor is set; each hook names its program | Nix evaluation |
 | the arguments each step gives are the ones the hook takes, and it gets every one it needs | image build |
 | gates, facts, health and plan hooks are read hooks | image build |
 | a node health hook gives `args` alone, no `on`, `when`, `done`, `completion`, `disruptive` or `maxParallel` | image build |
@@ -285,10 +285,9 @@ as `flags.skipVacuum`.
 ## Node health hooks
 
 `health.node` names hooks that chalkd runs on the booting node in the boot's health check. Each
-look checks, in this order, that chalkd serves with the node's certificate, then the Go check of
-the flavor's plugin; while the plugin has not decided, the node's config must be applied and no
-unit of the boot failed instead. The node health hooks run last, one after the other. A hook's
-answer decides the check:
+look checks, in this order, that chalkd serves with the node's certificate, that the node's config
+is applied and no unit of the boot failed, and that the units of `chalkos.upgrade.healthUnits` are
+active. The node health hooks run last, one after the other. A hook's answer decides the check:
 
 | Answer | What the health check does |
 | --- | --- |

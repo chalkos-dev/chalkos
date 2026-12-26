@@ -1,6 +1,5 @@
 // Package hook helps to write hooks: the gates, actions, facts, health and plan hooks of a flavor's
-// orchestration descriptor. A hook program built with Serve answers chalkd's ProgramRequests. A
-// flavor plugin of chalkd returns the same Handlers, and chalkd runs them in its own process.
+// orchestration descriptor. A hook program built with Serve answers chalkd's ProgramRequests.
 //
 // The arguments and facts of a hook are Go structs. Describe derives their JSON Schema, so a hook's
 // interface is only written once. The package only imports the generated hook API, protobuf and the
@@ -52,8 +51,7 @@ type Call struct {
 	// for chalkd's own calls, such as those of the node health hooks.
 	Peer *hookv1.Peer
 	// Log writes to the call's log, which chalkd puts in the journal with the call's ID. If it is
-	// nil, slog's default logger is used. A built-in hook must log through Log, because chalkd's
-	// default logger does not belong to the call.
+	// nil, slog's default logger is used.
 	Log *slog.Logger
 }
 

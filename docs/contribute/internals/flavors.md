@@ -66,8 +66,7 @@ command.
 ## Where each concept lives
 
 The rule for the plugins is that a part belongs to a program when it needs that program's
-runtime, such as chalkd's `Node` or chalkctl's cobra commands and terminal, and to the SDK
-otherwise.
+runtime, such as chalkctl's cobra commands and terminal, and to the SDK otherwise.
 
 | Concept | In the contract | In the plugins |
 | --- | --- | --- |
@@ -152,8 +151,8 @@ Which plugins chalkctl asks depends on where the answer comes from:
 - For what the cluster files and the secrets file drive, such as commands, revocations,
   roles declared in the documents, cluster checks and rotations, it asks every plugin it knows.
 - It asks each plugin it knows for the validators that an image of the node's schemas runs.
-- For what it reads from a node's flavor service, such as the node's status section and its
-  observed role in an upgrade, it asks only the plugin of the flavor the node's Info names.
+- For what a flavor's code reads from a node, such as the node's observed role in an upgrade, it
+  asks only the plugin of the flavor the node's Info names.
 
 A plugin reaches the cluster and its nodes through the `Host` chalkctl gives it. `chalkctl.New`
 takes the plugins in `Options.Flavors`; `cmd/chalkctl` passes none.
