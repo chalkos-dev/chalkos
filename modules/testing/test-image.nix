@@ -35,6 +35,14 @@
   chalkos.imageDirectory.annotations."org.opencontainers.image.source" =
     "https://github.com/chalkos-dev/chalkos";
 
+  # The metal platform's consoles and a virtio console, on which TestImageBootsWithoutSecureBoot
+  # looks for the passphrase prompt.
+  chalkos.consoles = lib.mkIf (config.chalkos.platform.name == "metal") [
+    "ttyS0,115200"
+    "hvc0"
+    "tty0"
+  ];
+
   # Keep the first serial port readable. The probe writes its facts there, whichever console is
   # last, and chalkos-serial-log@ copies chalkd's lines there.
   boot.kernelParams = [ "quiet" ];

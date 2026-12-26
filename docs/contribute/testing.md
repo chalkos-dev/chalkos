@@ -361,10 +361,11 @@ test or a group of them:
 
 `e2e-image` runs two tests. The first boots the unsigned test image, installs it in place and
 checks the store, the root, STATE, VAR, the console's keymap and font, and that the serial port
-shows the initrd's units. It then boots the node without its serial port and its TPM: STATE asks
-for the recovery key on the screen, which the test reads with the test image's console font and
-answers on the keyboard, and the console on tty1 answers a password request. The second test
-checks each volume of a layout on the system disk and a data disk, before and after a reset.
+shows the initrd's units. It then boots the node without its serial port and its TPM, and with a
+virtio console: STATE asks for the recovery key on both the virtio console and the screen, which the
+test reads with the test image's console font and answers on the keyboard, and the console on tty1
+answers a password request. The second test checks each volume of a layout on the system disk and a
+data disk, before and after a reset.
 
 `e2e-installer` installs under Secure Boot three times: streamed from the host with
 `--wipe-disk` and cancelled while it writes slot A, refused by the image's validator once the

@@ -95,6 +95,24 @@ func TestQemuArgs(t *testing.T) {
 			t.Errorf("missing %s %s in %v", w[0], w[1], agent)
 		}
 	}
+	if hasPair(agent, "-device", "virtio-serial-pci,id=hvc") {
+		t.Error("a VM without VirtioConsole has one")
+	}
+	c.VirtioConsole = true
+	virtio := c.qemuArgs("")
+	for _, w := range [][2]string{
+		{"-device", "virtio-serial-pci,id=hvc"},
+		{"-chardev", "file,id=hvc0,append=on,path=/vm/hvc0.log"},
+		{"-device", "virtconsole,bus=hvc.0,chardev=hvc0"},
+	} {
+		if !hasPair(virtio, w[0], w[1]) {
+			t.Errorf("missing %s %s in %v", w[0], w[1], virtio)
+		}
+	}
+	// QEMU numbers PCI devices in the order of the arguments. The disks keep their addresses.
+	if disk := slices.Index(virtio, "virtio-blk-pci,drive=disk1,bootindex=2,serial=chalk-data"); slices.Index(virtio, "virtio-serial-pci,id=hvc") < disk {
+		t.Errorf("the virtio console comes before a disk: %q", virtio)
+	}
 	c.NoSerialPort = true
 	c.Credentials = map[string]string{"b.two": "2", "a.one": "1"}
 	bare := c.qemuArgs("")

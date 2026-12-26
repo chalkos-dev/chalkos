@@ -240,7 +240,9 @@ and drivers.
 [`chalkos.consoles`](../reference/image-options.md#chalkosconsoles) lists the kernel's consoles in
 order, each as the kernel's `console=` parameter takes it, such as `ttyS0,115200` or `tty0` for
 the screen. The kernel prints its messages on every console, and systemd asks for each passphrase
-and recovery key on every console, so any of them can answer. The last entry becomes
+and recovery key on every console, so any of them can answer. This includes a virtio console such as
+`hvc0`. The exception is a port whose driver is not in the initrd, such as a USB adapter or a serial
+port on a PCI card: the prompts of STATE and VAR do not appear there. The last entry becomes
 `/dev/console`: systemd's boot status and the emergency messages appear there alone.
 
 `metal`, a platform of your own and the installer put the screen last, so a machine without a
