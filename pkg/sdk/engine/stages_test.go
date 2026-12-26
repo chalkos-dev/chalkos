@@ -498,6 +498,46 @@ func TestDeliveryWithPatches(t *testing.T) {
 	})
 }
 
+// TestStagesDeliverAnUnchangedConfigOnce proves that a node named alone gets the config that it runs
+// already only once, even if several stages of the plan give it the desired config. A stage that
+// changes the config first makes up for that delivery, and so does one that repeats an activation
+// that did not finish.
+func TestStagesDeliverAnUnchangedConfigOnce(t *testing.T) {
+	const desired = `{"name": "first", "select": "true", "image": "running", "config": "desired"},
+		{"name": "second", "select": "true", "image": "running", "config": "desired"}`
+	const patched = `{"name": "patched", "select": "true", "image": "running",
+		"config": {"patches": [{"kind": "Database", "name": "main", "patch": {"spec": {"size": 9}}}]}}`
+	for _, tc := range []struct {
+		name, stages string
+		activation   *nodev1.ConfigActivation
+		deliveries   int
+	}{
+		{"desired twice", desired, nil, 1},
+		{"patched before desired twice", patched + ",\n" + desired, nil, 2},
+		{"desired twice after a failed activation", desired, &nodev1.ConfigActivation{State: nodev1.ActivationState_ACTIVATION_STATE_FAILED, TargetVersion: "v2"}, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			testwait.Bubble(t, func(t *testing.T) {
+				d := stagesDescriptor(t, "t")
+				cp1 := stagesNode(t, "cp1", 9, d)
+				cp1.Version, cp1.Activation = "v2", tc.activation
+				c, e, out, _ := stagesLab(t, d, tc.stages, cp1, stagesNode(t, "w1", 9, d))
+				e.FrontEnd = &stageFront{e: e}
+				if _, err := runAll(t, e, Request{Kind: KindDeliver, Nodes: []string{"cp1"}, Named: []string{"cp1"}, All: c.Cluster().NodeNames()}); err != nil {
+					t.Fatalf("%v\n%s", err, out)
+				}
+				applied := slices.DeleteFunc(c.Events(), func(ev string) bool { return !strings.HasPrefix(ev, "apply ") })
+				if len(applied) != tc.deliveries {
+					t.Errorf("%q, want %d deliveries\n%s", applied, tc.deliveries, out)
+				}
+				if !out.has("cp1 runs config v2 already") {
+					t.Errorf("the last stage does not leave cp1 alone:\n%s", out)
+				}
+			})
+		})
+	}
+}
+
 // TestStagesRunANodesHooksAgain proves that a node's hooks run in each of its stages, and that a
 // later stage does not get the stored results of an earlier one.
 func TestStagesRunANodesHooksAgain(t *testing.T) {

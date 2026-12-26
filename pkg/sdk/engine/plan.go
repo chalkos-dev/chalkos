@@ -507,10 +507,9 @@ func (e *Engine) planReboot(ctx context.Context) error {
 	return e.findCoordinators(ctx, map[string]bool{name: n.coordinator()}, []*node{n})
 }
 
-// planDeliver reads each node's flavor before anything is delivered. For several nodes, a resume or
-// a front end that refreshes, it also reads the node's status and the version it gets. If a
-// constraint reports a change, it also reads the nodes' roles, checks the constraints against the
-// versions that the cluster's nodes run, and finds the coordinators.
+// planDeliver reads each node's flavor, its status and the version it gets before anything is
+// delivered. If a constraint reports a change, it also reads the nodes' roles, checks the
+// constraints against the versions that the cluster's nodes run, and finds the coordinators.
 func (e *Engine) planDeliver(ctx context.Context) error {
 	names := e.req.Nodes
 	obs := map[string]Observation{}
@@ -530,30 +529,28 @@ func (e *Engine) planDeliver(ctx context.Context) error {
 				}
 			}
 			obs[name] = o
-			// Several nodes are all checked before the first one gets anything. A single node is
-			// checked by its delivery, unless a resume or a refresh reads what it runs.
-			_, refresher := e.FrontEnd.(Refresher)
-			if len(names) > 1 || e.req.Resume != nil || refresher {
-				st, err := conn.Status(ctx, &nodev1.StatusRequest{})
-				if err != nil {
-					return err
-				}
-				if err := e.req.Resume.CheckTrial(name, st); err != nil {
-					return err
-				}
-				if n.version, err = e.FrontEnd.Version(ctx, conn, name); err != nil {
-					return err
-				}
-				n.runs, n.status = st.ConfigVersion, st
-				if r, ok := e.FrontEnd.(Refresher); ok && n.runs == n.version {
+			// Every node is checked before the first one gets anything.
+			st, err := conn.Status(ctx, &nodev1.StatusRequest{})
+			if err != nil {
+				return err
+			}
+			if err := e.req.Resume.CheckTrial(name, st); err != nil {
+				return err
+			}
+			if n.version, err = e.FrontEnd.Version(ctx, conn, name); err != nil {
+				return err
+			}
+			n.runs, n.status = st.ConfigVersion, st
+			if n.runs == n.version {
+				if r, ok := e.FrontEnd.(Refresher); ok {
 					if n.refresh, err = r.Refresh(ctx, conn, name); err != nil {
 						return err
 					}
 				}
-				// A single node without a refresh is still checked by its delivery, which it gets
-				// even if it already runs the config.
-				if len(names) == 1 && e.req.Resume == nil && !n.refresh {
-					n.version, n.runs, n.status = "", "", nil
+				// A node named alone gets the config it runs once more, which also repeats a failed
+				// write of its staged config. UntilDeliver only looks for a node to put on trial.
+				if len(names) == 1 && e.req.Resume == nil && e.req.Until != UntilDeliver {
+					n.refresh = true
 				}
 			}
 			// For a flavor with a descriptor, only the descriptor's order decides the order of a

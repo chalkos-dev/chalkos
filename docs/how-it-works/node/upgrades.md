@@ -471,12 +471,13 @@ node at a time, in the order the nodes are named, as a delivery to nodes without
 
 In a delivery, every node passes its `beforeDelivery` phase before it gets the config and its
 `delivered` gates after. A node on trial retries the `delivered` gates until the trial's deadline
-and is confirmed once they pass. A node of an entry with `maxParallel: 1` always gets its config
-on trial, as a coordinator of an ordered delivery does. A node that gets its config for good runs
-the gates until the phase's `timeout`, and a failure stops the run before the next wave. A node
-that runs the config already runs the `delivered` gates too, so a rerun after a failed gate checks
-the node before it goes on. The gates read the node's current config and facts before each
-attempt. `chalkctl config confirm` runs the `delivered` gates of the descriptor the node runs. An
+and is confirmed once they pass. A node of an entry with `maxParallel: 1` gets its config on
+trial, as a coordinator of an ordered delivery does, unless it runs the config already: a trial
+needs a config that changes the node. A node that gets its config for good runs the gates until
+the phase's `timeout`, and a failure stops the run before the next wave. A node that runs the
+config already runs the `delivered` gates too, so a rerun after a failed gate checks the node
+before it goes on. The gates read the node's current config and facts before each attempt.
+`chalkctl config confirm` runs the `delivered` gates of the descriptor the node runs. An
 upgrade's node that runs the target image already, with other config, gets the run's config the
 same way, through its `beforeDelivery` phase and `delivered` gates, without a reboot, unless the
 upgrade stops at `--until stage`, which changes no running node. A delivery `--until deliver`
