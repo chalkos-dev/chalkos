@@ -78,15 +78,19 @@ in
     # the list, so that a BMC's serial-over-LAN shows them. The first start copies from the
     # beginning of the boot. A restart continues at the saved cursor, so no line is repeated.
     #
-    # The unit only runs on a port that exists and has a UART. On x86, the 8250 driver registers
-    # ttyS0 even without a UART, with type 0 (unknown). QEMU's 16550 has type 4. grep only succeeds
-    # if the type is not 0.
+    # The unit skips a port that does not exist and a serial port without a UART. On x86, the 8250
+    # driver registers ttyS0 even without a UART, with type 0 (unknown). QEMU's 16550 has type 4.
+    # grep exits with 1 only if the type is 0. hvc and USB consoles have no type file, for which it
+    # exits with 2.
     systemd.targets.multi-user.wants = instances;
     systemd.services."chalkos-serial-log@" = lib.mkIf (instances != [ ]) (
       lib.mkMerge [
         {
           unitConfig.ConditionPathExists = "/sys/class/tty/%i";
-          serviceConfig.ExecCondition = "${lib.getExe pkgs.gnugrep} -qsvx 0 /sys/class/tty/%i/type";
+          serviceConfig = {
+            ExecCondition = "${lib.getExe pkgs.gnugrep} -qsvx 0 /sys/class/tty/%i/type";
+            SuccessExitStatus = 2;
+          };
         }
         {
           description = "chalkd's lines on the serial console %i";
