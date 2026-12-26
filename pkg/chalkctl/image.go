@@ -43,8 +43,8 @@ type diskImage struct {
 
 // openImage reads an image and its contract for install or upgrade. path is a raw image with
 // repart-output.json beside it, or the output directory of nix build. install also needs
-// bootLoader. Warnings go to stderr.
-func openImage(ctx context.Context, flavors sdkflavor.Set, path string, bootLoader bool, stderr io.Writer) (_ *diskImage, err error) {
+// bootLoader. It refuses an image whose directory holds the metadata.json of another build.
+func openImage(ctx context.Context, flavors sdkflavor.Set, path string, bootLoader bool) (_ *diskImage, err error) {
 	p, raw, definitions, err := openParts(path, bootLoader)
 	if err != nil {
 		return nil, err
@@ -68,7 +68,9 @@ func openImage(ctx context.Context, flavors sdkflavor.Set, path string, bootLoad
 		RootHash:     img.Store.RootHash,
 		Architecture: img.Architecture,
 	}
-	h.Revision, h.Tag = provenance(filepath.Dir(raw), img.Store.RootHash, stderr)
+	if h.Revision, h.Tag, err = provenance(filepath.Dir(raw), p); err != nil {
+		return nil, err
+	}
 	if h.Store, err = sum(img.Store.Data); err != nil {
 		return nil, err
 	}
@@ -218,15 +220,15 @@ func checkInstallImage(t *target, img *diskImage) error {
 	return nil
 }
 
-// provenance returns the revision and tag from the metadata.json in dir, if that belongs to the
-// image with rootHash. It warns on stderr when it ignores a metadata.json, but not when there is
-// none.
-func provenance(dir string, rootHash []byte, stderr io.Writer) (revision, tag string) {
-	revision, tag, err := image.Provenance(dir, rootHash)
+// provenance returns the revision and tag from the metadata.json in dir, the directory of the image
+// with the parts p. It refuses the metadata.json of another build, whose schemas and orchestration
+// descriptor lie beside it. Without a metadata.json it returns empty values.
+func provenance(dir string, p *image.Parts) (revision, tag string, err error) {
+	revision, tag, err = image.Provenance(dir, p.Store.RootHash, p.Info.Platform())
 	if err != nil {
-		fmt.Fprintf(stderr, "chalkctl: warning: ignoring %s, so the image has no revision and tag: %v\n", filepath.Join(dir, "metadata.json"), err)
+		return "", "", fmt.Errorf("%s: %w", dir, err)
 	}
-	return revision, tag
+	return revision, tag, nil
 }
 
 // openParts opens the parts of a raw image, following the repart-output.json beside it. path is the

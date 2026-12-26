@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/hex"
 	"fmt"
-	"io"
 	"path/filepath"
 
 	"github.com/spf13/cobra"
@@ -54,7 +53,7 @@ func (a *app) nodeActivate(ctx context.Context, f nodeActivateFlags, name string
 	var root []byte
 	var revision, tag string
 	if f.image != "" {
-		if root, revision, tag, err = imageRoot(ctx, f.image, a.stderr); err != nil {
+		if root, revision, tag, err = imageRoot(f.image); err != nil {
 			return err
 		}
 	} else {
@@ -87,13 +86,16 @@ func (a *app) nodeActivate(ctx context.Context, f nodeActivateFlags, name string
 }
 
 // imageRoot reads the root hash, revision and tag of the image at path, which has the form upgrade
-// --image takes. Opening the image checks its hash tree against repart's root hash.
-func imageRoot(ctx context.Context, path string, stderr io.Writer) (root []byte, revision, tag string, err error) {
+// --image takes. Opening the image checks its hash tree against repart's root hash. Like openImage,
+// it refuses the metadata.json of another build.
+func imageRoot(path string) (root []byte, revision, tag string, err error) {
 	p, raw, _, err := openParts(path, false)
 	if err != nil {
 		return nil, "", "", err
 	}
 	defer p.Close()
-	revision, tag = provenance(filepath.Dir(raw), p.Store.RootHash, stderr)
+	if revision, tag, err = provenance(filepath.Dir(raw), p); err != nil {
+		return nil, "", "", err
+	}
 	return p.Store.RootHash, revision, tag, nil
 }

@@ -1076,7 +1076,7 @@ func TestUpgradeFromARegistry(t *testing.T) {
 	if want := "n1: installing " + shortOf(t, dir) + ", which it pulls from " + pinned; !strings.Contains(l.ta.stdout.String(), want) {
 		t.Errorf("output lacks %q:\n%s", want, l.ta.stdout)
 	}
-	streamed, err := openImage(ctx, nil, dir, false, io.Discard)
+	streamed, err := openImage(ctx, nil, dir, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1414,6 +1414,7 @@ func TestNodeActivate(t *testing.T) {
 
 // TestNodeActivateImage checks that --image activates an image that upgrade --image staged, even
 // without cluster files. Without --image, the command needs cluster files to find the node's image.
+// An image beside the metadata.json of another build is refused.
 func TestNodeActivateImage(t *testing.T) {
 	l := newUpgradeLab(t, 1)
 	img, other := testUpgradeImage(t, "w-metal", "0.2.0"), testUpgradeImage(t, "w-metal", "0.3.0")
@@ -1439,6 +1440,17 @@ func TestNodeActivateImage(t *testing.T) {
 	}
 	if got := l.takeEvents(); !slices.Equal(got, []string{"w1 activate"}) || !l.nodes["w1"].active {
 		t.Errorf("events %q, w1 active: %v", got, l.nodes["w1"].active)
+	}
+	md, err := os.ReadFile(filepath.Join(other, "metadata.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(img, "metadata.json"), string(md))
+	if err := activate("--image", img); err == nil || !strings.Contains(err.Error(), img+": metadata.json names the root hash") {
+		t.Errorf("activate an image beside another build's metadata.json = %v", err)
+	}
+	if got := l.takeEvents(); len(got) != 0 {
+		t.Errorf("events %q after the refusal, want none", got)
 	}
 }
 
