@@ -513,11 +513,16 @@ in CI, does not see it and runs the cluster as before.
 Import turns each config file that `files` names into a MachineConfig named after the cluster and
 the file's path, such as `db-cluster-bgp` for `cluster/bgp.yaml`, and names it in `configs` after
 the MachineConfigs the level names itself. A MachineConfig of the cluster files keeps its name. The
-values of each MachineConfig's Secret documents move into the Secret `<machineconfig>-values`, and
-the documents name them as `kubernetes://` sources. Such a source cannot name a Secret that holds
-a cluster's keys: a secrets store, which is of the type `fleet.chalkos.dev/secrets` or named by a
-Cluster's `spec.secrets`, or a Secret that a Cluster's `spec.bootstrapClients` names. The
-controller and `chalkctl cluster export` refuse it. A namespace that already holds an object of a
+values of each MachineConfig's Secret documents move into the Secret `<machineconfig>-values`, under
+the keys `<document>.<key>`, and the documents name them as `kubernetes://` sources. Such a source
+cannot name a Secret that holds a cluster's keys: a secrets store, which is of the type
+`fleet.chalkos.dev/secrets` or named by a Cluster's `spec.secrets`, or a Secret that a Cluster's
+`spec.bootstrapClients` names. The controller and `chalkctl cluster export` refuse it.
+
+Import refuses two Secret documents of a MachineConfig that give the same key, such as the key
+`prod.password` of `db` and the key `password` of `db.prod`. Move one of them into another config
+file that the same level names, which changes no node's config. Or rename one, and deliver the
+change with `chalkctl config apply` before you import. A namespace that already holds an object of a
 name import would create is refused, a MachineConfig that another imported cluster shares among
 them.
 

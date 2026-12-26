@@ -237,6 +237,13 @@ func TestFromClusterRefuses(t *testing.T) {
 			name: "a file named like a MachineConfig", edit: `s|lab-registry|lab-cluster|`,
 			err: "the MachineConfig lab-cluster (chalkos.yaml) and cluster.yaml both give the MachineConfig name lab-cluster; rename one of them",
 		},
+		{
+			name: "two Secrets of one key", edit: `s|bgp/secrets.yaml, |bgp/secrets.yaml, dotted.yaml, |`,
+			setup: func(t *testing.T, dir string) {
+				writeFile(t, filepath.Join(dir, "dotted.yaml"), dottedSecrets)
+			},
+			err: "dotted.yaml: Secret db and Secret db.prod both give the key db.prod.password of the Kubernetes Secret lab-dotted-values; move one of them into another config file, or rename one",
+		},
 		{name: "a Secret in a nodeTemplate", edit: `s|kind: Network|kind: Secret|;s|networkd.chalkos.dev/v1alpha1|chalkos.dev/v1alpha1|`, err: "nodeTemplate"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -253,6 +260,19 @@ func TestFromClusterRefuses(t *testing.T) {
 	}
 }
 
+// dottedSecrets are two Secret documents whose values get the same key, because names and keys may
+// contain dots.
+const dottedSecrets = `apiVersion: chalkos.dev/v1alpha1
+kind: Secret
+metadata: {name: db}
+spec: {data: {prod.password: AAA}}
+---
+apiVersion: chalkos.dev/v1alpha1
+kind: Secret
+metadata: {name: db.prod}
+spec: {data: {password: BBB}}
+`
+
 // copyFixture copies testdata/import into a temporary directory.
 func copyFixture(t *testing.T) string {
 	t.Helper()
@@ -261,6 +281,13 @@ func copyFixture(t *testing.T) string {
 		t.Fatal(err)
 	}
 	return dir
+}
+
+func writeFile(t *testing.T, path, content string) {
+	t.Helper()
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func copyFile(t *testing.T, from, to string) {
