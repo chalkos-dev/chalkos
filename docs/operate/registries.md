@@ -88,12 +88,13 @@ follow the same rule when they read the image. Without `insecure`, a request to 
 over plain HTTP fails with
 `plain HTTP to <host> is refused: set insecure: true in the Registry of the host to allow it`.
 
-`chalkbuild push`, `chalkbuild pull`, `chalkbuild copy` and `chalklab create` run on the operator's machine and read
-no `Registry` or `Mirror` documents. They use the credentials of the docker config and reach a
-loopback or private address over plain HTTP without a `Registry`. For a registry that asks for a
-client certificate, such as a cluster's own registry, they take `--client-file`, and trust the
-client file's cluster CA beside the system's roots. For a registry of another private CA, `--ca`
-names the CA certificates that verify it in place of both, as
+`chalkbuild push`, `chalkbuild index`, `chalkbuild pull`, `chalkbuild copy` and `chalklab create`
+run on the operator's machine and read no `Registry` or `Mirror` documents. They use the credentials
+of the docker config. They reach a registry over plain HTTP only when it is on the same machine or
+`--insecure-registry <host:port>` names it. For a registry that asks for a client certificate, such
+as a cluster's own registry, they take `--client-file`, and trust the client file's cluster CA
+beside the system's roots. For a registry of another private CA, `--ca` names the CA certificates
+that verify it in place of both, as
 [Publish images to a registry](../build/publish-images.md#push-to-a-clusters-registry-or-a-registry-of-a-private-ca)
 shows.
 

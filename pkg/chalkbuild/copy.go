@@ -319,7 +319,7 @@ func (c copier) run(ctx context.Context, refs []string) error {
 		if src != nil {
 			m, err = fromDir(ctx, src, r)
 		} else {
-			m, err = fromRegistry(ctx, r)
+			m, err = c.fromRegistry(ctx, r)
 		}
 		var what string
 		if err == nil {
@@ -352,14 +352,15 @@ func (c copier) run(ctx context.Context, refs []string) error {
 }
 
 // fromRegistry reads the image or index r from its registry with the credentials of docker's
-// config. For a chalkos image it reads every manifest of its format.
-func fromRegistry(ctx context.Context, r imageRef) (image, error) {
+// config, and without the CA and client certificate of the --to registries. For a chalkos image it
+// reads every manifest of its format.
+func (c copier) fromRegistry(ctx context.Context, r imageRef) (image, error) {
 	// If the reference has both a tag and a digest, the digest counts.
 	ref := r.ref()
 	if r.digest != "" {
 		ref = r.repo.Digest(r.digest)
 	}
-	s, err := ociimage.KeychainSource(ref.String())
+	s, err := c.reg.keychainSource(ref.String())
 	if err != nil {
 		return image{}, err
 	}

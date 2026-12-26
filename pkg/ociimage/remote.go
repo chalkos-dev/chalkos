@@ -6,7 +6,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 
@@ -32,9 +34,10 @@ func ParseReference(ref string) (name.Reference, error) {
 }
 
 // KeychainSource returns the registry in ref as a source, with the credentials from the default
-// keychain. It is contacted over HTTPS. If that fails, plain HTTP is used where
-// go-containerregistry allows it: at localhost:<port>, *.localhost, 127.0.0.1, ::1 and RFC 1918
-// addresses, each with an optional port.
+// keychain. Plain HTTP is allowed only to a registry on this machine. Where it is allowed,
+// go-containerregistry starts it 300 ms after HTTPS, or once HTTPS fails, and sends the credentials
+// over the one that answers first. For any other registry, the caller therefore sets Insecure only
+// if the user asks for it.
 func KeychainSource(ref string) (Source, error) {
 	r, err := ParseReference(ref)
 	if err != nil {
@@ -44,7 +47,14 @@ func KeychainSource(ref string) (Source, error) {
 	if err != nil {
 		return Source{}, fmt.Errorf("the credentials of %s: %w", r.Context().RegistryStr(), err)
 	}
-	return Source{Auth: auth, Insecure: r.Context().Scheme() == "http"}, nil
+	return Source{Auth: auth, Insecure: loopback(r.Context().RegistryStr()), keychain: true}, nil
+}
+
+// loopback reports whether host, with an optional port, is this machine: localhost, a name ending
+// in .localhost or a loopback address.
+func loopback(host string) bool {
+	hostname := (&url.URL{Host: host}).Hostname()
+	return hostname == "localhost" || strings.HasSuffix(hostname, ".localhost") || net.ParseIP(hostname).IsLoopback()
 }
 
 // Push pushes the image's manifests to ref through src, which must not have an endpoint. It pushes

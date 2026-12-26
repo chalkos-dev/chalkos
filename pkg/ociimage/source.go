@@ -41,6 +41,10 @@ type Source struct {
 	// Certificate returns the certificate to present if the source asks for one. If nil, none is
 	// presented.
 	Certificate func(*tls.CertificateRequestInfo) (*tls.Certificate, error)
+
+	// keychain is set in a source of KeychainSource. No Registry document applies to it, so the
+	// error that refuses plain HTTP does not advise one.
+	keychain bool
 }
 
 // source is a Source prepared for fetching: the reference on its host, its puller, and the puller's
@@ -93,7 +97,7 @@ func newSource(ref name.Reference, s Source) (source, error) {
 		t = rooted{next: t, host: host, root: root, override: override}
 	}
 	if https {
-		t = httpsOnly{next: t}
+		t = httpsOnly{next: t, keychain: s.keychain}
 	}
 	ropts := []remote.Option{remote.WithAuth(s.Auth), remote.WithTransport(t), remote.WithRetryBackoff(retryBackoff)}
 	pl, err := remote.NewPuller(ropts...)
@@ -170,14 +174,29 @@ func passedOver(s source, err error) string {
 	return s.name + ": " + msg
 }
 
+// ErrPlainHTTP means that a server answered an HTTPS request in plain HTTP, and that its source may
+// only be reached over HTTPS. It wraps http.ErrSchemeMismatch and has its text.
+var ErrPlainHTTP = fmt.Errorf("%w", http.ErrSchemeMismatch)
+
 // httpsOnly refuses every request that is not over HTTPS. It is needed because go-containerregistry
-// falls back to plain HTTP for a loopback or private registry host, and follows redirects to any
-// scheme.
-type httpsOnly struct{ next http.RoundTripper }
+// also tries plain HTTP for a loopback or private registry host, and follows redirects to any
+// scheme. It returns ErrPlainHTTP for a plain HTTP answer. keychain is the Source's.
+type httpsOnly struct {
+	next     http.RoundTripper
+	keychain bool
+}
 
 func (t httpsOnly) RoundTrip(r *http.Request) (*http.Response, error) {
 	if r.URL.Scheme != "https" {
+		if t.keychain {
+			return nil, fmt.Errorf("plain HTTP to %s is refused", r.URL.Host)
+		}
 		return nil, fmt.Errorf("plain HTTP to %s is refused: set insecure: true in the Registry of the host to allow it", r.URL.Host)
 	}
-	return t.next.RoundTrip(r)
+	resp, err := t.next.RoundTrip(r)
+	// http.Client recognizes a plain HTTP answer in the same way, but only after this returns.
+	if re, ok := err.(tls.RecordHeaderError); ok && string(re.RecordHeader[:]) == "HTTP/" {
+		return nil, ErrPlainHTTP
+	}
+	return resp, err
 }

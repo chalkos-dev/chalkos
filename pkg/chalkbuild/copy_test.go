@@ -378,7 +378,7 @@ func TestCopyEveryFormat(t *testing.T) {
 					if err != nil {
 						t.Fatal(err)
 					}
-					m, err := fromRegistry(ctx, r)
+					m, err := copier{}.fromRegistry(ctx, r)
 					if err != nil {
 						t.Fatal(err)
 					}

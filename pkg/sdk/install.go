@@ -91,7 +91,8 @@ type InstallRequest struct {
 	// them. If empty, an admin certificate of Secrets' cluster CA is used.
 	ClientCertificates []tls.Certificate
 	// Sources are where Install reads Image from, in order. fleet's NodeConfig.RegistrySources
-	// returns them. If nil, Install uses the reference's registry with the default keychain.
+	// returns them. If nil, Install uses the reference's registry with the default keychain, over
+	// HTTPS unless the registry is on this machine.
 	Sources []ociimage.Source
 	// OntoDisk installs Image, including its boot loader, onto the system disk that the config
 	// names. It is for a node that runs the installer, which Info's Installer reports. It needs

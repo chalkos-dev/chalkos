@@ -30,8 +30,9 @@ registry is pulled by the digest its tag resolves to when create starts, once pe
 images/sha256-<hex> in the lab's state directory; the lab's cluster files name the image by
 that digest. chalklab resolves and pulls the image on this machine as chalkbuild pull does, and
 never through the Mirror and Registry documents of the node's config, which tell the nodes how
-to pull: with the credentials of the Docker config, over plain HTTP to a registry at a loopback
-or private address such as localhost:5000, presenting the certificate of the client file
+to pull: with the credentials of the Docker config, over plain HTTP only to a registry on this
+machine, such as localhost:5000, or to one that --insecure-registry <host:port> names as the
+reference does, presenting the certificate of the client file
 --client-file names when the registry asks for one, and verified by the system's roots and that
 client file's cluster CA, or by the CA certificates of --ca alone.
 chalkctl install, which chalklab runs, and the nodes read the image through those documents,
