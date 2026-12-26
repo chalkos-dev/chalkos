@@ -707,10 +707,12 @@ stage 1 coordinators (reboot): succeeded
 stage 2 workers (reboot): failed
 ```
 
-`--resume` calls the plan hook again, and the resumed run's stages must lead the new answer. It
-goes on with the first stage the run did not finish, so a stage of intermediate config does not
-deliver it again over the nodes' newer config. A plan that changed refuses the resume before the record changes, so each node keeps where
-the run left it:
+`--resume` calls the plan hook again, and the resumed run's stages must lead the new answer. When
+the hook answers with no stages, because the nodes changed so far leave nothing to split, the run
+keeps its recorded stages, unless one of them gives merge patches. It goes on with the first stage
+the run did not finish, so a stage of intermediate config does not deliver it again over the nodes'
+newer config. A plan that changed refuses the resume before the record changes, so each node keeps
+where the run left it:
 
 ```text
 chalkctl: the plan changed since run lab-20261205-4: coordinators, workers → workers; run the command again without --resume

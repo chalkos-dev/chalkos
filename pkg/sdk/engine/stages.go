@@ -29,9 +29,9 @@ import (
 // works like a run without a plan. A recovery, a rollback and a reboot have no such plan.
 //
 // planStages runs after the run took its fence, because calling a staged hook needs one. A resume
-// of old plans again. Before it saves anything, it refuses a plan that does not start with old's
-// stages. Each node keeps its state from old, and the resume continues with the first stage that
-// old did not finish.
+// of old plans again. If a hook then returns no stages, recordedStages gives them. Before it saves
+// anything, planStages refuses a plan that does not start with old's stages. Each node keeps its
+// state from old, and the resume continues with the first stage that old did not finish.
 func (e *Engine) planStages(ctx context.Context, old *Record) error {
 	if e.req.Recover || e.req.Kind != KindUpgrade && e.req.Kind != KindDeliver {
 		return nil
@@ -55,6 +55,9 @@ func (e *Engine) planStages(ctx context.Context, old *Record) error {
 		plan, err := e.callPlan(ctx, p)
 		if err != nil {
 			return err
+		}
+		if old != nil && len(plan.Stages) == 0 {
+			plan.Stages = recordedStages(old, p.clusterNodes(), len(ds) == 1)
 		}
 		for _, s := range plan.Stages {
 			st, err := e.placeStage(p, s, names)
@@ -151,6 +154,26 @@ func (e *Engine) runNodesOf(p *descriptorPolicy) []string {
 // one.
 func planned(plan []Stage) []Stage {
 	return slices.DeleteFunc(slices.Clone(plan), func(st Stage) bool { return st.Select == "" })
+}
+
+// recordedStages returns the stages of old that take the nodes of one flavor, as its plan hook
+// returned them. A stage without nodes does not show its flavor, so it is only included if the
+// flavor is the only one of the run. A stage with merge patches is left out, so the resume is
+// refused: only the hook may say that its patches still apply.
+func recordedStages(old *Record, nodes []string, only bool) []orchestration.Stage {
+	var stages []orchestration.Stage
+	for _, st := range planned(old.Plan) {
+		if st.Config != nil && !st.Config.Desired {
+			continue
+		}
+		if only || slices.ContainsFunc(nodes, func(name string) bool { return st.Nodes[name] != nil }) {
+			stages = append(stages, orchestration.Stage{
+				Name: st.Stage, Select: st.Select, Order: st.Order, Config: st.Config,
+				Image: st.Image, Requires: st.Requires, Done: st.Done, Versions: st.Versions,
+			})
+		}
+	}
+	return stages
 }
 
 // sameStage reports whether two stages have the same definition: the same name, conditions,
