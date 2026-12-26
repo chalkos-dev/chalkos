@@ -181,6 +181,7 @@ func TestNoAdviceToAllowPlainHTTP(t *testing.T) {
 		want  string
 	}{
 		"an unverified certificate": {private(unverified), nil, "x509: "},
+		"allowed to another host":   {private(unverified), []string{"--insecure-registry", "blobs.example"}, "x509: "},
 		"allowed by the flag":       {private(forbidden), []string{"--insecure-registry", "192.168.1.10:5000"}, "403 Forbidden"},
 		"allowed on this machine":   {func(*testing.T) string { return forbidden }, nil, "403 Forbidden"},
 	} {
