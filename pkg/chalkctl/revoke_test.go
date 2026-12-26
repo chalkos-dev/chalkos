@@ -5,14 +5,19 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -270,6 +275,129 @@ func TestNodeRevokeRetireMachineDocument(t *testing.T) {
 	want := "w1 is retired, but Machine w1 (" + l.ta.fleetFile + ") declares it; remove it from the cluster files"
 	if err := l.run("node", "renew", "w1"); err == nil || !strings.Contains(err.Error(), want) {
 		t.Errorf("node renew w1 = %v, want %q", err, want)
+	}
+}
+
+// The name of chalkctl's own certificates cannot be retired, because the nodes would then refuse
+// chalkctl for good. node revoke --retire and node remove refuse it before they take a token, run the
+// remove phase or write anything.
+func TestRetireRefusesChalkctlsOwnName(t *testing.T) {
+	l := newRotationLabWith(t, newTestApp(t), []testNode{{"cp1", secretstest.Flavor, "cp-metal"}, {"chalkctl", secretstest.Flavor, "w-metal"}})
+	writeRevokePhase(t, l)
+	secretsFile := filepath.Join(l.ta.dir, "secrets.json")
+	before, err := os.ReadFile(secretsFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const refusal = "chalkctl can't be retired: chalkctl uses this name with the secrets file, and the nodes would refuse it for good"
+	for _, test := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"node", "revoke", "chalkctl", "--retire"}, refusal + "; without --retire, node revoke refuses its certificates issued until now"},
+		{[]string{"node", "remove", "chalkctl"}, refusal + "; pass --keep-name to remove the node, then refuse its certificates with chalkctl node revoke chalkctl, also if no node is installed under the name again"},
+	} {
+		if err := l.run(test.args...); err == nil || err.Error() != test.want {
+			t.Errorf("%v = %v, want %q", test.args, err, test.want)
+		}
+	}
+	if after, err := os.ReadFile(secretsFile); err != nil || !bytes.Equal(after, before) {
+		t.Errorf("the refused commands changed the secrets file (%v)", err)
+	}
+	if rec, err := engine.ReadRecord(filepath.Join(l.ta.dir, "runs"), "lab"); err != nil || rec != nil {
+		t.Errorf("the refused commands took a token: %+v, %v", rec, err)
+	}
+	if events := l.TakeEvents(); len(events) != 0 {
+		t.Errorf("the refused commands reached the nodes: %q", events)
+	}
+	if err := l.run("node", "remove", "chalkctl", "--keep-name"); err != nil {
+		t.Errorf("node remove --keep-name = %v", err)
+	}
+	if out, want := l.ta.stdout.String(), "removed: chalkctl. The nodes accept its certificates until you revoke them with chalkctl node revoke chalkctl\n"; !strings.HasSuffix(out, want) {
+		t.Errorf("stdout = %q, want it to end with %q", out, want)
+	}
+}
+
+// serveClosing serves s, which sdktest.Serve prepared, on another address and closes the connections
+// that a new trust refuses, as chalkd's daemon does.
+func serveClosing(t *testing.T, s *chalkd.Server) string {
+	t.Helper()
+	var mu sync.Mutex
+	open := map[net.Conn][]*x509.Certificate{}
+	s.CloseRefused = func(check func([]*x509.Certificate) error) []string {
+		mu.Lock()
+		defer mu.Unlock()
+		var closed []string
+		for conn, presented := range open {
+			if check(presented) != nil {
+				conn.Close()
+				closed = append(closed, presented[0].Subject.CommonName+" (1 connection)")
+			}
+		}
+		return closed
+	}
+	server := &http.Server{
+		Handler:   s.Handler(),
+		TLSConfig: chalkd.TLSConfig(s.Certificate.GetCertificate, s.Certificate.ClientCAs),
+		ConnState: func(conn net.Conn, state http.ConnState) {
+			mu.Lock()
+			defer mu.Unlock()
+			switch state {
+			case http.StateActive:
+				open[conn] = conn.(*tls.Conn).ConnectionState().PeerCertificates
+			case http.StateClosed:
+				delete(open, conn)
+			}
+		},
+	}
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	go server.ServeTLS(listener, "", "")
+	t.Cleanup(func() { server.Close() })
+	return listener.Addr().String()
+}
+
+// chalkctl can revoke the name of its own certificates. It pushes the lists with a certificate from
+// after the cutoff, so the node does not close the connection of the push, and later commands reach
+// the node.
+func TestNodeRevokeChalkctlsOwnName(t *testing.T) {
+	ta := newTestApp(t)
+	node, _ := installedNode(t, ta, nil)
+	ta.startNode(t, node)
+	addr := serveClosing(t, node)
+	if err := ta.run(t.Context(), ta.args([]string{"node", "revoke", "chalkctl", "--reason", "laptop lost"}, "n1="+addr)); err != nil {
+		t.Fatalf("%v\n%s", err, ta.stderr)
+	}
+	if out := ta.stdout.String(); !strings.HasSuffix(out, "\npushed to 1 of 1 node\n") {
+		t.Errorf("stdout = %q, want the lists pushed to the node", out)
+	}
+	s := ta.readSecrets(t)
+	if st := node.Certificate.TrustState(); st.GetGeneration() != s.TrustGeneration || st.GetRevocationsVersion() != 2 {
+		t.Errorf("the node holds %v, want generation %d and revocations v2", st, s.TrustGeneration)
+	}
+	if err := ta.run(t.Context(), ta.args([]string{"status", "n1"}, addr)); err != nil {
+		t.Errorf("status after the revocation = %v", err)
+	}
+}
+
+// Without cluster files the revocation of chalkctl's own name pushes nothing, so the command does not
+// wait for the cutoff.
+func TestNodeRevokeChalkctlsOwnNameWithoutClusterFiles(t *testing.T) {
+	ta := newTestApp(t)
+	t.Chdir(t.TempDir())
+	if err := ta.run(t.Context(), []string{"node", "revoke", "chalkctl"}); err != nil {
+		t.Fatal(err)
+	}
+	if out := ta.stdout.String(); !strings.HasSuffix(out, "\nno cluster files name the nodes; they get the lists with their next delivery\n") {
+		t.Errorf("stdout = %q, want nothing pushed", out)
+	}
+	if out := ta.stderr.String(); strings.Contains(out, "waiting until") {
+		t.Errorf("stderr = %q, want no wait", out)
+	}
+	if _, ok := ta.readSecrets(t).CutoffOf("chalkctl"); !ok {
+		t.Error("chalkctl has no cutoff")
 	}
 }
 

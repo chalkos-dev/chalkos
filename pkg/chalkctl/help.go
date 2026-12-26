@@ -1076,7 +1076,8 @@ cluster: the secrets file's revocation list gets a cutoff for the name, and chal
 client certificates of the name issued before it, on new connections and on those already open. A
 certificate issued later is valid again, so a node reinstalled under its name works. --retire puts
 the name on the retired list instead: no certificate is ever issued for it again, and the cluster's
-own software may refuse it too.
+own software may refuse it too. --retire refuses the name chalkctl, which the certificates carry
+that chalkctl issues itself from the secrets file.
 
 The command runs on the cluster -c/--cluster names, else the context's, else the
 cluster files' only cluster, and refuses a secrets file that holds other clusters too, whose nodes
@@ -1099,6 +1100,10 @@ cluster's flavor about the node, such as moving its work away and leaving the cl
 membership, and then retires its name on every node of the cluster, as chalkctl node revoke --retire
 does. A remove phase that fails retires nothing; run the command again. Then delete it from its
 MachinePool, or delete its Machine document.
+
+A node named chalkctl is only removed with --keep-name, because chalkctl uses this name itself and it
+can't be retired. Then run chalkctl node revoke chalkctl, also if no node is installed under the name
+again: until then the nodes accept the removed node's certificates.
 
 --keep-name keeps the name, for a node reinstalled under it: revoke the name with chalkctl node
 revoke before the install, and the next chalkctl config apply brings the node back.`

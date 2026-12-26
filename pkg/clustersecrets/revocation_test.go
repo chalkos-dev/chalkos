@@ -119,6 +119,24 @@ func TestRetire(t *testing.T) {
 	}
 }
 
+// TestRetireRefusesChalkctl checks that the name of chalkctl's own certificates is not retired and
+// leaves the secrets as they were. It can still be revoked.
+func TestRetireRefusesChalkctl(t *testing.T) {
+	s := generate(t)
+	gen := s.TrustGeneration
+	changed, err := s.Retire(ChalkctlName)
+	want := "chalkctl can't be retired: chalkctl uses this name with the secrets file, and the nodes would refuse it for good"
+	if err == nil || err.Error() != want || changed {
+		t.Errorf("Retire = %v, %v; want %q", changed, err, want)
+	}
+	if s.IsRetired(ChalkctlName) || s.TrustGeneration != gen {
+		t.Errorf("the refused name is retired: %v, generation %d, want %d", s.IsRetired(ChalkctlName), s.TrustGeneration, gen)
+	}
+	if _, err := s.Revoke(ChalkctlName, "", time.Now()); err != nil {
+		t.Errorf("Revoke = %v", err)
+	}
+}
+
 func TestUnrevoke(t *testing.T) {
 	s := generate(t)
 	if _, err := s.Revoke("cp2", "", now); err != nil {

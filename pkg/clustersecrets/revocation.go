@@ -203,11 +203,27 @@ func (s *Secrets) setCutoff(e Revocation) (Revocation, error) {
 	return e, nil
 }
 
+// ChalkctlName is the name in the admin certificate that chalkctl issues itself from the secrets
+// file for each run. It cannot be retired.
+const ChalkctlName = "chalkctl"
+
+// CheckRetirable refuses ChalkctlName. If it were retired, the nodes would refuse every later run of
+// chalkctl with the secrets file, and a retired name cannot be restored.
+func CheckRetirable(name string) error {
+	if name == ChalkctlName {
+		return fmt.Errorf("%s can't be retired: chalkctl uses this name with the secrets file, and the nodes would refuse it for good", name)
+	}
+	return nil
+}
+
 // Retire adds name to the retired names, for which no certificate is ever issued again. It does
-// nothing if name is already retired.
+// nothing if name is already retired. It refuses a name that CheckRetirable refuses.
 func (s *Secrets) Retire(name string) (changed bool, err error) {
 	if name == "" {
 		return false, errors.New("retire: name a node")
+	}
+	if err := CheckRetirable(name); err != nil {
+		return false, err
 	}
 	ret, err := s.RetiredList()
 	if err != nil {

@@ -14,7 +14,8 @@ cluster: the secrets file's revocation list gets a cutoff for the name, and chal
 client certificates of the name issued before it, on new connections and on those already open. A
 certificate issued later is valid again, so a node reinstalled under its name works. --retire puts
 the name on the retired list instead: no certificate is ever issued for it again, and the cluster's
-own software may refuse it too.
+own software may refuse it too. --retire refuses the name chalkctl, which the certificates carry
+that chalkctl issues itself from the secrets file.
 
 The command runs on the cluster -c/--cluster names, else the context's, else the
 cluster files' only cluster, and refuses a secrets file that holds other clusters too, whose nodes
