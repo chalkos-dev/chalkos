@@ -3,6 +3,7 @@ package chalkbuild
 import (
 	"context"
 	"crypto/x509"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -13,7 +14,6 @@ import (
 	"filippo.io/age"
 	"filippo.io/age/plugin"
 	"github.com/spf13/cobra"
-	"golang.org/x/term"
 
 	"github.com/chalkos-dev/chalkos/pkg/agefile"
 	"github.com/chalkos-dev/chalkos/pkg/atomicfile"
@@ -229,16 +229,13 @@ func pluginUI(stderr io.Writer) *plugin.ClientUI {
 }
 
 // passphrase asks for the passphrase of the SSH key file on the terminal.
-func passphrase(_ context.Context, file string) agefile.SSHPassphrase {
+func passphrase(ctx context.Context, file string) agefile.SSHPassphrase {
 	return func() ([]byte, error) {
-		tty, err := os.OpenFile("/dev/tty", os.O_RDWR, 0)
-		if err != nil {
+		pass, err := cli.ReadSecret(ctx, fmt.Sprintf("Passphrase for %s: ", file))
+		if errors.Is(err, cli.ErrNoTerminal) {
 			return nil, fmt.Errorf("%s is encrypted and there is no terminal to ask for its passphrase", file)
 		}
-		defer tty.Close()
-		fmt.Fprintf(tty, "Passphrase for %s: ", file)
-		defer fmt.Fprintln(tty)
-		return term.ReadPassword(int(tty.Fd()))
+		return pass, err
 	}
 }
 

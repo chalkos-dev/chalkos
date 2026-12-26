@@ -22,6 +22,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/chalkctl/contexts"
 	"github.com/chalkos-dev/chalkos/pkg/chalkd"
 	"github.com/chalkos-dev/chalkos/pkg/chalkd/chalkdtest"
+	"github.com/chalkos-dev/chalkos/pkg/cli"
 	"github.com/chalkos-dev/chalkos/pkg/client"
 	"github.com/chalkos-dev/chalkos/pkg/clustersecrets"
 	"github.com/chalkos-dev/chalkos/pkg/clustersecrets/secretstest"
@@ -116,7 +117,7 @@ func newTestAppAt(t *testing.T, now time.Time) *testApp {
 	ta.readSecret = func(_ context.Context, prompt string) ([]byte, error) {
 		ta.prompts = append(ta.prompts, prompt)
 		if len(ta.answers) == 0 {
-			return nil, errNoTerminal
+			return nil, cli.ErrNoTerminal
 		}
 		answer := ta.answers[0]
 		ta.answers = ta.answers[1:]

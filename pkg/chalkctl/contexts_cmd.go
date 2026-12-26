@@ -249,7 +249,7 @@ func (a *app) pickContext(cfg *contexts.Config) (string, error) {
 	}
 	answer, err := a.askLine(context.Background(), list.String()+"context: ")
 	switch {
-	case errors.Is(err, errNoTerminal):
+	case errors.Is(err, cli.ErrNoTerminal):
 		return "", cli.Usagef("name a context: %s", strs.Or(names))
 	case err != nil:
 		return "", err

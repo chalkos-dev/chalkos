@@ -63,7 +63,7 @@ in
 
   # Runs the tests of the packages with goroutines and locks with the race detector: chalkd and its
   # daemon, chalkctl, the SDK and its engine, the console, the hook runner, the client, the OCI
-  # image store and the file locks.
+  # image store, the file locks and the terminal prompt.
   go-race = self.lib.goRaceCheck {
     name = "chalkos-go-race";
     goPackage = goCheck { pname = "chalkos-go-race"; };
@@ -71,6 +71,7 @@ in
       "./pkg/atomicfile"
       "./pkg/chalkctl"
       "./pkg/chalkd/..."
+      "./pkg/cli"
       "./pkg/client"
       "./pkg/console/..."
       "./pkg/hook/..."

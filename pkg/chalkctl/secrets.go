@@ -20,7 +20,6 @@ import (
 	"filippo.io/age/plugin"
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
-	"golang.org/x/term"
 
 	"github.com/chalkos-dev/chalkos/pkg/agefile"
 	"github.com/chalkos-dev/chalkos/pkg/atomicfile"
@@ -189,55 +188,10 @@ func (a *app) pluginUI() *plugin.ClientUI {
 func (a *app) passphrase(ctx context.Context, file string) agefile.SSHPassphrase {
 	return func() ([]byte, error) {
 		pass, err := a.readSecret(ctx, fmt.Sprintf("Passphrase for %s: ", file))
-		if errors.Is(err, errNoTerminal) {
+		if errors.Is(err, cli.ErrNoTerminal) {
 			return nil, fmt.Errorf("%s is encrypted and there is no terminal to ask for its passphrase", file)
 		}
 		return pass, err
-	}
-}
-
-var (
-	errNoTerminal  = errors.New("there is no terminal")
-	errInterrupted = errors.New("interrupted")
-)
-
-// ttySecret asks for a secret on the terminal without echoing it.
-func ttySecret(ctx context.Context, prompt string) ([]byte, error) {
-	tty, err := os.OpenFile("/dev/tty", os.O_RDWR, 0)
-	if err != nil {
-		return nil, errNoTerminal
-	}
-	defer tty.Close()
-	fd := int(tty.Fd())
-	state, err := term.GetState(fd)
-	if err != nil {
-		return nil, errNoTerminal
-	}
-	fmt.Fprint(tty, prompt)
-	secret, err := readInterruptible(ctx, func() ([]byte, error) { return term.ReadPassword(fd) }, func() { term.Restore(fd, state) })
-	fmt.Fprintln(tty)
-	return secret, err
-}
-
-// readInterruptible returns the result of read, or errInterrupted once ctx ends. chalkctl handles
-// SIGINT itself, so Ctrl-C does not end term.ReadPassword, which cannot be cancelled. The read is
-// therefore abandoned, and restore turns echo back on.
-func readInterruptible(ctx context.Context, read func() ([]byte, error), restore func()) ([]byte, error) {
-	type result struct {
-		data []byte
-		err  error
-	}
-	done := make(chan result, 1)
-	go func() {
-		data, err := read()
-		done <- result{data, err}
-	}()
-	select {
-	case r := <-done:
-		return r.data, r.err
-	case <-ctx.Done():
-		restore()
-		return nil, errInterrupted
 	}
 }
 
