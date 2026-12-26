@@ -63,11 +63,11 @@ shows how to run the same tools in the development shell.
 
 The `go-race` check runs the tests of the packages that start goroutines and hold locks with
 Go's race detector: `pkg/chalkd/...`, `pkg/chalkctl`, `pkg/sdk/...`, `pkg/console/...`,
-`pkg/hook/...`, `pkg/client`, `pkg/ociimage` and `pkg/atomicfile`. It fails when a test reports
-a data race, and like `go-unit` when a test was skipped or none ran. The detector makes the tests
-several times slower and hungrier, so the check runs nightly and on a pull request with the label
-`e2e:race`, not on every pull request. Run it in the development shell, which has cgo and a C
-compiler, the two the detector needs:
+`pkg/hook/...`, `pkg/cli`, `pkg/client`, `pkg/ociimage` and `pkg/atomicfile`. It fails when a test
+reports a data race, and like `go-unit` when a test was skipped or none ran. The detector makes
+the tests several times slower and hungrier, so the check runs nightly and on a pull request with
+the label `e2e:race`, not on every pull request. Run it in the development shell, which has cgo
+and a C compiler, the two the detector needs:
 
 ```sh
 go test -race ./pkg/chalkd/... ./pkg/sdk/...

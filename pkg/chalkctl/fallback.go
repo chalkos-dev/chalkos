@@ -11,6 +11,7 @@ import (
 	"github.com/spf13/pflag"
 
 	nodev1 "github.com/chalkos-dev/chalkos/pkg/api/node/v1"
+	"github.com/chalkos-dev/chalkos/pkg/cli"
 	"github.com/chalkos-dev/chalkos/pkg/clustersecrets"
 	"github.com/chalkos-dev/chalkos/pkg/sdk/deliver"
 	"github.com/chalkos-dev/chalkos/pkg/storage"
@@ -55,7 +56,7 @@ func (a *app) password(ctx context.Context, t *target, passwordFile string) (str
 func (a *app) askPassword(ctx context.Context, node string) (string, error) {
 	read := func(prompt string) (string, error) {
 		p, err := a.readSecret(ctx, prompt)
-		if errors.Is(err, errNoTerminal) {
+		if errors.Is(err, cli.ErrNoTerminal) {
 			return "", fmt.Errorf("node %s unlocks with a password when its TPM fails and there is no terminal to ask for it; pass --password-file", node)
 		}
 		return string(p), err

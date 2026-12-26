@@ -14,6 +14,7 @@ import (
 	"golang.org/x/term"
 
 	"github.com/chalkos-dev/chalkos/pkg/chalkctl/flavor"
+	"github.com/chalkos-dev/chalkos/pkg/cli"
 	"github.com/chalkos-dev/chalkos/pkg/strs"
 )
 
@@ -175,7 +176,7 @@ func (a *app) confirm(ctx context.Context, what, typed string) error {
 	}
 	answer, err := a.askLine(ctx, prompt)
 	switch {
-	case errors.Is(err, errNoTerminal):
+	case errors.Is(err, cli.ErrNoTerminal):
 		return fmt.Errorf("%s, and there is no terminal to ask whether to go ahead; pass --yes to go ahead", what)
 	case err != nil:
 		return err
@@ -188,25 +189,25 @@ func (a *app) confirm(ctx context.Context, what, typed string) error {
 }
 
 // askLine asks for a line on the terminal and returns it without its line break. It uses a.ask if
-// set. Otherwise it prompts on standard error and reads standard input, and returns errNoTerminal
-// when that is not a terminal.
+// set. Otherwise it prompts on standard error and reads standard input, and returns
+// cli.ErrNoTerminal when that is not a terminal.
 func (a *app) askLine(ctx context.Context, prompt string) (string, error) {
 	if a.ask != nil {
 		return a.ask(ctx, prompt)
 	}
 	in, ok := a.stdin.(*os.File)
 	if !ok || !term.IsTerminal(int(in.Fd())) {
-		return "", errNoTerminal
+		return "", cli.ErrNoTerminal
 	}
 	fmt.Fprint(a.stderr, prompt)
-	line, err := readInterruptible(ctx, func() ([]byte, error) {
+	line, err := cli.ReadInterruptible(ctx, func() ([]byte, error) {
 		line, err := bufio.NewReader(in).ReadBytes('\n')
 		if errors.Is(err, io.EOF) {
 			err = nil
 		}
 		return line, err
-	}, func() {})
-	if errors.Is(err, errInterrupted) {
+	})
+	if errors.Is(err, cli.ErrInterrupted) {
 		fmt.Fprintln(a.stderr)
 	}
 	return strings.TrimSuffix(string(line), "\n"), err

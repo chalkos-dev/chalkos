@@ -207,7 +207,7 @@ nodes, which have no logins, so it has no `completion` command.
 
 | Package | What it does |
 | --- | --- |
-| `cli` | What the command trees of chalkctl, chalkd, chalklab, chalkbuild and chalkcfg share: usage errors and their exit status, errors that carry an exit status of their own, the root and group commands, positional argument checks and flags that take one of a set of values. |
+| `cli` | What the command trees of chalkctl, chalkd, chalklab, chalkbuild and chalkcfg share: usage errors and their exit status, errors that carry an exit status of their own, the root and group commands, positional argument checks, flags that take one of a set of values, and asking for a secret on the terminal. |
 | `poll` | Checks a condition again and again until it passes, a timeout passes or the context ends, keeping the last check's error. |
 | `strs` | Joins values into the lists of messages and flags: by their `String`, or names as prose, such as "a, b and c". |
 

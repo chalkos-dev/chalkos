@@ -1,7 +1,8 @@
 // Package cli has what the cobra command trees of chalkctl, chalkd, chalklab, chalkbuild and
 // chalkcfg share: usage errors, root and group commands, checks of positional arguments, enum
-// flags, and Execute, which prints a command's error and returns its exit status. Flavors outside
-// chalkos use it too, so that their commands behave like chalkos's.
+// flags, ReadSecret, which asks for a secret on the terminal, and Execute, which prints a command's
+// error and returns its exit status. Flavors outside chalkos use it too, so that their commands
+// behave like chalkos's.
 package cli
 
 import (

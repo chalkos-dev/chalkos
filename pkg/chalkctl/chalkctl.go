@@ -115,7 +115,7 @@ type Options struct {
 // name, which is a programming error.
 func New(opts Options) *cobra.Command {
 	home, _ := os.UserHomeDir()
-	a := &app{home: home, configDir: contexts.Dir(), readSecret: ttySecret}
+	a := &app{home: home, configDir: contexts.Dir(), readSecret: cli.ReadSecret}
 	a.executor, a.stateHome = executorName(), os.Getenv("XDG_STATE_HOME")
 	a.cacheHome, a.args = os.Getenv("XDG_CACHE_HOME"), opts.Args
 	if a.cacheHome == "" && home != "" {
