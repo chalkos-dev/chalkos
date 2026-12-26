@@ -120,7 +120,8 @@ const fakeQEMULinger = "FAKE_QEMU_LINGER"
 // the error.
 const fakeQEMUFail = "FAKE_QEMU_FAIL"
 
-// listenUnix listens on a Unix socket and exits on SIGTERM, like the real tools.
+// listenUnix listens on a Unix socket and exits on SIGTERM, like the real tools. A fake writes its
+// PID file before it listens: startDaemon waits for the socket alone, and tests then read the PID.
 func listenUnix(path string) net.Listener {
 	os.Remove(path)
 	l, err := net.Listen("unix", path)
@@ -187,10 +188,10 @@ func fakeQEMU(args []string) {
 }
 
 func fakeSWTPM(args []string) {
-	l := listenUnix(option(flagValue(args, "--ctrl"), "path"))
 	if err := os.WriteFile(option(flagValue(args, "--pid"), "file"), []byte(fmt.Sprintf("%d\n", os.Getpid())), 0o644); err != nil {
 		fakeFail(err)
 	}
+	l := listenUnix(option(flagValue(args, "--ctrl"), "path"))
 	for {
 		if _, err := l.Accept(); err != nil {
 			fakeFail(err)
@@ -203,10 +204,10 @@ func fakeSwitch(args []string) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		fakeFail(err)
 	}
-	l := listenUnix(filepath.Join(dir, "ctl"))
 	if err := os.WriteFile(flagValue(args, "--pidfile"), []byte(fmt.Sprintf("%d\n", os.Getpid())), 0o644); err != nil {
 		fakeFail(err)
 	}
+	l := listenUnix(filepath.Join(dir, "ctl"))
 	for {
 		if _, err := l.Accept(); err != nil {
 			fakeFail(err)

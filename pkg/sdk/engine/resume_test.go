@@ -262,6 +262,9 @@ func TestResumeOfAnUpgradeWaitsForTheRebootItSent(t *testing.T) {
 	if nr := rec.Plan[0].Nodes["w1"]; nr.Step != "ensure-booted" || !nr.Held {
 		t.Fatalf("w1 after the failed wait %+v", nr)
 	}
+	// Reset out before the handler that reads it is there: the node may still serve a status call of
+	// the first run.
+	out = lines{}
 	// The node goes down for its reboot only once the resume waits for it.
 	const waiting = "w1: was sent its reboot before the run was resumed; waiting for it to boot next"
 	booted := false
@@ -278,7 +281,6 @@ func TestResumeOfAnUpgradeWaitsForTheRebootItSent(t *testing.T) {
 	l.mu.Lock()
 	l.events = nil
 	l.mu.Unlock()
-	out = lines{}
 	if _, err := l.resume(store, &out, rec, l.upgradeRequest(UntilReboot, "w1")); err != nil {
 		t.Fatalf("%v\n%s", err, &out)
 	}
