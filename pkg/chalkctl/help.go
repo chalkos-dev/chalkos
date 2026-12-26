@@ -381,12 +381,12 @@ that failed checks would be ignored, without running the probes.
 Each image on a node keeps its own config, which it checks itself. A delivery to the running image
 goes to the staged image too, which checks it before anything changes; once the running image
 applied it, the node writes the staged image's config, except that of a rollback's image while its
-boot is not found healthy. When that write fails, the command fails naming it, and running it
-again writes it. With --staged nothing restarts. A config --staged holds pending is taken by the
-next upgrade unless that carries config of its own. chalkctl checks it against the node's image
-in the cluster files; the node only parses it, as no image is there to check it against. A pending
-config carries no fallback secret. A delivery to the running image replaces a pending config too,
-and config discard drops it.
+boot is not found healthy. When that write fails, the command fails naming it; --resume writes it,
+and so does config apply of that node alone. With --staged nothing restarts. A config --staged holds
+pending is taken by the next upgrade unless that carries config of its own. chalkctl checks it
+against the node's image in the cluster files; the node only parses it, as no image is there to
+check it against. A pending config carries no fallback secret. A delivery to the running image
+replaces a pending config too, and config discard drops it.
 
 --try takes a duration from 10s to 24h. chalkctl confirms over a new connection, once the node is
 healthy and its flavor finds it serving with the config; --ignore-unit leaves a unit out of the

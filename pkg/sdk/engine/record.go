@@ -354,11 +354,15 @@ type NodeRecord struct {
 	Unreleased bool `json:"unreleased,omitempty"`
 	// Releases counts how often the node's delivered actions ended, with success or not. The names of
 	// the delivery phases' steps have the next number from 2 on.
-	Releases   int          `json:"releases,omitempty"`
-	Dispatched time.Time    `json:"dispatched,omitzero"`
-	Expect     *Expect      `json:"expect,omitempty"`
-	Trial      *TrialRecord `json:"trial,omitempty"`
-	Error      string       `json:"error,omitempty"`
+	Releases int `json:"releases,omitempty"`
+	// Undelivered is set before the run sends the node its config for good, until the node answers
+	// that it carried the delivery out. The node may run the config before that, while its staged
+	// image or its pending config still has another one. A record of an older version lacks this.
+	Undelivered bool         `json:"undelivered,omitempty"`
+	Dispatched  time.Time    `json:"dispatched,omitzero"`
+	Expect      *Expect      `json:"expect,omitempty"`
+	Trial       *TrialRecord `json:"trial,omitempty"`
+	Error       string       `json:"error,omitempty"`
 }
 
 // Expect is what the node reports once the side effect that was sent last has taken effect.

@@ -164,6 +164,11 @@ type Node struct {
 	// Materials are the materials that its status reports and node.materials reads. A delivery of
 	// materials replaces them. Nil means none.
 	Materials *nodev1.MaterialsStatus
+	// StagedVersion is the version of its staged image's config, or empty. A config that the node
+	// keeps replaces it too. StagedWriteFails makes the next delivery for good fail before that,
+	// while the node runs the config.
+	StagedVersion    string
+	StagedWriteFails bool
 	// FallsBack makes a boot into an activated image come up on the previous image instead. The
 	// activated image is then only staged again. BootHangs makes a boot never come up. Each applies
 	// to every reboot while it is set.
@@ -636,7 +641,7 @@ func (s nodeService) Status(_ context.Context, req *nodev1.StatusRequest) (*node
 			b.StagedState = nodev1.SlotState_SLOT_STATE_ACTIVE
 		}
 	}
-	return &nodev1.StatusResponse{Boot: b, ConfigVersion: n.Version, ConfigActivation: n.Activation, Trial: n.trial, Fence: n.fence, Materials: n.Materials}, nil
+	return &nodev1.StatusResponse{Boot: b, ConfigVersion: n.Version, StagedConfigVersion: n.StagedVersion, ConfigActivation: n.Activation, Trial: n.trial, Fence: n.fence, Materials: n.Materials}, nil
 }
 
 func (s nodeService) Contract(_ context.Context, req *nodev1.ContractRequest) (*nodev1.ContractResponse, error) {
@@ -920,7 +925,20 @@ func (s nodeService) ApplyConfig(ctx context.Context, req *nodev1.ApplyConfigReq
 		n.event(executorOf(ctx), KindApply, "")
 	}
 	n.Version, n.Activation = req.Config, nil
+	if n.trial == nil && n.StagedWriteFails {
+		n.StagedWriteFails = false
+		return nil, connect.NewError(connect.CodeInternal, fmt.Sprintf("the node runs config %s, but writing the config slot of its staged image failed", n.Version))
+	}
+	n.writeStaged()
 	return &nodev1.ApplyConfigResponse{}, nil
+}
+
+// writeStaged gives the config that the node runs to its staged image, if that has one. A trial holds
+// this back. The caller must hold the lock.
+func (n *Node) writeStaged() {
+	if n.trial == nil && n.StagedVersion != "" {
+		n.StagedVersion = n.Version
+	}
 }
 
 func (s nodeService) ConfirmConfig(ctx context.Context, req *nodev1.ConfirmConfigRequest) (*nodev1.ConfirmConfigResponse, error) {
@@ -934,6 +952,7 @@ func (s nodeService) ConfirmConfig(ctx context.Context, req *nodev1.ConfirmConfi
 		return nil, connect.NewError(connect.CodeFailedPrecondition, fmt.Sprintf("no trial of config %q is open", req.GetVersion()))
 	}
 	n.trial = nil
+	n.writeStaged()
 	n.event(executorOf(ctx), KindConfirm, "")
 	return &nodev1.ConfirmConfigResponse{}, nil
 }

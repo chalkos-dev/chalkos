@@ -22,6 +22,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/sdk/bringup"
 	"github.com/chalkos-dev/chalkos/pkg/sdk/deliver"
 	"github.com/chalkos-dev/chalkos/pkg/sdk/engine"
+	"github.com/chalkos-dev/chalkos/pkg/statusview"
 	"github.com/chalkos-dev/chalkos/pkg/storage"
 	"github.com/chalkos-dev/chalkos/pkg/strs"
 )
@@ -703,31 +704,22 @@ func (a *app) rollbackConfig(ctx context.Context, f rollbackConfigFlags, name st
 }
 
 // writeRollbackSecond prints which config a rollback to version replaces besides the running
-// image's: the staged image's or the pending one, as chalkd chooses between them. chalkd leaves the
-// known-good image alone. It does not count a staged image either while no image but the running one
-// has a config slot, and the staged config version is empty then. If the node cannot read what the
-// choice depends on, it is unknown. A rollback that ends a trial, or removes a trial's unreadable
-// record, replaces neither.
+// image's: the staged image's or the pending one. If the node cannot read what the choice depends
+// on, it is unknown. A rollback that ends a trial, or removes a trial's unreadable record, replaces
+// neither.
 func writeRollbackSecond(w io.Writer, name, version string, st *nodev1.StatusResponse) {
 	if st.Trial != nil || st.TrialError != "" {
 		return
 	}
-	knownGood := st.GetBoot().GetStagedKnownGood()
-	unread := st.GetBoot().GetError()
-	for _, e := range st.GetErrors() {
-		if e.GetSection() == "staged config" && !knownGood || e.GetSection() == "pending config" && (knownGood || st.StagedConfigVersion == "") {
-			unread = e.GetMessage()
-		}
-	}
+	second := statusview.SecondConfigOf(st)
 	switch {
-	case unread != "":
-		fmt.Fprintf(w, "%s: cannot tell whether the rollback also replaces the staged image's or the pending config: %s\n", name, unread)
-	case st.StagedConfigVersion != "" && !knownGood:
-		if st.StagedConfigVersion != version {
-			fmt.Fprintf(w, "%s: staged image's config %s → %s, if the staged image accepts it\n", name, st.StagedConfigVersion, version)
-		}
-	case st.PendingConfig != nil && st.PendingConfig.Version != version:
-		fmt.Fprintf(w, "%s: pending config %s → %s, unchecked; the next upgrade checks it against its image\n", name, st.PendingConfig.Version, version)
+	case second.Unread != "":
+		fmt.Fprintf(w, "%s: cannot tell whether the rollback also replaces the staged image's or the pending config: %s\n", name, second.Unread)
+	case second.Version == "" || second.Version == version:
+	case second.Pending:
+		fmt.Fprintf(w, "%s: pending config %s → %s, unchecked; the next upgrade checks it against its image\n", name, second.Version, version)
+	default:
+		fmt.Fprintf(w, "%s: staged image's config %s → %s, if the staged image accepts it\n", name, second.Version, version)
 	}
 }
 

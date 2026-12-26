@@ -2,14 +2,19 @@ package engine
 
 import (
 	"context"
+	"crypto/x509"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	nodev1 "github.com/chalkos-dev/chalkos/pkg/api/node/v1"
 	"github.com/chalkos-dev/chalkos/pkg/client"
 	"github.com/chalkos-dev/chalkos/pkg/config"
+	"github.com/chalkos-dev/chalkos/pkg/pki"
 	"github.com/chalkos-dev/chalkos/pkg/sdk"
 	"github.com/chalkos-dev/chalkos/pkg/statusview"
 )
@@ -117,6 +122,310 @@ func TestResumeContinuesADeliveryOfSeveralNodes(t *testing.T) {
 		if n := l.nodes[name]; n.trial != nil || n.config != "v2" || n.called("ApplyConfig") != 1 || n.called("ConfirmConfig") != 1 {
 			t.Errorf("%s got %v, trial %v", name, n.calls, n.trial)
 		}
+	}
+}
+
+// TestResumeRepeatsASecondWrite covers a delivery that finished n1 and stopped at n2, which
+// runs the config but failed the delivery. n3 runs the config too, but the run did not reach it. The
+// resume delivers to n2 again if n2's staged image or its pending config still has another config,
+// whichever a delivery writes. The other nodes' staged images keep config of their own.
+func TestResumeRepeatsASecondWrite(t *testing.T) {
+	for _, tc := range []struct {
+		name                    string
+		staged, pending         string
+		knownGood               bool
+		until                   Until
+		says                    string
+		wantStaged, wantPending string
+	}{
+		{name: "staged image", staged: "v1", pending: "v0", says: "n2 runs config v2, but its staged image has config v1; delivering it again", wantStaged: "v2", wantPending: "v0"},
+		{name: "pending config", pending: "v1", says: "n2 runs config v2, but its pending config is v1; delivering it again", wantPending: "v2"},
+		{name: "pending beside known-good", staged: "v0", knownGood: true, pending: "v1", says: "n2 runs config v2, but its pending config is v1; delivering it again", wantStaged: "v0", wantPending: "v2"},
+		{name: "known-good", staged: "v0", knownGood: true, wantStaged: "v0"},
+		{name: "staged has the config", staged: "v2", pending: "v0", wantStaged: "v2", wantPending: "v0"},
+		{name: "neither"},
+		{name: "until deliver", staged: "v1", until: UntilDeliver, says: "n2 runs config v2, but its staged image has config v1; delivering it again", wantStaged: "v2"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			l := newLab(t, "n1", "n2", "n3")
+			n1, n2, n3 := l.nodes["n1"], l.nodes["n2"], l.nodes["n3"]
+			n1.stagedConfig = "v1"
+			n2.stagedConfig, n2.pending, n2.knownGood, n2.secondFails = tc.staged, tc.pending, tc.knownGood, true
+			n3.config, n3.stagedConfig = "v2", "v1"
+			store := &MemoryStore{}
+			e := l.engineOf(&lines{})
+			e.Store = store
+			req := Request{Kind: KindDeliver, Nodes: l.names(), Named: l.names(), All: l.names()}
+			if _, err := runAll(t, e, req); err == nil || !strings.Contains(err.Error(), "writing its other config failed") || n1.stagedConfig != "v2" {
+				t.Fatalf("the first run = %v, n1 has staged config %s", err, n1.stagedConfig)
+			}
+			rec, _, err := store.Load(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			// Like config apply --staged after the run.
+			n1.stagedConfig = "v3"
+			req.Until = tc.until
+			var out lines
+			if _, err := l.resume(store, &out, rec, req); err != nil {
+				t.Fatalf("%v\n%s", err, &out)
+			}
+			want, says := 1, "n2 runs config v2 already"
+			if tc.says != "" {
+				want, says = 2, tc.says
+			}
+			if got := n2.called("ApplyConfig"); got != want || !out.has(says) {
+				t.Errorf("n2 got %d deliveries, want %d and %q:\n%s", got, want, says, &out)
+			}
+			if n2.stagedConfig != tc.wantStaged || n2.pending != tc.wantPending {
+				t.Errorf("n2 has staged config %q and pending config %q, want %q and %q", n2.stagedConfig, n2.pending, tc.wantStaged, tc.wantPending)
+			}
+			if n1.called("ApplyConfig") != 1 || n1.stagedConfig != "v3" {
+				t.Errorf("n1, which the first run finished, got %v and has staged config %s", n1.calls, n1.stagedConfig)
+			}
+			if n3.called("ApplyConfig") != 0 || n3.stagedConfig != "v1" {
+				t.Errorf("n3, which the first run did not reach, got %v and has staged config %s", n3.calls, n3.stagedConfig)
+			}
+		})
+	}
+}
+
+// failingRenewer issues no certificate.
+type failingRenewer struct{}
+
+func (failingRenewer) Renew(context.Context, string) ([]byte, []byte, *x509.Certificate, error) {
+	return nil, nil, nil, errors.New("the issuer does not answer")
+}
+
+// TestResumeKeepsALaterStagedConfig covers a run that failed at n1, although n1 got no config or took
+// it whole. An operator stages another config on n1 afterwards, and the resume does not replace it.
+func TestResumeKeepsALaterStagedConfig(t *testing.T) {
+	for _, tc := range []struct {
+		name, runs string
+		renewer    Renewer
+		refuse     bool
+	}{
+		{"certificate refused", "v2", newTestRenewer(t), true},
+		{"certificate not issued after the delivery", "v1", failingRenewer{}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			l := newLab(t, "n1", "n2")
+			n1 := l.nodes["n1"]
+			n1.config, n1.stagedConfig = tc.runs, tc.runs
+			withCertificate(n1, 9*30*24*time.Hour, pki.LeafValidity)
+			if tc.refuse {
+				n1.onChange = func(procedure string) { n1.stale = procedure == "ApplyConfig" }
+			}
+			store := &MemoryStore{}
+			e := l.engineOf(&lines{})
+			e.Store, e.Renewer = store, tc.renewer
+			req := Request{Kind: KindDeliver, Nodes: l.names(), Named: l.names(), All: l.names()}
+			if _, err := runAll(t, e, req); err == nil {
+				t.Fatal("the first run went through")
+			}
+			rec, _, err := store.Load(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			n1.onChange, n1.stagedConfig = nil, "v3"
+			var out lines
+			if _, err := l.resume(store, &out, rec, req); err != nil {
+				t.Fatalf("%v\n%s", err, &out)
+			}
+			// The first run sent the certificate or the config, and the resume sends neither.
+			if n1.called("ApplyConfig") != 1 || n1.stagedConfig != "v3" {
+				t.Errorf("n1 got %v and has staged config %s:\n%s", n1.calls, n1.stagedConfig, &out)
+			}
+		})
+	}
+}
+
+// TestResumeUntilDeliver covers runs that stop after their first delivery. n1 runs the config, but its
+// activation did not finish, so it gets the config for good. Its staged image does not. The resume
+// repeats that delivery and stops, before n2 gets anything.
+func TestResumeUntilDeliver(t *testing.T) {
+	for _, names := range [][]string{{"n1"}, {"n1", "n2"}} {
+		t.Run(strings.Join(names, " "), func(t *testing.T) {
+			l := newLab(t, names...)
+			n1 := l.nodes["n1"]
+			n1.config, n1.stagedConfig, n1.secondFails = "v2", "v1", true
+			n1.activation = &nodev1.ConfigActivation{TargetVersion: "v2", State: nodev1.ActivationState_ACTIVATION_STATE_FAILED}
+			store := &MemoryStore{}
+			e := l.engineOf(&lines{})
+			e.Store = store
+			req := Request{Kind: KindDeliver, Nodes: names, Named: names, All: names, Until: UntilDeliver}
+			if _, err := runAll(t, e, req); err == nil || !strings.Contains(err.Error(), "writing its other config failed") {
+				t.Fatalf("the first run = %v", err)
+			}
+			rec, _, err := store.Load(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			var out lines
+			if _, err := l.resume(store, &out, rec, req); err != nil {
+				t.Fatalf("%v\n%s", err, &out)
+			}
+			if n1.called("ApplyConfig") != 2 || n1.stagedConfig != "v2" || n1.trial != nil {
+				t.Errorf("n1 got %v and has staged config %s, trial %v:\n%s", n1.calls, n1.stagedConfig, n1.trial, &out)
+			}
+			after, _, err := store.Load(t.Context())
+			if err != nil || after.State != Stopped || after.Plan[0].Nodes["n1"].Undelivered {
+				t.Errorf("the record after the resume: %v, %s, %+v", err, after.State, after.Plan[0].Nodes["n1"])
+			}
+			if n2 := l.nodes["n2"]; n2 != nil && n2.called("ApplyConfig") != 0 {
+				t.Errorf("n2 got %v", n2.calls)
+			}
+		})
+	}
+}
+
+// TestResumeUntilDeliverKeepsATrial covers a run that left n1's config on trial. No resume delivers it
+// for good, whether the trial is still open, was confirmed or was rolled back.
+func TestResumeUntilDeliverKeepsATrial(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		end  func(n1 *fakeNode)
+	}{
+		{"open", func(*fakeNode) {}},
+		{"confirmed", func(n1 *fakeNode) { n1.trial = nil }},
+		{"rolled back", func(n1 *fakeNode) { n1.trial, n1.config = nil, "v1" }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			l := newLab(t, "n1")
+			n1 := l.nodes["n1"]
+			n1.stagedConfig = "v1"
+			store := &MemoryStore{}
+			rec := l.deliverUntil(t, store, UntilDeliver, "n1")
+			tc.end(n1)
+			// Like config apply --staged after the run.
+			n1.stagedConfig = "v3"
+			var out lines
+			_, err := l.resume(store, &out, rec, Request{Kind: KindDeliver, Nodes: l.names(), Named: l.names(), All: l.names(), Until: UntilDeliver})
+			t.Logf("resume: %v\n%s", err, &out)
+			if out.has("delivering it again") {
+				t.Errorf("n1 got its config for good, calls %v", n1.calls)
+			}
+			if tc.name == "confirmed" && (n1.called("ApplyConfig") != 1 || n1.stagedConfig != "v3") {
+				t.Errorf("n1 got %v and has staged config %s", n1.calls, n1.stagedConfig)
+			}
+		})
+	}
+}
+
+// deadStore keeps nothing once dead is set, like a run whose process ended.
+type deadStore struct {
+	MemoryStore
+	dead atomic.Bool
+}
+
+func (s *deadStore) Save(ctx context.Context, rec *Record, version string) (string, error) {
+	if s.dead.Load() {
+		return "", errors.New("the process ended")
+	}
+	return s.MemoryStore.Save(ctx, rec, version)
+}
+
+// TestResumeAfterADeathInTheGates covers a run whose process ends while n1, which took the config
+// whole, waits for its delivered gates. The record knows that by then, so the resume keeps a config
+// staged since.
+func TestResumeAfterADeathInTheGates(t *testing.T) {
+	l := newLab(t, "n1")
+	n1 := l.nodes["n1"]
+	n1.stagedConfig = "v1"
+	store := &deadStore{}
+	ctx, stop := context.WithCancel(t.Context())
+	defer stop()
+	e := l.engineOf(&lines{})
+	e.Store = store
+	e.Say = func(format string, args ...any) {
+		// The run prints this right before it waits.
+		if fmt.Sprintf(format, args...) == "n1 runs config v2" {
+			store.dead.Store(true)
+			stop()
+		}
+	}
+	req := Request{Kind: KindDeliver, Nodes: l.names(), Named: l.names(), All: l.names()}
+	if _, err := runIn(ctx, e, req); err == nil || !store.dead.Load() {
+		t.Fatalf("the first run = %v", err)
+	}
+	store.dead.Store(false)
+	rec, _, err := store.Load(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if state := rec.Plan[0].Nodes["n1"].State; state != Delivering {
+		t.Fatalf("n1 is recorded %s, want %s", state, Delivering)
+	}
+	n1.stagedConfig = "v3"
+	var out lines
+	if _, err := l.resume(store, &out, rec, req); err != nil {
+		t.Fatalf("%v\n%s", err, &out)
+	}
+	if n1.called("ApplyConfig") != 1 || n1.stagedConfig != "v3" {
+		t.Errorf("n1 got %v and has staged config %s:\n%s", n1.calls, n1.stagedConfig, &out)
+	}
+}
+
+// TestOtherSecond proves which config of a node a resume compares with the one the node runs. It is
+// the config that a delivery writes besides the running image's.
+func TestOtherSecond(t *testing.T) {
+	status := func(staged, pending string, knownGood bool) *nodev1.StatusResponse {
+		st := &nodev1.StatusResponse{ConfigVersion: "v2", StagedConfigVersion: staged, Boot: &nodev1.BootStatus{StagedKnownGood: knownGood}}
+		if pending != "" {
+			st.PendingConfig = &nodev1.PendingConfig{Version: pending}
+		}
+		return st
+	}
+	trial, unreadable := status("v1", "", false), status("v1", "", false)
+	noStaged, noPending, noBoot := status("", "v1", false), status("", "", false), status("", "v1", false)
+	noStaged.Errors = []*nodev1.SectionError{{Section: "staged config", Message: "input/output error"}}
+	noPending.Errors = []*nodev1.SectionError{{Section: "pending config", Message: "input/output error"}}
+	noBoot.Boot.Error = "no ESP"
+	trial.Trial, unreadable.TrialError = &nodev1.ConfigTrial{Version: "v2", PreviousVersion: "v1"}, "unexpected end of JSON input"
+	for _, tc := range []struct {
+		name string
+		st   *nodev1.StatusResponse
+		want string
+	}{
+		{"neither", status("", "", false), ""},
+		{"staged differs", status("v1", "v2", false), "its staged image has config v1"},
+		{"only pending differs, beside a staged image", status("v2", "v1", false), ""},
+		{"pending differs", status("", "v1", false), "its pending config is v1"},
+		{"pending has the config", status("", "v2", false), ""},
+		{"known-good differs", status("v1", "", true), ""},
+		{"known-good and pending differ", status("v0", "v1", true), "its pending config is v1"},
+		{"open trial", trial, ""},
+		{"unreadable trial", unreadable, ""},
+		{"unreadable staged config", noStaged, "its staged or pending config cannot be read: input/output error"},
+		{"unreadable pending config", noPending, "its staged or pending config cannot be read: input/output error"},
+		{"unreadable boot entries", noBoot, "its staged or pending config cannot be read: no ESP"},
+	} {
+		if got := otherSecond(tc.st, "v2"); got != tc.want {
+			t.Errorf("%s: %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}
+
+// TestResumeDeliversOnceAfterATrial proves that a trial confirmed by the resume is not followed by
+// another delivery or hold. The staged image has another config until the confirmation, also when
+// the plan of the resume reads the node.
+func TestResumeDeliversOnceAfterATrial(t *testing.T) {
+	l := newLab(t, "cp1")
+	l.constraints = []Constraint{changeConstraint{named: new([]string)}}
+	cp1 := l.nodes["cp1"]
+	cp1.stagedConfig = "v1"
+	store := &MemoryStore{}
+	rec := l.deliverUntil(t, store, UntilDeliver, "cp1")
+	if cp1.trial == nil || cp1.stagedConfig != "v1" {
+		t.Fatalf("after until deliver: trial %v, staged config %s", cp1.trial, cp1.stagedConfig)
+	}
+	var out lines
+	if _, err := l.resume(store, &out, rec, Request{Kind: KindDeliver, Nodes: l.names(), Named: l.names(), All: l.names(), Until: UntilConfirm, Try: time.Minute}); err != nil {
+		t.Fatalf("%v\n%s", err, &out)
+	}
+	holds := slices.DeleteFunc(l.taken(), func(ev string) bool { return ev != "hold-delivery cp1" })
+	if cp1.called("ApplyConfig") != 1 || cp1.called("ConfirmConfig") != 1 || len(holds) != 1 || cp1.stagedConfig != "v2" {
+		t.Errorf("cp1 got %v and %d holds, staged config %s:\n%s", cp1.calls, len(holds), cp1.stagedConfig, &out)
 	}
 }
 

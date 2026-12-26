@@ -130,8 +130,9 @@ explains what the confirmation waits for.
   image's storage needs the fallback secret and the running image's does not. Deliver the config to
   the staged image with `chalkctl config apply --staged node1 --secrets=site.age`.
 - `the node runs config <version> (<what it did>), but writing the config slot of the image <hash> staged in the inactive slot failed, so it keeps config <version>: ...`:
-  the running image took the config, and the staged image kept its earlier one. Run the command
-  again to write it.
+  the running image took the config, and the staged image kept its earlier one. Run
+  `chalkctl config apply node1 --secrets=site.age` to write it, or continue the run with `--resume`.
+  A rerun that names several nodes skips a node that runs the config.
 - `config <version> is confirmed, but the image <hash>, staged in the inactive slot when the trial began, is the running image now, ...`:
   the node booted into the staged image during the trial, so the running image's config slot never
   got the confirmed config. Run `chalkctl config apply node1 --secrets=site.age` to write it.
