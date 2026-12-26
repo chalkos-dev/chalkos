@@ -11,6 +11,7 @@ import (
 	"github.com/spf13/pflag"
 
 	nodev1 "github.com/chalkos-dev/chalkos/pkg/api/node/v1"
+	"github.com/chalkos-dev/chalkos/pkg/api/node/v1/nodev1connect"
 	"github.com/chalkos-dev/chalkos/pkg/chalkctl/flavor"
 	"github.com/chalkos-dev/chalkos/pkg/cli"
 	"github.com/chalkos-dev/chalkos/pkg/client"
@@ -128,18 +129,27 @@ func (a *app) logs(ctx context.Context, f logsFlags, pos []string) error {
 	if err != nil {
 		return err
 	}
-	out := bufio.NewWriter(a.stdout)
+	// Interrupting the command is how --follow ends.
+	if err := writeLogs(stream, a.stdout, f.follow); err != nil && ctx.Err() == nil {
+		return err
+	}
+	return nil
+}
+
+// writeLogs prints the entries of a Logs stream until it ends. With flush it prints each at once.
+func writeLogs(stream nodev1connect.NodeServiceLogsClientStream, w io.Writer, flush bool) error {
+	out := bufio.NewWriter(w)
 	defer out.Flush()
 	for {
 		msg, err := stream.Receive()
-		if errors.Is(err, io.EOF) || err != nil && ctx.Err() != nil {
+		if errors.Is(err, io.EOF) {
 			return nil
 		}
 		if err != nil {
 			return err
 		}
 		fmt.Fprintln(out, msg.Line)
-		if f.follow {
+		if flush {
 			out.Flush()
 		}
 	}

@@ -1,7 +1,9 @@
 package chalkctl
 
 import (
+	"bytes"
 	"context"
+	"io"
 	"net/http"
 	"slices"
 	"testing"
@@ -22,6 +24,37 @@ type logsNode struct {
 func (n logsNode) Logs(_ context.Context, req *nodev1.LogsRequest, stream nodev1connect.NodeServiceLogsServerStream) error {
 	n.requests <- req
 	return stream.Send(&nodev1.LogsResponse{Line: "a line"})
+}
+
+// interruptingWriter is a standard output that calls interrupt once something is printed.
+type interruptingWriter struct {
+	bytes.Buffer
+	interrupt func()
+}
+
+func (w *interruptingWriter) Write(p []byte) (int, error) {
+	defer w.interrupt()
+	return w.Buffer.Write(p)
+}
+
+// Ctrl-C is how logs --follow ends, so it is no error.
+func TestLogsFollowInterrupted(t *testing.T) {
+	ta := newTestApp(t)
+	s, _ := installedNode(t, ta, nil)
+	addr := ta.startNode(t, s)
+	ctx, interrupt := context.WithCancel(context.Background())
+	defer interrupt()
+	out := &interruptingWriter{interrupt: interrupt}
+	ta.app.stdout = out
+	s.Journal = func(ctx context.Context, _ *nodev1.LogsRequest) (io.ReadCloser, error) {
+		r, w := io.Pipe()
+		context.AfterFunc(ctx, func() { w.CloseWithError(ctx.Err()) })
+		go io.WriteString(w, "a line\n")
+		return r, nil
+	}
+	if err := ta.run(ctx, ta.args([]string{"logs", "n1", "--follow"}, addr)); err != nil || out.String() != "a line\n" {
+		t.Errorf("interrupted: %v, printed %q", err, out)
+	}
 }
 
 // Without --lines, logs prints the whole boot, and logs --follow starts with the boot's last 100

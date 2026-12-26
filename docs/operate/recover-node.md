@@ -196,9 +196,9 @@ machine](add-remove-nodes.md#reinstall-a-node-on-its-machine) gives the steps.
 
 Without the secrets file or a backup of it, the nodes keep running, but much of their management
 is gone for good. Commands with existing client files still work within their roles: `status`,
-`logs`, `disks`, `node activate`, `node reboot` and `upgrade`. `storage reset` still works where it
-creates no volume whose fallback is the recovery key. A flavor that issues node certificates keeps
-renewing them until the node issuer expires.
+`logs`, `debug-bundle`, `disks`, `node activate`, `node reboot` and `upgrade`. `storage reset` still
+works where it creates no volume whose fallback is the recovery key. A flavor that issues node
+certificates keeps renewing them until the node issuer expires.
 
 These are gone:
 

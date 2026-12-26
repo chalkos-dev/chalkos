@@ -29,9 +29,9 @@ names its cluster, whose CA issued it: a command on another cluster refuses it, 
 another cluster fails the TLS handshake, which chalkctl reports as a node that does not accept the
 client file.
 
-A client file works for disks, logs, node activate, node certificate, node diag, node hook, node
-reboot, secureboot enroll, status, storage reset and upgrade; every other command needs the secrets
-file or neither file.
+A client file works for debug-bundle, disks, logs, node activate, node certificate, node diag, node
+hook, node reboot, secureboot enroll, status, storage reset and upgrade; every other command needs
+the secrets file or neither file.
 
 A reader may read nodes' information, disks, status and logs; an operator may also upgrade,
 activate staged images and reboot nodes; an admin may call every method of chalkd but the node's

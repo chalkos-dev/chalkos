@@ -7,7 +7,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -68,7 +70,7 @@ func (a *app) status(ctx context.Context, f statusFlags, pos []string) error {
 	}
 	var r *statusRead
 	if err := callNode(t, func(conn *client.Conn) error {
-		r, err = a.readStatus(ctx, t, conn)
+		r, err = a.readStatus(ctx, t, conn, t.creds.role())
 		return err
 	}); err != nil {
 		return err
@@ -80,8 +82,7 @@ func (a *app) status(ctx context.Context, f statusFlags, pos []string) error {
 		}
 		return flavor.WriteJSON(a.stdout, s)
 	}
-	fmt.Fprintln(a.stdout, statusview.SummaryLine(t.name, r.problems))
-	return statusview.Write(a.stdout, r.status, r.options)
+	return r.write(a.stdout)
 }
 
 // statusRead is what the status command read from a node: its Status and Info, the options for
@@ -96,40 +97,71 @@ type statusRead struct {
 	compared bool
 }
 
+// write prints the node's status as text, the summary line first.
+func (r *statusRead) write(w io.Writer) error {
+	fmt.Fprintln(w, statusview.SummaryLine(r.name, r.problems))
+	return statusview.Write(w, r.status, r.options)
+}
+
 // readStatus reads the status of the node t over conn, including the section of the flavor in the
-// node's Info.
-func (a *app) readStatus(ctx context.Context, t *target, conn *client.Conn) (*statusRead, error) {
+// node's Info, as far as role may see it. If the node answers Status but not Info, it returns the
+// error with what Status has, which counts the missing Info as a problem.
+func (a *app) readStatus(ctx context.Context, t *target, conn *client.Conn, role pki.Role) (*statusRead, error) {
 	st, err := conn.Status(ctx, &nodev1.StatusRequest{})
 	if err != nil {
 		return nil, err
 	}
 	info, err := conn.Info(ctx, &nodev1.InfoRequest{})
-	if err != nil {
-		return nil, err
-	}
 	r := &statusRead{name: t.name, status: st, info: info, compared: !t.cluster.Partial()}
 	r.options = statusview.Options{
 		Node:         t.name,
 		Fleet:        nodeFleet{c: t.cluster, name: t.name},
-		ModulePolicy: info.ModulePolicy,
-		Flavor:       readFlavor(ctx, t, conn, info.GetFlavor()),
+		ModulePolicy: info.GetModulePolicy(),
+		Flavor:       readFlavor(ctx, t, conn, info.GetFlavor(), role),
 	}
 	r.problems = statusview.Problems(st, r.options)
+	if err != nil {
+		r.problems = slices.Insert(r.problems, 0, "info unknown")
+	}
 	// A node with a retired name gets no new certificate and has to be removed from the cluster
 	// files.
 	if t.creds.secrets != nil && !t.cluster.Partial() && t.secrets.IsRetired(t.name) {
 		r.problems = append(r.problems, "retired")
 	}
-	return r, nil
+	return r, err
+}
+
+// incomplete returns an error that names the sections missing from the node's status, each with the
+// reason, or nil if it has them all.
+func (r *statusRead) incomplete() error {
+	var missing []string
+	add := func(section, reason string) {
+		if reason != "" {
+			missing = append(missing, statusview.SectionErrorLine(section, reason))
+		}
+	}
+	for _, e := range r.status.Errors {
+		add(e.Section, e.Message)
+	}
+	add("trial record", r.status.TrialError)
+	add("boot", r.status.Boot.GetError())
+	add("clock", r.status.Time.GetError())
+	if f := r.options.Flavor; f != nil && f.Err != nil {
+		add(f.Name, f.Err.Error())
+	}
+	if len(missing) == 0 {
+		return nil
+	}
+	return errors.New(strings.Join(missing, "; "))
 }
 
 // readFlavor reads the section of the node's flavor from the status hooks in its image's
-// descriptor. It calls status.hook, and also status.admin if chalkctl has the admin role. It
-// returns nil for an image without a status hook.
+// descriptor. It calls status.hook, and also status.admin if role is admin. It returns nil for an
+// image without a status hook.
 //
 // If the node cannot answer a hook, reading stops. The error is shown after the blocks read before
 // it, as for chalkd's own sections.
-func readFlavor(ctx context.Context, t *target, conn *client.Conn, name string) *statusview.Flavor {
+func readFlavor(ctx context.Context, t *target, conn *client.Conn, name string, role pki.Role) *statusview.Flavor {
 	if name == "" {
 		return nil
 	}
@@ -148,7 +180,7 @@ func readFlavor(ctx context.Context, t *target, conn *client.Conn, name string) 
 		return nil
 	}
 	names := []string{hooks.Hook}
-	if hooks.Admin != "" && t.creds.role().Allows(pki.RoleAdmin) {
+	if hooks.Admin != "" && role.Allows(pki.RoleAdmin) {
 		names = append(names, hooks.Admin)
 	}
 	for _, h := range names {
@@ -184,7 +216,8 @@ type statusJSON struct {
 	Problems []string `json:"problems"`
 	// Fleet compares the node with the cluster files. It is left out if there are none.
 	Fleet *statusview.Comparison `json:"fleet,omitempty"`
-	// Info and Status are the node API's Info and Status responses in protojson.
+	// Info and Status are the node API's Info and Status responses in protojson. Only the archive of
+	// debug-bundle can have Status without Info, if the node did not answer Info.
 	Info   json.RawMessage `json:"info,omitempty"`
 	Status json.RawMessage `json:"status,omitempty"`
 	// FlavorStatus is the section of the node's flavor, which is given in Info. It contains the
@@ -207,8 +240,10 @@ func (r *statusRead) json() (statusJSON, error) {
 		s.Fleet = &c
 	}
 	var err error
-	if s.Info, err = flavor.ProtoJSON(r.info); err != nil {
-		return statusJSON{}, err
+	if r.info != nil {
+		if s.Info, err = flavor.ProtoJSON(r.info); err != nil {
+			return statusJSON{}, err
+		}
 	}
 	if s.Status, err = flavor.ProtoJSON(r.status); err != nil {
 		return statusJSON{}, err
@@ -321,7 +356,7 @@ func (a *app) readCluster(ctx context.Context, f statusFlags) (clusterRead, erro
 				return
 			}
 			c.errs[i] = callNode(t, func(conn *client.Conn) error {
-				c.reads[i], err = a.readStatus(ctx, t, conn)
+				c.reads[i], err = a.readStatus(ctx, t, conn, t.creds.role())
 				return err
 			})
 		})

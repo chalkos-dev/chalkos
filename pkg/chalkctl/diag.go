@@ -3,6 +3,7 @@ package chalkctl
 import (
 	"context"
 	"fmt"
+	"io"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -55,7 +56,7 @@ func (a *app) nodeDiag(ctx context.Context, f nodePinFlags, output flavor.Output
 	if len(pos) == 1 {
 		return a.listDiagnostics(ctx, conn, output)
 	}
-	return a.runDiagnostic(ctx, conn, pos[1], args)
+	return runDiagnostic(ctx, conn, pos[1], args, a.stdout, a.stderr)
 }
 
 // diagnosticArguments parses a diagnostic's arguments, each given as <parameter>=<value>.
@@ -123,8 +124,10 @@ func parameterNotes(p *nodev1.DiagnosticParameter) string {
 	return notes
 }
 
-func (a *app) runDiagnostic(ctx context.Context, conn *client.Conn, name string, args map[string]string) error {
-	exit, err := client.RunDiagnostic(ctx, conn, name, args, a.stdout, a.stderr)
+// runDiagnostic runs a diagnostic of the node and writes what it prints. It fails if the diagnostic
+// did.
+func runDiagnostic(ctx context.Context, conn *client.Conn, name string, args map[string]string, stdout, stderr io.Writer) error {
+	exit, err := client.RunDiagnostic(ctx, conn, name, args, stdout, stderr)
 	if err != nil {
 		return err
 	}

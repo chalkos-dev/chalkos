@@ -125,6 +125,7 @@ admin:
 | `upgrade` with config, `upgrade --diff` | yes | yes | no | no |
 | `upgrade` without config, `reboot` | yes | yes | yes | no |
 | `status`, `logs`, `disks` | yes | yes | yes | yes |
+| `debug-bundle` | yes | yes | yes | yes, without the firewall |
 
 `validate` and `gen secrets` need neither. Neither does `cluster export`, which reads the cluster's
 objects and its secrets store with the kubeconfig's credentials. A command that needs the secrets

@@ -178,6 +178,7 @@ nav = [
           { "show" = "reference/cli/chalkctl_context_show.md" },
           { "use" = "reference/cli/chalkctl_context_use.md" },
         ] },
+        { "debug-bundle" = "reference/cli/chalkctl_debug-bundle.md" },
         { "disks" = "reference/cli/chalkctl_disks.md" },
         { "gen" = [
           { "Overview" = "reference/cli/chalkctl_gen.md" },

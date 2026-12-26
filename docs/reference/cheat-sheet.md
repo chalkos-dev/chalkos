@@ -45,6 +45,7 @@ the cluster files.
 | List a node's disks and partitions | `chalkctl disks <node>` | reader |
 | List the diagnostics a node's image offers | `chalkctl node diag <node>` | reader |
 | Run a diagnostic | `chalkctl node diag <node> <diagnostic> <parameter>=<value>` | the role the diagnostic lists |
+| Collect the status, logs and network state of every node, or of one, into an archive | `chalkctl debug-bundle` or `chalkctl debug-bundle <node>` | reader; operator for the firewall |
 
 ## Configure a node
 

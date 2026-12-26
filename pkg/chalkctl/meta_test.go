@@ -79,6 +79,8 @@ func TestCommandMeta(t *testing.T) {
 
 // procedures lists, for each command that accepts a client file, the procedures it calls.
 var procedures = map[string][]string{
+	"debug-bundle": {nodev1connect.NodeServiceStatusProcedure, nodev1connect.NodeServiceInfoProcedure, nodev1connect.NodeServiceContractProcedure, hookv1connect.HookServiceRunProcedure,
+		nodev1connect.NodeServiceLogsProcedure, nodev1connect.NodeServiceDiagnosticsProcedure, nodev1connect.NodeServiceRunDiagnosticProcedure},
 	"disks":         {nodev1connect.NodeServiceInfoProcedure, nodev1connect.NodeServiceDisksProcedure},
 	"logs":          {nodev1connect.NodeServiceLogsProcedure},
 	"node activate": {nodev1connect.NodeServiceStatusProcedure, nodev1connect.NodeServiceActivateImageProcedure},

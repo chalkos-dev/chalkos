@@ -11,6 +11,7 @@ import (
 
 	"github.com/chalkos-dev/chalkos/pkg/client"
 	"github.com/chalkos-dev/chalkos/pkg/golden"
+	"github.com/chalkos-dev/chalkos/pkg/pki"
 	"github.com/chalkos-dev/chalkos/pkg/sdk/runsetup"
 )
 
@@ -39,7 +40,7 @@ func TestUnreachableNodeIsOneLine(t *testing.T) {
 			},
 		}
 		err := nodes.Call(t.Context(), node.name, func(conn *client.Conn) error {
-			_, err := (&app{}).readStatus(t.Context(), node, conn)
+			_, err := (&app{}).readStatus(t.Context(), node, conn, pki.RoleReader)
 			return err
 		})
 		if !errors.Is(err, cause) || !client.NotSent(err) {

@@ -46,6 +46,10 @@ The name is what `chalkctl node diag` takes: up to 64 lower-case letters, digits
 starting with a letter. `role` is the least client role that runs it. Readers may run this one,
 because it only reads. A diagnostic without a `role` needs an operator.
 
+[`chalkctl debug-bundle`](../operate/status-and-logs.md#collect-a-debug-bundle) runs every
+diagnostic of the reader role that needs no argument, and its archive ends up in bug reports. Give a
+diagnostic that prints what outsiders must not see the operator role.
+
 ## The command is a list of arguments
 
 `command` is the command line as a list, and no shell reads it. Its first argument is a program
