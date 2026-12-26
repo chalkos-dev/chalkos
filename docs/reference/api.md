@@ -57,9 +57,9 @@ call has begun changing the node, it finishes. An Upgrade is checked once more b
 activates the image it wrote; if it is refused then, the image stays staged.
 
 These calls are fenced: ApplyConfig, ConfirmConfig, RollbackConfig, ResetVolume, Reboot,
-Shutdown, Upgrade, ActivateImage, RollbackImage, Fence, and HookService.Run for a write hook.
-Reads, an ApplyConfig dry run, calls in maintenance mode and calls from the console are never
-fenced.
+Shutdown, Upgrade, ActivateImage, DeactivateImage, RollbackImage, UpdateTrust, Fence, and
+HookService.Run for a write hook or for any hook of the staged image. Other reads, an ApplyConfig
+dry run, calls in maintenance mode and calls from the console are never fenced.
 
 ### Info { #method-info }
 
