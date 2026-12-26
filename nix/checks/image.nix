@@ -83,6 +83,13 @@ in
         for module in nf_tables nft_nat sch_cake act_mirred ifb; do
           has ${tree} $module || fail "the worker's tree lacks $module"
         done
+        # networkd's NetDev kinds, but for those of the groups can, infiniband and wireless. l2tp, tun,
+        # tap and fou devices have no alias of their link type, so their modules stand for them.
+        for module in rtnl-link-{bareudp,batadv,bond,bridge,dummy,erspan,geneve,gre,gretap,hsr,ifb} \
+          rtnl-link-{ip6gre,ip6gretap,ip6tnl,ipip,ipvlan,ipvtap,macsec,macvlan,macvtap,nlmon,sit} \
+          rtnl-link-{veth,vlan,vrf,vti,vti6,vxlan,wireguard,xfrm} l2tp_{eth,ip,ip6} tun fou fou6; do
+          has ${tree} "$module" || fail "the worker's tree lacks $module, which a NetDev needs"
+        done
 
         echo drivers/nvme >directories
         echo chalkos_no_such_module >names

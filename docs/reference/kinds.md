@@ -89,7 +89,7 @@ networkd spells it.
 
 ### NetDev { #netdev }
 
-A systemd-networkd .netdev file, which creates a virtual network device, such as a VLAN, a bond or a bridge.
+A systemd-networkd .netdev file, which creates a virtual network device, such as a VLAN, a bond or a bridge. The kinds vcan and vxcan need the image's kernel module group can, ipoib needs infiniband, and wlan needs wireless.
 
 `apiVersion: networkd.chalkos.dev/v1alpha1`
 
