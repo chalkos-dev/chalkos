@@ -32,9 +32,10 @@ readable by its owner alone, the Secrets, the secrets store with the cluster's C
 in plaintext. It records no handover and waits for no controller.
 
 Import refuses an image of a directory: push it with chalkbuild oci and chalkbuild push, and name
-its oci reference in the files first. It also refuses an unfinished run, and a namespace that
-already holds an object of a name it would create, a MachineConfig that a cluster imported earlier
-shares among them.
+its oci reference in the files first. It also refuses two Secret documents whose values get the same
+key, &lt;document>.&lt;key>, in the values Secret of a MachineConfig, an unfinished run, and a namespace
+that already holds an object of a name it would create, a MachineConfig that a cluster imported
+earlier shares among them.
 
 The command needs the secrets file.
 
