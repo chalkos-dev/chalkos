@@ -434,6 +434,21 @@ func TestStageConstraints(t *testing.T) {
 	})
 }
 
+// TestRecordedStages proves that a resume takes neither merge patches from the record alone nor a
+// stage that may belong to another flavor.
+func TestRecordedStages(t *testing.T) {
+	nodes := map[string]*NodeRecord{"b1": {}}
+	old := &Record{Policies: map[string]PolicySelection{"a": {}, "b": {}}, Plan: []Stage{
+		{Stage: "patches", Select: "true", Nodes: nodes, Config: &orchestration.StageConfig{Patches: []orchestration.StagePatch{{Kind: "Database"}}}},
+		{Stage: "other flavor", Select: "true", Nodes: map[string]*NodeRecord{"a1": {}}},
+		{Stage: "no nodes", Select: "true"},
+		{Stage: "image", Select: "true", Nodes: nodes},
+	}}
+	if got := recordedStages(old, []string{"b1"}); len(got) != 1 || got[0].Name != "image" {
+		t.Errorf("recorded stages %+v", got)
+	}
+}
+
 // TestResumeAfterAConfigStage proves that a resume continues with the first stage that the run did
 // not finish. The finished config stage does not deliver again.
 func TestResumeAfterAConfigStage(t *testing.T) {
@@ -651,6 +666,8 @@ func TestResumeReplans(t *testing.T) {
 		name, stages, err string
 	}{
 		{"same plan", coordinatorsStage + ", " + workersStage, ""},
+		// The hook has nothing left to split, for example because every node has the new version.
+		{"no stages left", "", ""},
 		{"changed plan", workersStage, ": coordinators, workers → workers; run the command again without --resume"},
 		{"changed order", coordinatorsStage + `, {"name": "workers", "select": "!role.coordinator", "image": "desired", "order": [{"select": "true", "maxParallel": 1}]}`,
 			": coordinators, workers → coordinators, workers; run the command again without --resume"},
