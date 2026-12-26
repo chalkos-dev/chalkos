@@ -29,7 +29,7 @@ The flake builds the node image and the installer:
 {
   description = "The images of a chalkos cluster";
 
-  inputs.chalkos.url = "github:chalkos-dev/chalkos/v0.40.3";
+  inputs.chalkos.url = "github:chalkos-dev/chalkos/v0.41.0";
 
   outputs =
     { self, chalkos, ... }:
