@@ -471,6 +471,14 @@ log. When a boot hangs in the initrd, look there for a unit with a "Starting" li
 or for a mount with "Mounting" and no "Mounted". The lines begin once journald runs. The booted
 system does not write its journal there; read it with `chalkctl logs`.
 
+The log also has the host's free memory and the registers of the VM's CPUs, read twice with a second
+in between, before the test stops the VM. If a boot hangs, compare the two:
+
+- `SwapFree` near 0 with little `MemAvailable`: the host was out of memory, so the VM may only have
+  been very slow.
+- One CPU with the same `RIP` or `EIP` both times and `HLT=0`: it probably runs in a loop.
+- A CPU with `EIP=0000fff0` and `CR0` ending in `10`: it was reset and waits to be started.
+
 Two boots show less. The installer's initrd does not write its journal to the serial port. In a VM
 without a serial port, the screen shows the passphrase prompts and which unit of the initrd failed,
 but not the unit's own error, which would be on the serial port.

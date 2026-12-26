@@ -3,6 +3,7 @@ package lab
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -11,8 +12,10 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -415,6 +418,28 @@ func stopProcess(pid int, dir string, timeout time.Duration) {
 			unix.PidfdSendSignal(fd, unix.SIGKILL, nil, 0)
 		}
 	}
+}
+
+// cpuStateLine matches the lines of QEMU's "info registers" with the CPU's number, the general
+// registers, the instruction pointer with the CPU's mode, CR0 and EFER.
+var cpuStateLine = regexp.MustCompile(`(?m)^(CPU#|[ER][A-Z]{2}=|R[0-9]+ *=|CR0=|EFER=).*$`)
+
+// CPUState returns the main registers of every CPU, as QEMU prints them. The line of the instruction
+// pointer also says whether the CPU is halted (HLT) or in system management mode (SMM). If QEMU does
+// not answer within limit, vm.QMP can no longer be used.
+func (vm *VM) CPUState(limit time.Duration) (string, error) {
+	vm.QMP.conn.SetDeadline(time.Now().Add(limit))
+	defer vm.QMP.conn.SetDeadline(time.Time{})
+	out, err := vm.QMP.Execute("human-monitor-command", map[string]any{"command-line": "info registers -a"})
+	if err != nil {
+		return "", err
+	}
+	var registers string
+	if err := json.Unmarshal(out, &registers); err != nil {
+		return "", fmt.Errorf("info registers: %w", err)
+	}
+	registers = strings.ReplaceAll(registers, "\r", "")
+	return strings.Join(cpuStateLine.FindAllString(registers, -1), "\n"), nil
 }
 
 // Screen returns the current content of the VM's display. QEMU's screendump writes it to the VM's

@@ -191,7 +191,7 @@ func BootVM(t testing.TB, c lab.VMConfig) *lab.VM {
 }
 
 // StartVMConfig starts a VM with exactly the configuration c, which a test made from that of
-// another VM. The VM is stopped when the test ends.
+// another VM. The VM is stopped when the test ends. If the test failed, LogVMState logs its state first.
 func StartVMConfig(t testing.TB, c lab.VMConfig) *lab.VM {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
@@ -200,8 +200,41 @@ func StartVMConfig(t testing.TB, c lab.VMConfig) *lab.VM {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { vm.Stop() })
+	t.Cleanup(func() {
+		if t.Failed() {
+			LogVMState(t, vm)
+		}
+		vm.Stop()
+	})
 	return vm
+}
+
+// hostMemory matches the lines of /proc/meminfo with the memory and the swap that are left.
+var hostMemory = regexp.MustCompile(`(?m)^(MemAvailable|SwapTotal|SwapFree):.*$`)
+
+// LogVMState logs the memory that the host has left and the CPUs' registers, twice with a second in
+// between. If a VM has hung, this tells a CPU that loops or waits from a host that is out of memory.
+// It logs nothing for a VM that has stopped.
+func LogVMState(t testing.TB, vm *lab.VM) {
+	t.Helper()
+	// Read the host's memory first, because the commands to QEMU can take a while.
+	meminfo, _ := os.ReadFile("/proc/meminfo")
+	pressure, _ := os.ReadFile("/proc/pressure/memory")
+	if !lab.Running(vm.Config) {
+		return
+	}
+	t.Logf("the host's memory:\n%s\npressure:\n%s", strings.Join(hostMemory.FindAllString(string(meminfo), -1), "\n"), pressure)
+	for i := range 2 {
+		if i > 0 {
+			time.Sleep(time.Second)
+		}
+		state, err := vm.CPUState(10 * time.Second)
+		if err != nil {
+			t.Logf("the CPUs of %s: %v", vm.Config.Name, err)
+			return
+		}
+		t.Logf("the CPUs of %s:\n%s", vm.Config.Name, state)
+	}
 }
 
 // Poll calls check at each interval until it succeeds or timeout has passed. It returns the last
@@ -321,7 +354,7 @@ type Lab struct {
 //
 // dir is for chalklab's state and the chalkctl contexts that it registers. chalkctl uses these
 // contexts for the rest of the test. When the test ends, chalklab destroy removes the lab. If the
-// test failed, the consoles are logged first.
+// test failed, the consoles and the state of the VMs are logged first.
 func StartLab(t *testing.T, dir, name, labFile string, args ...string) *Lab {
 	t.Helper()
 	t.Setenv("XDG_STATE_HOME", filepath.Join(dir, "state"))
@@ -369,7 +402,12 @@ func StartLab(t *testing.T, dir, name, labFile string, args ...string) *Lab {
 		if err != nil {
 			t.Fatal(err)
 		}
-		t.Cleanup(vm.Detach)
+		t.Cleanup(func() {
+			if t.Failed() {
+				LogVMState(t, vm)
+			}
+			vm.Detach()
+		})
 		nodes[n.Name] = &Node{VM: vm, Addr: fmt.Sprintf("127.0.0.1:%d", n.ChalkdPort)}
 	}
 	return &Lab{Nodes: nodes, Lab: l, Out: out, State: state}
