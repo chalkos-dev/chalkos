@@ -18,7 +18,8 @@ they are. An upgrade's image starts without a previous config. --diff
 prints what the rollback changes and changes nothing.
 
 Outside a trial, an image staged for the next boot gets the previous config too, if it accepts it.
-Without a staged image, the rollback replaces the config the node holds pending, if any. The node
+Without a staged image, the rollback replaces the config the node holds pending, if any. It does so
+too if the staged image is the node's known-good image, which keeps the config it last ran. The node
 does not keep the config replaced there, so a second rollback does not bring it back.
 
 During a trial, the rollback goes to the config from before the trial at once and ends the trial.

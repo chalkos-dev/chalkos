@@ -424,14 +424,15 @@ func TestWriteRollbackSecond(t *testing.T) {
 		status *nodev1.StatusResponse
 		want   string
 	}{
-		"neither":                        {&nodev1.StatusResponse{}, ""},
-		"a staged image":                 {staged("v2", false), "n1: staged image's config v2 → v1, if the staged image accepts it\n"},
-		"a staged image with the config": {staged("v1", false), ""},
-		"a staged image without a slot":  {staged("", false), "n1: pending config v3 → v1, unchecked; the next upgrade checks it against its image\n"},
-		"the known-good image":           {staged("v2", true), "n1: pending config v3 → v1, unchecked; the next upgrade checks it against its image\n"},
-		"a pending config":               {&nodev1.StatusResponse{PendingConfig: pending}, "n1: pending config v3 → v1, unchecked; the next upgrade checks it against its image\n"},
-		"a trial":                        {onTrial, ""},
-		"an unreadable trial":            {unreadable, ""},
+		"neither":                           {&nodev1.StatusResponse{}, ""},
+		"a staged image":                    {staged("v2", false), "n1: staged image's config v2 → v1, if the staged image accepts it\n"},
+		"a staged image with the config":    {staged("v1", false), ""},
+		"a staged image without a slot":     {staged("", false), "n1: pending config v3 → v1, unchecked; the next upgrade checks it against its image\n"},
+		"the known-good image":              {staged("v2", true), "n1: pending config v3 → v1, unchecked; the next upgrade checks it against its image\n"},
+		"a pending config":                  {&nodev1.StatusResponse{PendingConfig: pending}, "n1: pending config v3 → v1, unchecked; the next upgrade checks it against its image\n"},
+		"a pending config with the version": {&nodev1.StatusResponse{PendingConfig: &nodev1.PendingConfig{Version: "v1"}}, ""},
+		"a trial":                           {onTrial, ""},
+		"an unreadable trial":               {unreadable, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			var out strings.Builder
