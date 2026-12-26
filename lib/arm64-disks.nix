@@ -5,7 +5,8 @@
   # builds the images, so it needs an arm64 builder.
   #
   # pkgs is an aarch64-linux nixpkgs with chalkos's overlay. images is an attribute set of images,
-  # such as mkImages's result. Container images are left out, because they have no disk. name is the
+  # such as mkImages's result. Container images are left out, because they have no disk. A set
+  # without any disk is refused, because its check would pass without checking anything. name is the
   # check's name.
   checkArm64Disks =
     {
@@ -23,6 +24,7 @@
       };
       disks = lib.filter (image: image.platform or null != "container") (lib.attrValues images);
     in
+    assert lib.assertMsg (disks != [ ]) "checkArm64Disks: images has no image with a disk";
     pkgs.runCommand name
       {
         nativeBuildInputs = [

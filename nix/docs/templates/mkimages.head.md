@@ -193,7 +193,7 @@ mkImage did not build, such as the installer:
 images, such as the installer, `metal` and `kvm` images of an mkImages result: the partition table,
 the EFI binaries, the store against its hash tree and the A/B layout. It boots nothing and needs an
 arm64 builder. `pkgs` is nixpkgs for `aarch64-linux` with `chalkos.overlays.default`. Container
-images have no disk, so it leaves them out.
+images have no disk, so it leaves them out, and it refuses a set without any disk.
 
 `bootstrap-ca.pem` is the certificate of the Bootstrap CA, a PEM file in the flake, for
 [`bootstrapCA`](#bootstrapca): in maintenance mode the images accept only the clients it issued.

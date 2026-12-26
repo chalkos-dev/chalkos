@@ -1688,6 +1688,19 @@ in
       "metal"
     ];
   };
+  # A check of no disk would pass without checking anything.
+  testCheckArm64DisksRefusesSetWithoutDisks = {
+    expr =
+      map (images: (builtins.tryEval (flakeLib.checkArm64Disks { inherit images pkgs; }).drvPath).success)
+        [
+          { }
+          { container.platform = "container"; }
+        ];
+    expected = [
+      false
+      false
+    ];
+  };
   testImageRunsChalkd = {
     expr =
       let
