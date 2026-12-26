@@ -116,6 +116,7 @@ directory and the OCI image's contract layer too, so tools plan from an image wi
 | gates, facts, health and plan hooks are read hooks | image build |
 | a node health hook gives `args` alone, no `on`, `when`, `done`, `completion`, `disruptive` or `maxParallel` | image build |
 | every CEL expression compiles and type-checks in its place, with the facts' schema, roles and flags | image build |
+| each role that an expression names, as in `role.voter`, `has(n.role.voter)` or `'voter' in role`, is declared in `roles` | image build |
 | `done` reasons are reasons the hook declares | image build |
 | `changes` do not read each other in a cycle | image build |
 | an expression's cost stays bounded for `maxNodes` nodes, 100 when unset | image build |

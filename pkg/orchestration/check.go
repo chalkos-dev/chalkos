@@ -50,8 +50,8 @@ func Check(b *Bundle, decl *materials.Declarations) []Problem {
 	c.hooks(d)
 	c.phases(d)
 	for _, which := range []struct{ path, name string }{{"coordinator", d.Coordinator}, {"member", d.Member}} {
-		if _, ok := d.Roles[which.name]; which.name != "" && !ok {
-			c.add(which.path, "no role %s (roles: %s)", which.name, strings.Join(slices.Sorted(maps.Keys(d.Roles)), ", "))
+		if which.name != "" {
+			c.role(which.path, which.name)
 		}
 	}
 	c.flags(d)
@@ -72,6 +72,14 @@ type checks struct {
 
 func (c *checks) add(path, format string, args ...any) {
 	c.problems = append(c.problems, Problem("chalkos.orchestration."+path+": "+fmt.Sprintf(format, args...)))
+}
+
+// role refuses a role that the descriptor does not declare.
+func (c *checks) role(path, name string) {
+	roles := c.b.Descriptor.Roles
+	if _, ok := roles[name]; !ok {
+		c.add(path, "no role %s (roles: %s)", name, strings.Join(slices.Sorted(maps.Keys(roles)), ", "))
+	}
 }
 
 // hook returns the schema of the hook called name. If the table has no such hook, it adds a problem
@@ -465,6 +473,43 @@ func configReadsOf(a *celast.AST) configReads {
 	return reads
 }
 
+// rolesOf returns the roles that the checked expression names, as in role.voter, n.role["voter"],
+// has(role.voter) and "voter" in role. The type checker accepts any name, because role is a map. A
+// name that the expression computes is not found, nor is one read from a role map that a list or a
+// variable with another name holds, as with cel.bind.
+func rolesOf(a *celast.AST) []string {
+	var names []string
+	celast.PreOrderVisit(a.Expr(), celast.NewExprVisitor(func(e celast.Expr) {
+		name, of, ok := fieldOf(e)
+		if e.Kind() == celast.CallKind && e.AsCall().FunctionName() == operators.In {
+			in := e.AsCall().Args()
+			of = in[1]
+			if in[0].Kind() == celast.LiteralKind {
+				name, ok = in[0].AsLiteral().Value().(string)
+			}
+		}
+		if ok && isRole(a, of) {
+			names = append(names, name)
+		}
+	}))
+	return names
+}
+
+// isRole reports whether e is the variable role or the role of one of the cluster's nodes. A map in
+// a variable called role that the expression itself declares counts too, because it is most likely
+// the role of a node, as in cluster.nodes.map(n, n.role).exists(role, role.voter).
+func isRole(a *celast.AST, e celast.Expr) bool {
+	if e.Kind() == celast.IdentKind {
+		return strings.TrimPrefix(e.AsIdent(), ".") == "role" && a.GetType(e.ID()).Kind() == types.MapKind
+	}
+	field, node, ok := fieldOf(e)
+	if !ok || field != "role" {
+		return false
+	}
+	t := a.GetType(node.ID()).TypeName()
+	return t == typeClusterNode || t == typeAfterNode
+}
+
 // namesOf returns the variables the expression uses: its identifiers, and the names its references
 // resolve to. Only the first part of a qualified name counts. The result may also include a
 // comprehension's own variables and accumulator, which does no harm.
@@ -677,6 +722,9 @@ func (c *checks) expressions(d *Descriptor) {
 		if iss.Err() != nil {
 			c.add(x.path, "%v", iss.Err())
 			continue
+		}
+		for _, name := range rolesOf(checked.NativeRep()) {
+			c.role(x.path, name)
 		}
 		if x.op != "" {
 			c.laterSteps(x, checked.NativeRep())

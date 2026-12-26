@@ -34,7 +34,7 @@ func TestChalksim(t *testing.T) {
 	}
 	cmd, args := args[0], args[1:]
 	fl := flag.NewFlagSet("chalksim "+cmd, flag.ContinueOnError)
-	bundle := fl.String("bundle", os.Getenv("CHALKOS_BUNDLE"), "the bundle under test, a directory of orchestration.json and hooks.json")
+	bundle := fl.String("bundle", os.Getenv("CHALKOS_BUNDLE"), "the bundle under test, a directory of orchestration.json, hooks.json and, for an image with managed materials, secrets.json")
 	model := fl.String("model", "", "the flavor's model file, which replaces the scenarios' model")
 	goldens := fl.String("goldens", "", "the directory the scenarios' golden files are relative to")
 	seeds := fl.String("seeds", "", "the seeds an exploration runs, as 1-64; the scenario's own by default")

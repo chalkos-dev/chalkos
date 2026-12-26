@@ -21,7 +21,7 @@ A scenario has `kind: Scenario` and these fields:
 | Field | Meaning |
 | --- | --- |
 | `name` | The scenario's name, which failures and failure files use. |
-| `bundle` | The directory of the bundle under test, `orchestration.json`, `hooks.json` and, for a rotation, `secrets.json`. chalksim's `--bundle` gives it to a scenario that names none. |
+| `bundle` | The directory of the bundle under test, `orchestration.json`, `hooks.json` and, for an image with managed materials, `secrets.json`. The descriptor must pass the [checks at build](orchestration.md#checks-at-build). chalksim's `--bundle` gives it to a scenario that names none. |
 | `model` | The flavor's [model file](#model). |
 | `clusters` | The simulated [clusters](#clusters). |
 | `images` | The [images](#images) the nodes run or a run gives them. |
@@ -249,9 +249,9 @@ chalksim check [--bundle DIR] [--model FILE] SCENARIO|DIR...
 
 `run` simulates each scenario and checks its expectations, golden file and invariants; it skips
 explorations. `explore` runs each exploration over its seeds or `--seeds`. `check` decodes and
-validates alone. A directory stands for every scenario file under it. `--model` replaces the
-scenarios' model, `--goldens` is the directory their golden files are relative to, and `--update`
-rewrites golden files.
+validates alone. All three refuse a bundle whose descriptor an image's build refuses. A directory
+stands for every scenario file under it. `--model` replaces the scenarios' model, `--goldens` is the
+directory their golden files are relative to, and `--update` rewrites golden files.
 
 An image declares its simulations with `chalkosLib.simulation { scenarios; model; goldens;
 explore.seeds; }`, which `nix flake check` runs over the image's own bundle, and

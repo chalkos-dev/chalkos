@@ -46,11 +46,7 @@ func (sc Scenario) newLab(t *testing.T, w *world, c Cluster) (*rotationLab, erro
 	if err != nil {
 		return nil, err
 	}
-	decl, err := materials.Decode(w.under.secrets)
-	if err != nil {
-		return nil, err
-	}
-	now := time.Now()
+	decl, now := w.under.decl, time.Now()
 	sec, err := clustersecrets.Generate(c.Name, b.Hooks.Flavor, now)
 	if err != nil {
 		return nil, err

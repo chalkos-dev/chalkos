@@ -1,10 +1,14 @@
 package sim
 
 import (
+	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/chalkos-dev/chalkos/pkg/materials"
+	"github.com/chalkos-dev/chalkos/pkg/orchestration"
 )
 
 // The YAML and JSON forms of a scenario decode to the same value. Relative paths start at the
@@ -114,6 +118,74 @@ func TestValidate(t *testing.T) {
 	sc.Bundle = t.TempDir()
 	if err := sc.Validate(); err == nil || !strings.HasPrefix(err.Error(), "bundle: ") {
 		t.Errorf("a directory without a bundle: %v", err)
+	}
+}
+
+// Validate refuses a bundle whose descriptor the image's build refuses, with the same problems. The
+// check knows the materials of the bundle's secrets.json.
+func TestValidateChecksTheBundles(t *testing.T) {
+	const declarations = `{"apiVersion": "secrets.chalkos.dev/v1alpha1", "flavor": "acmedb", "materials": {"token": {"type": "random", "bytes": 32}}}`
+	bundle := func(old, new, secrets string) string {
+		dir := t.TempDir()
+		for _, name := range []string{orchestration.File, "hooks.json"} {
+			data, err := os.ReadFile(filepath.Join("testdata", "acmedb", name))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if name == orchestration.File {
+				if !strings.Contains(string(data), old) {
+					t.Fatalf("%s has no %s", name, old)
+				}
+				data = []byte(strings.Replace(string(data), old, new, 1))
+			}
+			if err := os.WriteFile(filepath.Join(dir, name), data, 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if secrets != "" {
+			if err := os.WriteFile(filepath.Join(dir, materials.File), []byte(secrets), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return dir
+	}
+	const rotation = `"rotations": {"token": {"hooks": [{"hook": "drain"}]}}, "roles": {`
+	for name, tc := range map[string]struct {
+		old, new, secrets string
+		wants             []string
+	}{
+		"valid":             {`"roles": {`, `"roles": {`, "", nil},
+		"misspelt argument": {`{"away": `, `{"awya": `, "", []string{`hook leader-transfer takes no argument "awya" (it takes: away)`, `hook leader-transfer needs the argument "away"`}},
+		"undeclared role":   {"role.voter", "role.votter", "", []string{"order[0].select: no role votter (roles: "}},
+		"rotation":          {`"roles": {`, rotation, "", []string{"rotations.token: the image's secrets.json declares no materials"}},
+		"declared rotation": {`"roles": {`, rotation, declarations, nil},
+		"broken secrets":    {`"roles": {`, `"roles": {`, `{"flavour": "acmedb"}`, []string{"secrets.json is ; this chalkos reads "}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := bundle(tc.old, tc.new, tc.secrets)
+			for field, edit := range map[string]func(sc *Scenario){
+				"bundle: ":           func(sc *Scenario) { sc.Bundle = dir },
+				"images[0].bundle: ": func(sc *Scenario) { sc.Images[0].Bundle = dir },
+			} {
+				sc, err := Load(filepath.Join("testdata", "upgrade.yaml"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				edit(&sc)
+				err = sc.Validate()
+				if len(tc.wants) == 0 {
+					if err != nil {
+						t.Errorf("%s%v", field, err)
+					}
+					continue
+				}
+				for _, want := range append(tc.wants, field+dir+": ") {
+					if err == nil || !strings.Contains(err.Error(), want) {
+						t.Errorf("the error does not say %q: %v", want, err)
+					}
+				}
+			}
+		})
 	}
 }
 
