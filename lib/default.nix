@@ -4,6 +4,7 @@
 # - images.nix, which builds a cluster's images,
 # - e2eCheck, which runs end-to-end tests in chalklab VMs,
 # - goRaceCheck, which runs Go tests with the race detector,
+# - checkArm64Disks, which checks the finished disks of arm64 images,
 # - docs, which builds the documentation sites of chalkos and its flavors,
 # - sbom, which builds the SBOMs of images and Go programs,
 # - version, chalkos's version.
@@ -38,6 +39,7 @@ import ./chalkos.nix { inherit (nixpkgs) lib; }
   inherit overlay;
 }
 // import ./go-race.nix
+// import ./arm64-disks.nix
 // {
   goInputPinsCheck = import ./go-input-pins.nix;
   docs = import ./docs.nix;
