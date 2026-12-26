@@ -586,10 +586,9 @@ Then chalkctl closes the delivery's connection and asks the node to confirm over
 seconds until the deadline. The connection that delivered the change can survive a firewall that
 drops new connections, so only a new one proves that the node is still reachable. `chalkctl config
 confirm` confirms in the same way. The node confirms once it is healthy, as the health check of a
-new image's boot finds it: chalkd serves, no unit of the boot has failed, and the image's flavor
-finds its services healthy.
+new image's boot finds it.
 [The health check decides whether a counted boot is good](boot-and-rollback.md#the-health-check-decides-whether-a-counted-boot-is-good)
-describes the check.
+lists what the check requires.
 
 A unit that failed before the trial keeps the node from confirming as well. The check leaves out
 the units the image lists in

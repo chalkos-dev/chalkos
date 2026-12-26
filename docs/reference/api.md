@@ -593,7 +593,7 @@ refusal names the rule. The config it replaces becomes the previous one, so a se
 undoes the first.
 
 Only the config documents are rolled back. The cluster CAs, the node certificate and the
-flavor's payloads stay as they are. An image installed by an upgrade starts without a previous
+node's materials stay as they are. An image installed by an upgrade starts without a previous
 config.
 
 During a trial it accepts only the version from before the trial, ConfigTrial.previous_version.
