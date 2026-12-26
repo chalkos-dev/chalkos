@@ -1,9 +1,11 @@
 package chalkbuild
 
 import (
+	"io"
 	"net/http"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/chalkos-dev/chalkos/pkg/ociimage/ocitest"
@@ -69,6 +71,69 @@ func TestPlainHTTPToAPrivateAddressOnlyWhenAsked(t *testing.T) {
 	allowed("pull", ref, filepath.Join(dir, "pulled"))
 	refused(t, "index", host+"/example/test-metal:all", pinned)
 	allowed("index", host+"/example/test-metal:all", pinned)
+}
+
+// TestPlainHTTPToAnotherHostOnlyWhenAsked checks that a registry named by --insecure-registry does not
+// open plain HTTP to the other hosts it names. Its token service, which gets the credentials, and
+// the host it redirects a download to each need the flag too, and the error names the host.
+func TestPlainHTTPToAnotherHostOnlyWhenAsked(t *testing.T) {
+	const tokenHost, blobHost = "auth.example:8080", "blobs.example"
+	var credentials, blobs atomic.Int64
+	tokens := ocitest.RegistryWith(t, func(w http.ResponseWriter, r *http.Request) bool {
+		if _, _, ok := r.BasicAuth(); ok {
+			credentials.Add(1)
+		}
+		io.WriteString(w, `{"token": "t0ken"}`)
+		return true
+	})
+	backend := ocitest.RegistryWith(t, func(w http.ResponseWriter, r *http.Request) bool {
+		switch {
+		case r.Host == blobHost:
+			blobs.Add(1)
+		case r.Header.Get("Authorization") != "Bearer t0ken":
+			w.Header().Set("WWW-Authenticate", `Bearer realm="http://`+tokenHost+`/token",service="ocitest"`)
+			w.WriteHeader(http.StatusUnauthorized)
+			return true
+		case r.Method == http.MethodGet && strings.Contains(r.URL.Path, "/blobs/"):
+			http.Redirect(w, r, "http://"+blobHost+r.URL.Path, http.StatusTemporaryRedirect)
+			return true
+		}
+		return false
+	})
+	const host = "registry.example:5000"
+	ocitest.Reroute(t, map[string]string{host: backend, tokenHost: tokens, blobHost + ":80": backend})
+	ocitest.DockerLogin(t, host, "ci-bot", "s3cret")
+	dir := t.TempDir()
+	layout := filepath.Join(dir, "oci")
+	ocitest.Layout(t, builtImage(t), layout)
+	ref := host + "/example/test-metal:v1"
+
+	// refused runs the command, which must fail with the advice to name blocked.
+	refused := func(blocked string, args ...string) {
+		t.Helper()
+		status, _, stderr := run(args...)
+		if status != 1 || !strings.Contains(stderr, "plain HTTP to it is refused") || !strings.Contains(stderr, "--insecure-registry "+blocked+" allows") {
+			t.Errorf("%s = %d, stderr %q; want advice to pass --insecure-registry %s", args[0], status, stderr, blocked)
+		}
+	}
+	refused(tokenHost, "push", "--insecure-registry", host, layout, ref)
+	if n := credentials.Load(); n != 0 {
+		t.Errorf("the token service got the credentials over plain HTTP in %d requests", n)
+	}
+	both := []string{"--insecure-registry", host, "--insecure-registry", tokenHost}
+	if status, _, stderr := run(append(append([]string{"push"}, both...), layout, ref)...); status != 0 || credentials.Load() == 0 {
+		t.Fatalf("push with the token service = %d, stderr %q; the token service got the credentials %d times", status, stderr, credentials.Load())
+	}
+
+	pull := append(append([]string{"pull"}, both...), ref, filepath.Join(dir, "pulled"))
+	refused(blobHost, pull...)
+	if n := blobs.Load(); n != 0 {
+		t.Errorf("%d downloads followed the redirect", n)
+	}
+	// The port 80 may be left out or written.
+	if status, _, stderr := run(append(pull, "--insecure-registry", blobHost+":80")...); status != 0 || blobs.Load() == 0 {
+		t.Errorf("pull with the redirect's host = %d, stderr %q; %d downloads", status, stderr, blobs.Load())
+	}
 }
 
 // TestInsecureRegistryNamesHostAndPort checks that an entry of Insecure allows plain HTTP to the

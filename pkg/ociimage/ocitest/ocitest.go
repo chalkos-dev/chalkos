@@ -4,6 +4,7 @@ package ocitest
 import (
 	"archive/tar"
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"crypto/tls"
@@ -699,12 +700,12 @@ func AuthRegistry(t testing.TB, user, password string) string {
 		io.WriteString(w, `{"errors": [{"code": "UNAUTHORIZED", "message": "authentication required"}]}`)
 		return true
 	})
-	dockerLogin(t, host, user, password)
+	DockerLogin(t, host, user, password)
 	return host
 }
 
-// dockerLogin sets DOCKER_CONFIG to a docker config with the credentials for host.
-func dockerLogin(t testing.TB, host, user, password string) {
+// DockerLogin sets DOCKER_CONFIG to a docker config with the credentials for host.
+func DockerLogin(t testing.TB, host, user, password string) {
 	t.Helper()
 	dir := t.TempDir()
 	auth := base64.StdEncoding.EncodeToString([]byte(user + ":" + password))
@@ -729,7 +730,7 @@ func PrivateRegistry(t testing.TB) (host string, credentials *atomic.Int64) {
 		w.WriteHeader(http.StatusUnauthorized)
 		return true
 	}))
-	dockerLogin(t, host, "ci-bot", "s3cret")
+	DockerLogin(t, host, "ci-bot", "s3cret")
 	return host, credentials
 }
 
@@ -740,16 +741,22 @@ func PrivateRegistry(t testing.TB) (host string, credentials *atomic.Int64) {
 func PrivateAddress(t testing.TB, host string) string {
 	t.Helper()
 	const private = "192.168.1.10:5000"
+	Reroute(t, map[string]string{private: host})
+	return private
+}
+
+// Reroute makes go-containerregistry connect to the address in a value of hosts instead of the one
+// in its key until the test ends. It changes go-containerregistry's default transport, so the test
+// must not run in parallel.
+func Reroute(t testing.TB, hosts map[string]string) {
+	t.Helper()
 	old := remote.DefaultTransport
 	tr := old.(*http.Transport).Clone()
+	dial := tr.DialContext
 	tr.Proxy = nil
 	tr.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
-		if addr == private {
-			addr = host
-		}
-		return (&net.Dialer{}).DialContext(ctx, network, addr)
+		return dial(ctx, network, cmp.Or(hosts[addr], addr))
 	}
 	remote.DefaultTransport = tr
 	t.Cleanup(func() { remote.DefaultTransport = old })
-	return private
 }

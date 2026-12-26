@@ -1,9 +1,13 @@
 package ociimage_test
 
 import (
+	"crypto/tls"
+	"errors"
+	"net/http"
 	"testing"
 
 	"github.com/chalkos-dev/chalkos/pkg/ociimage"
+	"github.com/chalkos-dev/chalkos/pkg/ociimage/ocitest"
 )
 
 // TestKeychainSourceAllowsPlainHTTPToLoopbackAlone checks that a registry on this machine may be
@@ -32,5 +36,38 @@ func TestKeychainSourceAllowsPlainHTTPToLoopbackAlone(t *testing.T) {
 		if src.Insecure != want {
 			t.Errorf("%s: plain HTTP allowed = %v, want %v", host, src.Insecure, want)
 		}
+	}
+}
+
+// TestErrPlainHTTPIsTheRegistrysAlone checks that an HTTPS registry whose token service answers in
+// plain HTTP does not give ErrPlainHTTP. Plain HTTP to the registry would not help there.
+func TestErrPlainHTTPIsTheRegistrysAlone(t *testing.T) {
+	t.Setenv("DOCKER_CONFIG", t.TempDir())
+	const tokenHost = "auth.example:8443"
+	backend := ocitest.RegistryWith(t, func(w http.ResponseWriter, _ *http.Request) bool {
+		w.Header().Set("WWW-Authenticate", `Bearer realm="https://`+tokenHost+`/token",service="ocitest"`)
+		w.WriteHeader(http.StatusUnauthorized)
+		return true
+	})
+	ocitest.Reroute(t, map[string]string{tokenHost: backend})
+	ca := ocitest.CA(t)
+	host, pool, _ := ocitest.TLSRegistry(t, ca, backend)
+	client := ocitest.ClientCertificate(t, ca)
+
+	read := func(host string) error {
+		src, err := ociimage.KeychainSource(host + "/lab/node-metal:v1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		src.Insecure, src.RootCAs = false, pool
+		src.Certificate = func(*tls.CertificateRequestInfo) (*tls.Certificate, error) { return client, nil }
+		_, err = ociimage.Read(t.Context(), host+"/lab/node-metal:v1", []ociimage.Source{src})
+		return err
+	}
+	if err := read(host); !errors.Is(err, http.ErrSchemeMismatch) || errors.Is(err, ociimage.ErrPlainHTTP) {
+		t.Errorf("with a token service that serves plain HTTP: %v, want http.ErrSchemeMismatch without ErrPlainHTTP", err)
+	}
+	if err := read(backend); !errors.Is(err, ociimage.ErrPlainHTTP) {
+		t.Errorf("a registry that serves plain HTTP: %v, want ErrPlainHTTP", err)
 	}
 }

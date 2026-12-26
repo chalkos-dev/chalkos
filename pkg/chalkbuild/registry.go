@@ -30,7 +30,8 @@ type Registry struct {
 	// system's roots, which allows access to a cluster's own registry.
 	ClientFile string
 	// Insecure are the registries that may be reached over plain HTTP, each as the host and port in
-	// its references. A registry on this machine needs no entry.
+	// its references. A registry on this machine needs no entry. If such a registry has its token
+	// service at another host, which also serves plain HTTP, that host needs an entry of its own.
 	Insecure []string
 }
 
@@ -58,6 +59,7 @@ func (r Registry) keychainSource(ref string) (ociimage.Source, error) {
 			return ociimage.Source{}, fmt.Errorf("--insecure-registry %q is no registry host: %w", host, err)
 		}
 		src.Insecure = src.Insecure || reg.RegistryStr() == parsed.Context().RegistryStr()
+		src.PlainHTTPHosts = append(src.PlainHTTPHosts, reg.RegistryStr())
 	}
 	return src, nil
 }
@@ -100,6 +102,9 @@ func (r Registry) Source(ref string) (ociimage.Source, error) {
 func RegistryHint(err error) string {
 	if errors.Is(err, ociimage.ErrPlainHTTP) {
 		return "the registry serves plain HTTP; --insecure-registry <host:port> allows that"
+	}
+	if refused, ok := errors.AsType[*ociimage.PlainHTTPError](err); ok {
+		return fmt.Sprintf("--insecure-registry %s allows plain HTTP to that host too, which can send it the credentials unencrypted", refused.Host)
 	}
 	return ""
 }

@@ -105,6 +105,11 @@ chalkbuild push --insecure-registry 192.168.1.10:5000 oci/node-metal-signed \
 Without the flag, the push fails with `http: server gave HTTP response to HTTPS client`, and
 chalkbuild sends no credentials.
 
+The flag allows plain HTTP to that host and port alone. If the registry has its token service at
+another host, or redirects a download to one, and that host serves plain HTTP too, the command fails
+with `the registry names <host>, and plain HTTP to it is refused`. Name that host with the flag as
+well.
+
 !!! warning
 
     A registry named with `--insecure-registry` can receive your credentials unencrypted, also when
