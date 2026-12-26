@@ -36,7 +36,8 @@ type Source struct {
 	Auth authn.Authenticator
 	// Insecure allows plain HTTP. Without it, the registry in the reference is only contacted over
 	// HTTPS, and an http:// endpoint is refused. In a source of KeychainSource, it allows plain HTTP
-	// to the registry itself and to PlainHTTPHosts, but to no other host.
+	// to the registry itself and to PlainHTTPHosts, but to no other host. If the registry is on this
+	// machine, it allows plain HTTP to every port of this machine.
 	Insecure bool
 	// PlainHTTPHosts are further hosts, each with its port unless that is 80, that a source of
 	// KeychainSource with Insecure may contact over plain HTTP. The registry can send a client to
@@ -105,7 +106,7 @@ func newSource(ref name.Reference, s Source) (source, error) {
 	if https {
 		t = httpsOnly{next: t, registry: host, keychain: s.keychain}
 	} else if s.keychain {
-		t = plainHTTPTo{next: t, hosts: append([]string{host}, s.PlainHTTPHosts...)}
+		t = plainHTTPTo{next: t, hosts: append([]string{host}, s.PlainHTTPHosts...), local: loopback(host)}
 	}
 	ropts := []remote.Option{remote.WithAuth(s.Auth), remote.WithTransport(t), remote.WithRetryBackoff(retryBackoff)}
 	pl, err := remote.NewPuller(ropts...)
@@ -222,19 +223,22 @@ func (e *PlainHTTPError) Error() string {
 	return fmt.Sprintf("the registry names %s, and plain HTTP to it is refused", e.Host)
 }
 
-// plainHTTPTo refuses plain HTTP to every host that is not in hosts. A registry that may be reached
-// over plain HTTP can name another host as its token service or in a redirect. go-containerregistry
-// would send the credentials to that token service over plain HTTP too.
+// plainHTTPTo refuses plain HTTP to every host that is not in hosts. If local is set, the registry is
+// on this machine, and so may be the other hosts it names. A registry that may be reached over plain
+// HTTP can name another host as its token service or in a redirect. go-containerregistry would send
+// the credentials to that token service over plain HTTP too.
 type plainHTTPTo struct {
 	next  http.RoundTripper
 	hosts []string
+	local bool
 }
 
 func (t plainHTTPTo) RoundTrip(r *http.Request) (*http.Response, error) {
 	withoutPort80 := func(host string) string { return strings.TrimSuffix(strings.ToLower(host), ":80") }
-	if r.URL.Scheme != "https" && !slices.ContainsFunc(t.hosts, func(host string) bool {
+	allowed := t.local && loopback(r.URL.Host) || slices.ContainsFunc(t.hosts, func(host string) bool {
 		return withoutPort80(host) == withoutPort80(r.URL.Host)
-	}) {
+	})
+	if r.URL.Scheme != "https" && !allowed {
 		return nil, &PlainHTTPError{Host: r.URL.Host}
 	}
 	return t.next.RoundTrip(r)

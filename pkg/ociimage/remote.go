@@ -37,7 +37,7 @@ func ParseReference(ref string) (name.Reference, error) {
 // keychain. Plain HTTP is allowed only to a registry on this machine. Where it is allowed,
 // go-containerregistry starts it 300 ms after HTTPS, or once HTTPS fails, and sends the credentials
 // over the one that answers first. For any other registry, the caller therefore sets Insecure only
-// if the user asks for it.
+// if the user asks for it, and PlainHTTPHosts for the further hosts that the user names.
 func KeychainSource(ref string) (Source, error) {
 	r, err := ParseReference(ref)
 	if err != nil {

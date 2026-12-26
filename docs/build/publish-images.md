@@ -106,9 +106,13 @@ Without the flag, the push fails with `http: server gave HTTP response to HTTPS 
 chalkbuild sends no credentials.
 
 The flag allows plain HTTP to that host and port alone. If the registry has its token service at
-another host, or redirects a download to one, and that host serves plain HTTP too, the command fails
-with `the registry names <host>, and plain HTTP to it is refused`. Name that host with the flag as
-well.
+another host or port, or redirects a download there, and it serves plain HTTP too, the command fails
+with `the registry names <host>, and plain HTTP to it is refused`. Name that host and port with the
+flag as well.
+
+The flag does not help with a token service at a private IP address, unless that is the registry's
+own address and port, or with a download redirected to another private IP address. chalkbuild
+refuses both. Give such a host a DNS name.
 
 !!! warning
 

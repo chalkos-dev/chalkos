@@ -98,7 +98,8 @@ func (r Registry) Source(ref string) (ociimage.Source, error) {
 }
 
 // RegistryHint returns advice about err, the error of a command with AddFlags' flags, or nothing. A
-// registry that plain HTTP was allowed to gets none, because its error has another cause.
+// registry that plain HTTP was allowed to gets none, because its error has another cause, unless it
+// names a further host that plain HTTP is not allowed to.
 func RegistryHint(err error) string {
 	if errors.Is(err, ociimage.ErrPlainHTTP) {
 		return "the registry serves plain HTTP; --insecure-registry <host:port> allows that"
