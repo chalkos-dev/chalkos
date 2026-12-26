@@ -39,6 +39,19 @@
   # last, and chalkos-serial-log@ copies chalkd's lines there.
   boot.kernelParams = [ "quiet" ];
 
+  # The journal of a boot that never leaves the initrd is lost. The initrd's journald therefore also
+  # writes its messages to the first serial port, such as the start and the end of each unit.
+  #
+  # TTYPath also applies to the units that write to the console themselves, such as chalkos-state.
+  # Where the screen is the last console, their lines are on the serial port and not on the screen,
+  # and a VM without a serial port does not show them. Its screen still has the passphrase prompts
+  # and systemd's line for each unit that failed, which do not come from journald.
+  boot.initrd.systemd.contents."/etc/systemd/journald.conf".text = ''
+    [Journal]
+    ForwardToConsole=yes
+    TTYPath=/dev/ttyS0
+  '';
+
   # The e2e tests read the screen with this font, which they find through CHALKLAB_CONSOLE_FONT. The
   # initrd loads it, so that the passphrase prompts use it too.
   console = {
