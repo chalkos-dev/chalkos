@@ -360,11 +360,11 @@ test or a group of them:
 | `e2e-core` | A cluster of two nodes of the `chalktest` flavor that chalklab runs: NTP, node certificate renewal, cluster CA and node issuer rotation, and revocation. | 2 |
 
 `e2e-image` runs two tests. The first boots the unsigned test image, installs it in place and
-checks the store, the root, STATE, VAR and the console's keymap and font. It then boots the node
-without its serial port and its TPM: STATE asks for the recovery key on the screen, which the test
-reads with the test image's console font and answers on the keyboard, and the console on tty1
-answers a password request. The second test checks each volume of a layout on the system disk and
-a data disk, before and after a reset.
+checks the store, the root, STATE, VAR, the console's keymap and font, and that the serial port
+shows the initrd's units. It then boots the node without its serial port and its TPM: STATE asks
+for the recovery key on the screen, which the test reads with the test image's console font and
+answers on the keyboard, and the console on tty1 answers a password request. The second test
+checks each volume of a layout on the system disk and a data disk, before and after a reset.
 
 `e2e-installer` installs under Secure Boot three times: streamed from the host with
 `--wipe-disk` and cancelled while it writes slot A, refused by the image's validator once the
@@ -464,3 +464,8 @@ console. In the Nix sandbox the directory is gone once the build ends, so the co
 the build log are what is left; `nix log` prints that log again afterwards. To keep the
 directory, run the test binary on the host: `nix build .#chalklab-e2e` builds it, and it reads
 the same variables the check sets.
+
+The test images' initrd also writes its journal to the first serial port, and so to the console
+log. When a boot hangs in the initrd, look there for a unit with a "Starting" line and no
+"Finished", "Started" or "Failed" line. The booted system does not write its journal there; read
+it with `chalkctl logs`.
