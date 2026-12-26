@@ -404,16 +404,24 @@ func TestApplyConfigTrialEndsAtAFlavorThatDoesNotAnswer(t *testing.T) {
 	}
 }
 
-// A delivery that changes the release cannot be combined with --materials.
+// A delivery that changes the release puts a coordinator on trial and refuses --materials for it. A
+// member gets the config for good, so --materials goes with it.
 func TestApplyConfigRolloutRefusesMaterials(t *testing.T) {
 	l := newRolloutLab(t)
+	l.useDeclarations(t, secretstest.Declarations())
 	l.rollTo(t, "1.37.2")
-	err := l.applyConfigTo([]string{"cp1"}, "--materials")
-	if err == nil || !strings.Contains(err.Error(), "which --materials does not go with") {
-		t.Errorf("err = %v", err)
+	err := l.applyConfigTo([]string{"cp1", "w1"}, "--materials")
+	if err == nil || err.Error() != errMaterialsOrdered.Error() {
+		t.Errorf("err = %v, want %v", err, errMaterialsOrdered)
 	}
 	if got := deliveries(l.takeEvents()); len(got) != 0 {
 		t.Errorf("events %q", got)
+	}
+	if err := l.applyConfigTo([]string{"w1"}, "--materials"); err != nil {
+		t.Fatalf("a member alone: %v\n%s", err, l.ta.stdout)
+	}
+	if got, want := deliveries(l.takeEvents()), []string{"w1 config apply staged=false"}; !slices.Equal(got, want) || l.nodes["w1"].materials == nil {
+		t.Errorf("events %q, want %q; w1 holds materials: %v", got, want, l.nodes["w1"].materials != nil)
 	}
 }
 
@@ -426,7 +434,7 @@ func TestApplyConfigRolloutNeedsMaterialsFirst(t *testing.T) {
 	l.useDeclarations(t, secretstest.Declarations())
 	l.rollTo(t, "1.37.2")
 	err := l.applyConfigTo([]string{"cp1"})
-	if want := "cp1 does not hold its current materials, and the config changes versions the cluster orders its nodes by, which it gets on trial; deliver its materials first with chalkctl config apply cp1 --materials from cluster files that keep the versions the nodes run"; err == nil || !strings.Contains(err.Error(), want) {
+	if want := "cp1 does not hold its current materials, and the flavor's order gives it the config on trial, which delivers no materials; deliver its materials first with chalkctl config apply cp1 --materials from cluster files without the change that the order puts on trial"; err == nil || !strings.Contains(err.Error(), want) {
 		t.Fatalf("err = %v, want %q\n%s", err, want, l.ta.stdout)
 	}
 	if got := deliveries(l.takeEvents()); len(got) != 0 {
@@ -442,6 +450,53 @@ func TestApplyConfigRolloutNeedsMaterialsFirst(t *testing.T) {
 	l.rollTo(t, "1.37.2")
 	if err := l.applyConfigTo([]string{"cp1"}); err != nil {
 		t.Fatalf("the rollout after the materials: %v\n%s", err, l.ta.stdout)
+	}
+	if got := l.nodes["cp1"].release(); got != "1.37.2" {
+		t.Errorf("cp1 runs the release %s", got)
+	}
+}
+
+// A changed config can also decide which materials the node gets, here by its static address. The
+// config the node runs then gives it the old set, and the changed config is refused again.
+// Everything but the version that the constraint orders goes with --materials, and the version
+// after it.
+func TestApplyConfigRolloutNeedsOtherMaterials(t *testing.T) {
+	declared := secretstest.Declarations()
+	declared.Shares = append(declared.Shares, materials.Share{To: `"10.0.1.11" in node.addresses`, Leaves: []string{"client"}})
+	l := newRolloutLab(t)
+	l.useDeclarations(t, declared)
+	cp1 := []string{"cp1"}
+	if err := l.applyConfigTo(cp1, "--materials"); err != nil {
+		t.Fatalf("%v\n%s", err, l.ta.stdout)
+	}
+	held := len(l.nodes["cp1"].materials.Materials)
+	path := filepath.Join(filepath.Dir(l.fleetFile), "cluster.yaml")
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, path, string(data)+"---\n"+strings.NewReplacer("10-uplink", "20-storage", "10.0.0.11", "10.0.1.11").Replace(n1Network))
+	l.rollTo(t, "1.37.2")
+	l.takeEvents()
+	if err := l.applyConfigTo(cp1); err == nil || !strings.Contains(err.Error(), "from cluster files without the change that the order puts on trial") {
+		t.Fatalf("both changes at once: %v\n%s", err, l.ta.stdout)
+	}
+	if err := l.applyConfigTo(cp1, "--materials"); err == nil || err.Error() != errMaterialsOrdered.Error() {
+		t.Fatalf("both changes at once with --materials: %v\n%s", err, l.ta.stdout)
+	}
+	if got := deliveries(l.takeEvents()); len(got) != 0 {
+		t.Errorf("events %q, want none", got)
+	}
+	l.rollTo(t, "1.37.1")
+	if err := l.applyConfigTo(cp1, "--materials"); err != nil {
+		t.Fatalf("the address with --materials: %v\n%s", err, l.ta.stdout)
+	}
+	if got := len(l.nodes["cp1"].materials.Materials); got != held+1 {
+		t.Errorf("cp1 holds %d materials, want %d", got, held+1)
+	}
+	l.rollTo(t, "1.37.2")
+	if err := l.applyConfigTo(cp1); err != nil {
+		t.Fatalf("the release after the materials: %v\n%s", err, l.ta.stdout)
 	}
 	if got := l.nodes["cp1"].release(); got != "1.37.2" {
 		t.Errorf("cp1 runs the release %s", got)

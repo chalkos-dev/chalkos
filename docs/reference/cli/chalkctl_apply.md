@@ -56,8 +56,8 @@ its bounds, such as a version skew policy. The nodes that act for the others, it
 go one at a time, each held by its flavor and on trial, for --try or
 else 10 minutes, until its flavor finds it serving with the config; then the other nodes. The first
 failure rolls that node's trial back at once, and chalkctl prints which nodes run which version.
---until deliver leaves the first node's trial open for config confirm. An ordered run goes without
---materials. See [Change a node's config](../../operate/change-config.md).
+--until deliver leaves the first node's trial open for config confirm. An ordered run refuses
+--materials when it would put a node on trial. See [Change a node's config](../../operate/change-config.md).
 
 --dry-run prints the diff, the config the node would run, the outputs that would change, the
 effects with what fires each, the storage changes, and the staged or pending config the delivery

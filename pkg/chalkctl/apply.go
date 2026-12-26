@@ -123,6 +123,10 @@ func (a *app) applyConfigCommand(short bool) *cobra.Command {
 // errNoConfirmSeveral refuses --no-confirm for a delivery to several nodes.
 var errNoConfirmSeveral = cli.Usagef("--no-confirm leaves one node's trial open; with several nodes, --until deliver does")
 
+// errMaterialsOrdered refuses --materials for a delivery whose order puts a node's changed config on
+// trial.
+var errMaterialsOrdered = errors.New("the flavor's order puts a changed config on trial, and a trial delivers no materials; deliver the config without --materials first, and then the materials; if a node lacks its materials, that delivery is refused and says how to deliver them, or that config apply cannot")
+
 func (a *app) applyConfig(ctx context.Context, f applyConfigFlags, pos []string) error {
 	if _, err := f.run.values(); err != nil {
 		return err
@@ -159,6 +163,8 @@ func (a *app) applyConfig(ctx context.Context, f applyConfigFlags, pos []string)
 		return cli.Usagef("--try takes from %v to %v, not %v", minTrial, maxTrial, f.try)
 	case f.materials && f.staged:
 		return cli.Usagef("--materials and --staged: staged config carries no materials")
+	case f.materials && f.until == untilDeliver:
+		return cli.Usagef("--materials and --until deliver: a config on trial carries no materials")
 	case f.ignoreReadiness && (f.staged || f.diff || f.materials):
 		return cli.Usagef("--ignore-readiness goes with config for the running image, not with --staged, --diff or --materials")
 	}
@@ -343,7 +349,7 @@ func (a *app) deliverRun(ctx context.Context, f applyConfigFlags, names []string
 		return err
 	}
 	if f.materials {
-		req.RefuseOrdered = errors.New("the config changes versions the cluster orders its nodes by, so the nodes that act for the others get it on trial, which --materials does not go with; deliver it without --materials, and any materials before it from cluster files that keep the versions the nodes run")
+		req.RefuseOrdered = errMaterialsOrdered
 	}
 	rec, err := e.Plan(ctx, req)
 	if err != nil {

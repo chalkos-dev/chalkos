@@ -231,8 +231,8 @@ chalkctl config apply node4 --materials --secrets=site.age
 ```
 
 Use it when a node lost VAR and with it a certificate that a service on the node renewed.
-chalkctl refuses `--materials` with `--staged`, `--try` and `--dry-run`. A dry run
-checks the materials a delivery would carry, but sends the node none.
+chalkctl refuses `--materials` with `--staged`, `--try`, `--until deliver` and `--dry-run`. A dry
+run checks the materials a delivery would carry, but sends the node none.
 
 A trial delivers config alone, because its rollback restores the config and nothing else. A
 delivery on trial to a node that does not hold its current materials fails before chalkctl sends
@@ -245,10 +245,26 @@ chalkctl: node4 does not hold its current materials; deliver them first with cha
 A leaf that is merely due does not stop a trial. The trial delivers config alone, and the next
 delivery without `--try` issues the leaf anew. `--ignore-readiness` works the same way.
 
-A config that changes versions the flavor orders its nodes by reaches them on trial, and chalkctl
-refuses `--materials` with it. Deliver
-the materials first with `config apply --materials` from cluster files that keep the versions
-the nodes run, then deliver the version change without `--materials`.
+A flavor's order can also put a node's changed config on trial, as
+[Deliver the config](#deliver-the-config) describes. chalkctl then refuses `--materials` before it
+sends anything. Only a run whose flavor plans stages with their own config changes or their own
+order can stop at a stage instead, after the node's `beforeDelivery` actions ran. A node that runs
+the config already gets no trial, so `--materials` works for it. For a node whose config changes,
+the order of the two deliveries depends on its materials:
+
+- If the node holds its current materials, deliver the config without `--materials`. Then deliver
+  the materials with `--materials`.
+- If it does not, deliver the materials first, with `--materials` from cluster files without the
+  change that the order puts on trial. Then deliver that change without `--materials`.
+
+Some orders apply only to certain changes, such as a new version of a service. Leave out only
+those changes from the first delivery, and keep the others. If the order puts every change on
+trial, the cluster files of the first delivery must hold the config the node runs now.
+
+The changed config can also decide which materials the node gets, for example by its role or its
+static addresses. If the order puts every change on trial, `config apply` cannot deliver such a
+change to a node that lacks the new materials. The materials from the first delivery are then the
+old ones, and the changed config is refused again.
 
 chalkctl cuts a node's materials by the declarations of the image the cluster files give the
 node, which it reads from the image's directory or its registry artifact, never by those the node

@@ -14,6 +14,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/client"
 	"github.com/chalkos-dev/chalkos/pkg/config"
 	"github.com/chalkos-dev/chalkos/pkg/sdk/flavor"
+	"github.com/chalkos-dev/chalkos/pkg/testwait"
 )
 
 // upgradeRequest returns a request to upgrade the given nodes to the image with the root hash 2…,
@@ -427,11 +428,48 @@ func TestPlanDeliver(t *testing.T) {
 	if rec.Plan[0].Nodes["cp1"].Role != "coordinator" || rec.Plan[0].Nodes["w1"].Role != "member" {
 		t.Errorf("roles %+v %+v", rec.Plan[0].Nodes["cp1"], rec.Plan[0].Nodes["w1"])
 	}
+}
 
+// TestPlanDeliverRefuseOrdered proves that RefuseOrdered refuses a delivery only if it would put a
+// node on trial. That is a node that goes first and does not run the config yet.
+func TestPlanDeliverRefuseOrdered(t *testing.T) {
 	refused := errors.New("the payloads need a delivery for good")
-	e = l.engineOf(&out)
-	if _, err := e.Plan(context.Background(), Request{Kind: KindDeliver, Nodes: []string{"cp1"}, All: l.names(), RefuseOrdered: refused}); err != refused {
-		t.Errorf("an ordered delivery refused: %v", err)
+	for _, tc := range []struct {
+		name, runs string
+		want       error
+	}{
+		{"coordinator changes", "v1", refused},
+		{"only member changes", "v2", nil},
+	} {
+		t.Run("constraint/"+tc.name, func(t *testing.T) {
+			l := newLab(t, "cp1", "w1")
+			l.nodes["cp1"].config = tc.runs
+			l.constraints = []Constraint{changeConstraint{named: new([]string)}}
+			if _, err := l.engineOf(&lines{}).Plan(t.Context(), Request{Kind: KindDeliver, Nodes: []string{"w1", "cp1"}, All: l.names(), RefuseOrdered: refused}); err != tc.want {
+				t.Errorf("Plan = %v, want %v", err, tc.want)
+			}
+		})
+	}
+	for _, tc := range []struct {
+		name, order, runs string
+		want              error
+	}{
+		{"one at a time, a change", `[{"select": "true", "maxParallel": 1}]`, "v1", refused},
+		{"one at a time, no change", `[{"select": "true", "maxParallel": 1}]`, "v2", nil},
+		{"two at a time, a change", `[{"select": "true", "maxParallel": 2}]`, "v1", nil},
+	} {
+		t.Run("descriptor/"+tc.name, func(t *testing.T) {
+			testwait.Bubble(t, func(t *testing.T) {
+				c, e, _ := acmeLab(t, acmeDescriptor(t, `"order": `+tc.order), acmeNodes(2, "")...)
+				names := c.Cluster().NodeNames()
+				for _, n := range c.Nodes {
+					n.Version = tc.runs
+				}
+				if _, err := e.Plan(t.Context(), Request{Kind: KindDeliver, Nodes: names, All: names, RefuseOrdered: refused}); err != tc.want {
+					t.Errorf("Plan = %v, want %v", err, tc.want)
+				}
+			})
+		})
 	}
 }
 
