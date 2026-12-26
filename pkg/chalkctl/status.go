@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"slices"
 	"sync"
 	"time"
@@ -68,7 +69,7 @@ func (a *app) status(ctx context.Context, f statusFlags, pos []string) error {
 	}
 	var r *statusRead
 	if err := callNode(t, func(conn *client.Conn) error {
-		r, err = a.readStatus(ctx, t, conn)
+		r, err = a.readStatus(ctx, t, conn, t.creds.role())
 		return err
 	}); err != nil {
 		return err
@@ -80,8 +81,7 @@ func (a *app) status(ctx context.Context, f statusFlags, pos []string) error {
 		}
 		return flavor.WriteJSON(a.stdout, s)
 	}
-	fmt.Fprintln(a.stdout, statusview.SummaryLine(t.name, r.problems))
-	return statusview.Write(a.stdout, r.status, r.options)
+	return r.write(a.stdout)
 }
 
 // statusRead is what the status command read from a node: its Status and Info, the options for
@@ -96,9 +96,15 @@ type statusRead struct {
 	compared bool
 }
 
+// write prints the node's status as text, the summary line first.
+func (r *statusRead) write(w io.Writer) error {
+	fmt.Fprintln(w, statusview.SummaryLine(r.name, r.problems))
+	return statusview.Write(w, r.status, r.options)
+}
+
 // readStatus reads the status of the node t over conn, including the section of the flavor in the
-// node's Info.
-func (a *app) readStatus(ctx context.Context, t *target, conn *client.Conn) (*statusRead, error) {
+// node's Info, as far as role may see it.
+func (a *app) readStatus(ctx context.Context, t *target, conn *client.Conn, role pki.Role) (*statusRead, error) {
 	st, err := conn.Status(ctx, &nodev1.StatusRequest{})
 	if err != nil {
 		return nil, err
@@ -112,7 +118,7 @@ func (a *app) readStatus(ctx context.Context, t *target, conn *client.Conn) (*st
 		Node:         t.name,
 		Fleet:        nodeFleet{c: t.cluster, name: t.name},
 		ModulePolicy: info.ModulePolicy,
-		Flavor:       readFlavor(ctx, t, conn, info.GetFlavor()),
+		Flavor:       readFlavor(ctx, t, conn, info.GetFlavor(), role),
 	}
 	r.problems = statusview.Problems(st, r.options)
 	// A node with a retired name gets no new certificate and has to be removed from the cluster
@@ -124,12 +130,12 @@ func (a *app) readStatus(ctx context.Context, t *target, conn *client.Conn) (*st
 }
 
 // readFlavor reads the section of the node's flavor from the status hooks in its image's
-// descriptor. It calls status.hook, and also status.admin if chalkctl has the admin role. It
-// returns nil for an image without a status hook.
+// descriptor. It calls status.hook, and also status.admin if role is admin. It returns nil for an
+// image without a status hook.
 //
 // If the node cannot answer a hook, reading stops. The error is shown after the blocks read before
 // it, as for chalkd's own sections.
-func readFlavor(ctx context.Context, t *target, conn *client.Conn, name string) *statusview.Flavor {
+func readFlavor(ctx context.Context, t *target, conn *client.Conn, name string, role pki.Role) *statusview.Flavor {
 	if name == "" {
 		return nil
 	}
@@ -148,7 +154,7 @@ func readFlavor(ctx context.Context, t *target, conn *client.Conn, name string) 
 		return nil
 	}
 	names := []string{hooks.Hook}
-	if hooks.Admin != "" && t.creds.role().Allows(pki.RoleAdmin) {
+	if hooks.Admin != "" && role.Allows(pki.RoleAdmin) {
 		names = append(names, hooks.Admin)
 	}
 	for _, h := range names {
@@ -321,7 +327,7 @@ func (a *app) readCluster(ctx context.Context, f statusFlags) (clusterRead, erro
 				return
 			}
 			c.errs[i] = callNode(t, func(conn *client.Conn) error {
-				c.reads[i], err = a.readStatus(ctx, t, conn)
+				c.reads[i], err = a.readStatus(ctx, t, conn, t.creds.role())
 				return err
 			})
 		})

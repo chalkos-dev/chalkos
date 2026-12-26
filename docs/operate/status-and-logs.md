@@ -17,9 +17,9 @@ storage and journal, without a workstation or a network, as
 ## Before you begin
 
 You need the workstation that [Set up your workstation](workstation.md) describes.
-`chalkctl status`, `chalkctl logs` and `chalkctl node diag` need a reader client file or the
-secrets file. The diagnostics that send traffic from the node or show its firewall need an
-operator's. The boot and the serial console need the machine's BMC, a screen, or
+`chalkctl status`, `chalkctl logs`, `chalkctl node diag` and `chalkctl debug-bundle` need a reader
+client file or the secrets file. The diagnostics that send traffic from the node or show its
+firewall need an operator's. The boot and the serial console need the machine's BMC, a screen, or
 `chalklab console` in a lab.
 
 ## Read chalkctl status from the top
@@ -563,6 +563,38 @@ chalkctl node diag node1 --insecure tcp-connect address=192.168.1.5 port=443
 An image whose Bootstrap CA is the cluster CA
 takes only the client files of its cluster in maintenance mode, each with its own role.
 
+## Collect a debug bundle
+
+`chalkctl debug-bundle` collects the status, the logs and the network state of every node of the
+cluster into one archive, to read later or to attach to a bug report. Name a node to collect that
+node alone:
+
+```sh
+chalkctl debug-bundle
+chalkctl debug-bundle node1 --out node1.tar.gz
+```
+
+Without `--out`, the archive is a new file in the current directory, such as
+`chalkos-debug-site-20261226T101500Z.tar.gz`. Its mode is 0600. It holds `bundle.json` and a
+directory for each node:
+
+| File | Holds |
+| --- | --- |
+| `status.txt`, `status.json` | What `chalkctl status <node>` prints, as text and as JSON. Of the comparison with the cluster files, the text has only the summary line's problems. |
+| `journal.log` | The last 5000 entries of the boot's journal, or as many as `--lines` says. `--lines 0` takes the whole boot. |
+| `journal/<unit>.log` | The same of each unit that failed. |
+| `diagnostics/<name>.txt` | What each diagnostic prints that a reader may run and that needs no argument: those of every image and those its flavor and extensions add. `routes` and `ip-rules` are there for IPv4 and IPv6. `nft-ruleset`, the firewall, needs an operator. |
+
+`bundle.json` names each node that did not answer and each file that could not be read in full,
+with the reason. chalkctl prints the same as warnings. It ends a read once the node has sent
+nothing for a minute, or for a diagnostic a minute beyond its timeout. If it can read nothing from
+any node, it fails and writes no archive.
+
+chalkctl puts no key, no `Secret` value and no config document into the archive. Apart from the
+firewall, it takes only what a reader may read, also when you run it with the secrets file. The
+journal goes in as it is. It may quote config values, and a service that logs a secret puts it
+there, so read the archive before you share it.
+
 ## Watch the serial console
 
 The machine's screen and its serial console show the boot: the boot loader, the kernel's
@@ -612,8 +644,11 @@ its services, as [Add a diagnostic](../build/add-a-diagnostic.md) describes.
 ## What next
 
 - [Troubleshooting](troubleshooting.md) starts from a symptom and links its fix.
+- [What to put in a bug report](troubleshooting.md#what-to-put-in-a-bug-report) lists what goes with
+  a debug bundle.
 - [The console on the machine's screen](console.md) reads the node at its machine.
 - [Recover a node](recover-node.md) brings back a node that does not unlock, boot or renew.
 - [`chalkctl status`](../reference/cli/chalkctl_status.md),
-  [`chalkctl logs`](../reference/cli/chalkctl_logs.md) and
-  [`chalkctl node diag`](../reference/cli/chalkctl_node_diag.md) list their flags.
+  [`chalkctl logs`](../reference/cli/chalkctl_logs.md),
+  [`chalkctl node diag`](../reference/cli/chalkctl_node_diag.md) and
+  [`chalkctl debug-bundle`](../reference/cli/chalkctl_debug-bundle.md) list their flags.

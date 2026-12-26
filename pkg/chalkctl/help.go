@@ -552,6 +552,34 @@ const logsExample = `  # Follow chalkd's log on cp1.
   # The last 20 entries of the boot.
   chalkctl logs cp1 -n 20`
 
+const debugBundleLong = `Collects what a bug report needs of a node, or without a node of every node of the cluster at
+once, into one new .tar.gz file. For each node it holds:
+
+  status.txt, status.json  what chalkctl status prints, with the versions of the config and the
+                           images the node runs, ran before and has staged; of the comparison with
+                           the cluster files, only what differs
+  journal.log              the last entries of the boot's journal, --lines of them
+  journal/<unit>.log       the same of each unit that failed
+  diagnostics/<name>.txt   addresses, links, routes, routing rules, neighbours and the firewall,
+                           and every other diagnostic a reader may run that needs no argument
+
+bundle.json names the nodes that did not answer and what could not be read of the others, with the
+reason. The command fails if it can read nothing from any node. nft-ruleset, the firewall, needs an
+operator.
+
+chalkctl puts no key, no Secret value and no config document into the archive. Apart from the
+firewall it takes only what a reader may read, also with the secrets file. The archive does hold
+addresses, host names and the journal as it is: it may quote config values, and a service that logs
+a secret puts it there. Read the archive before you share it, and add the config documents that
+concern the problem yourself, without Secret documents. See
+https://chalkos.dev/operate/troubleshooting/#what-to-put-in-a-bug-report.`
+
+const debugBundleExample = `  # Every node of the cluster.
+  chalkctl debug-bundle
+
+  # One node, with the whole journal of its boot.
+  chalkctl debug-bundle cp1 --lines 0 --out cp1.tar.gz`
+
 const nodeActivateLong = `Makes the image staged on a node boot next, as chalkctl upgrade --until stage leaves it:
 the node renames the image's UKI to its boot entry's name with the tries the image asks for, so
 boot counting falls back to the running image should its boots fail. chalkctl names the image the
