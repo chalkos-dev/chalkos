@@ -156,10 +156,11 @@ func TestApplyConfigAgainToOneNode(t *testing.T) {
 		ordered, trial  bool
 		args            []string
 		says, refusedBy string
+		deliveries      int
 	}{
-		{name: "plain", says: "n1: config unchanged\n"},
-		{name: "ordered", ordered: true, says: "n1: config unchanged\n"},
-		{name: "rollout trial", trial: true, says: "n1: config unchanged\n"},
+		{name: "plain", says: "n1: config unchanged\n", deliveries: 1},
+		{name: "ordered", ordered: true, says: "n1: config unchanged\n", deliveries: 1},
+		{name: "rollout trial", trial: true, says: "n1: config unchanged\n", deliveries: 1},
 		{name: "until deliver", args: []string{"--until", "deliver"}, says: " already\n"},
 		{name: "try", args: []string{"--try", "1m"}, refusedBy: "--try needs a config that changes it"},
 		{name: "ordered try", ordered: true, args: []string{"--try", "1m"}, refusedBy: "--try needs a config that changes it"},
@@ -186,7 +187,11 @@ func TestApplyConfigAgainToOneNode(t *testing.T) {
 				writeFile(t, ta.fleetFile, strings.Replace(testFleetYAML, "metadata: {name: lab}\nspec:\n", "metadata: {name: lab}\nspec:\n  rollout: {trial: 5m}\n", 1))
 			}
 			ta.stdout.Reset()
+			earlier := len(ta.remotes("ApplyConfig"))
 			err := run(append([]string{"config", "apply", "n1"}, tc.args...)...)
+			if got := len(ta.remotes("ApplyConfig")) - earlier; got != tc.deliveries {
+				t.Errorf("config apply %q sent the config %d times, want %d", tc.args, got, tc.deliveries)
+			}
 			switch {
 			case tc.refusedBy != "":
 				if err == nil || !strings.Contains(err.Error(), tc.refusedBy) {

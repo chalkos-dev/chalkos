@@ -48,7 +48,6 @@ func (e *Engine) deliverNode(ctx context.Context, n *node) (bool, error) {
 	// With a refresh, a node that already runs the config still gets a delivery.
 	refresh := !resume && n.runs != "" && n.runs == n.version && n.refresh
 	if resume || refresh {
-		// One delivery is enough, even if a later stage gives the node the same config.
 		n.refresh = false
 		// Deliver for good, because a node only accepts a trial of a config that changes something.
 		// The delivery may still restart the node's services, so a coordinator is held first.
@@ -85,6 +84,8 @@ func (e *Engine) deliverNode(ctx context.Context, n *node) (bool, error) {
 			return false, err
 		}
 	}
+	// Any delivery makes up for the refresh, also if a later stage gives the node the same config.
+	n.refresh = false
 	try := e.req.Try
 	if (coordinator || e.req.Until == UntilDeliver) && try == 0 {
 		try = RolloutTrial

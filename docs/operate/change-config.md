@@ -194,8 +194,8 @@ fails. A node that runs the config already gets nothing, and chalkctl prints
 A node that the command names alone gets its config again, for good, even when it runs that config
 already. This also writes the config of a staged image that an earlier delivery failed to write.
 With `--until deliver`, such a node gets a delivery only when it needs its
-[materials](#deliver-a-nodes-materials). `--try` refuses it, because a trial needs a config that
-changes the node.
+[materials](#deliver-a-nodes-materials) or when the activation of its config did not finish. `--try`
+refuses it, because a trial needs a config that changes the node.
 
 An image's flavor can order a config delivery through its orchestration descriptor, for example
 to change one role's nodes first, one at a time and on trial, also when the command names one
