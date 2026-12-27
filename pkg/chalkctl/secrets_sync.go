@@ -100,7 +100,7 @@ func (a *app) secretsSync(ctx context.Context, f secretsChangeFlags) error {
 	if err != nil {
 		return err
 	}
-	return a.writeChanges(file, s, changes, notes)
+	return a.writeChanges(ctx, file, s, changes, notes)
 }
 
 // secretsPrune removes the orphaned materials of the cluster. It reads the images' current
@@ -132,7 +132,7 @@ func (a *app) secretsPrune(ctx context.Context, f secretsChangeFlags) error {
 	if err := s.CheckFlavor(fc.Spec.Flavor); err != nil {
 		return err
 	}
-	return a.writeChanges(file, s, s.Prune(d), nil)
+	return a.writeChanges(ctx, file, s, s.Prune(d), nil)
 }
 
 // syncCluster returns the cluster that secrets sync and prune work on. It fails without cluster
@@ -151,7 +151,7 @@ func (a *app) syncCluster(ctx context.Context, f flavor.ClusterFlags) (*fleet.Cl
 // writeChanges prints the changes and the notes. It writes the secrets file if a change or
 // --recipient altered it, and prints the new store version. Otherwise it prints that there is
 // nothing to change.
-func (a *app) writeChanges(file *secretsFile, s clustersecrets.Secrets, changes []clustersecrets.Change, notes []string) error {
+func (a *app) writeChanges(ctx context.Context, file *secretsFile, s clustersecrets.Secrets, changes []clustersecrets.Change, notes []string) error {
 	printChanges(a.stdout, s.Cluster, changes)
 	for _, n := range notes {
 		fmt.Fprintln(a.stdout, n)
@@ -162,7 +162,7 @@ func (a *app) writeChanges(file *secretsFile, s clustersecrets.Secrets, changes 
 		return nil
 	}
 	before := file.secrets.StoreVersion
-	if err := a.writeSecretsFile(file, s); err != nil {
+	if err := a.writeSecretsFile(ctx, file, s); err != nil {
 		return err
 	}
 	fmt.Fprintf(a.stdout, "%s: store version %d → %d\n", name, before, file.secrets.StoreVersion)

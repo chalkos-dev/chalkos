@@ -59,7 +59,7 @@ func TestSecretsEncryptedToTheRecipientsInside(t *testing.T) {
 	if err := changed.BeginRotation(clustersecrets.Target{Cluster: "lab", Name: clustersecrets.TargetCA}, nil, time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	if err := ta.writeSecretsFile(f, changed); err != nil {
+	if err := ta.writeSecretsFile(t.Context(), f, changed); err != nil {
 		t.Fatal(err)
 	}
 	after, _ := os.ReadFile(path)
@@ -82,7 +82,7 @@ func TestSecretsEncryptedToTheRecipientsInside(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := ta.writeSecretsFile(f, f.secrets); err != nil {
+	if err := ta.writeSecretsFile(t.Context(), f, f.secrets); err != nil {
 		t.Fatal(err)
 	}
 	after, _ = os.ReadFile(path)
@@ -115,7 +115,7 @@ func TestSecretsKeepTheirFormat(t *testing.T) {
 			t.Fatal(err)
 		}
 		want := f.format
-		if err := ta.writeSecretsFile(f, f.secrets); err != nil {
+		if err := ta.writeSecretsFile(t.Context(), f, f.secrets); err != nil {
 			t.Fatal(err)
 		}
 		data, _ := os.ReadFile(path)
@@ -170,7 +170,7 @@ func TestPlaintextSecretsEncryptedOnlyOnRequest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := ta.writeSecretsFile(f, f.secrets); err != nil {
+	if err := ta.writeSecretsFile(t.Context(), f, f.secrets); err != nil {
 		t.Fatal(err)
 	}
 	data, _ := os.ReadFile(out)
@@ -479,7 +479,7 @@ func TestDirectorySyncedAfterWrites(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := ta.writeSecretsFile(f, f.secrets); err != nil {
+	if err := ta.writeSecretsFile(t.Context(), f, f.secrets); err != nil {
 		t.Fatal(err)
 	}
 	if !slices.Contains(synced, outDir) {
@@ -495,7 +495,7 @@ func TestDirectorySyncedAfterWrites(t *testing.T) {
 	if err := changed.BeginRotation(clustersecrets.Target{Cluster: "lab", Name: "encryptionKey"}, secretstest.Declarations(), time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	if err := ta.writeSecretsFile(f, changed); err != nil {
+	if err := ta.writeSecretsFile(t.Context(), f, changed); err != nil {
 		t.Errorf("a failed sync after the rename failed the write: %v", err)
 	}
 	for _, name := range []string{"secrets.json", "lab.pub.json"} {

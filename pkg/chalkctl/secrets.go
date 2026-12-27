@@ -112,33 +112,65 @@ func versionError(path string, v *clustersecrets.VersionError) error {
 }
 
 // identities returns a function that reads the age identities from s, needed only for an encrypted
-// secrets file.
+// secrets file. The prompts of the identities, such as for the PIN of an age plugin, end with ctx,
+// also if an earlier call with another context parsed them.
 func (a *app) identities(ctx context.Context, s flavor.SecretsFlags) func() ([]age.Identity, error) {
-	parse := func() ([]age.Identity, error) { return a.ageIdentities(ctx, s.Identities) }
 	c := a.identityParses
 	if c == nil {
-		return parse
+		return func() ([]age.Identity, error) { return a.ageIdentities(ctx, s.Identities) }
 	}
 	key := strings.Join(s.Identities, "\x00")
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if _, ok := c.parsed[key]; !ok {
-		c.parsed[key] = sync.OnceValues(func() ([]age.Identity, error) {
-			c.mu.Lock()
+	return func() ([]age.Identity, error) {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		c.ctx = ctx
+		if _, ok := c.parsed[key]; !ok {
+			asking := *a
+			asking.readSecret = func(_ context.Context, prompt string) ([]byte, error) { return a.readSecret(c.ctx, prompt) }
+			ids, err := asking.ageIdentities(ctx, s.Identities)
 			c.parses++
-			c.mu.Unlock()
-			return parse()
-		})
+			c.parsed[key] = func() ([]age.Identity, error) { return ids, err }
+		}
+		parsed, err := c.parsed[key]()
+		ids := make([]age.Identity, 0, len(parsed))
+		for _, id := range parsed {
+			switch id.(type) {
+			case *age.HybridIdentity, *age.X25519Identity, *age.ScryptIdentity:
+				// These never ask the user, and age tries them first only if it sees their type.
+			default:
+				id = cachedIdentity{Identity: id, cache: c, ctx: ctx}
+			}
+			ids = append(ids, id)
+		}
+		return ids, err
 	}
-	return c.parsed[key]
 }
 
 // identityCache caches the age identities a command parsed, keyed by the identity files. parses
 // counts the parses, for the tests.
 type identityCache struct {
+	// mu is held while identities are parsed or decrypt, so that ctx is the context of the one that
+	// may ask the user.
 	mu     sync.Mutex
+	ctx    context.Context
 	parsed map[string]func() ([]age.Identity, error)
 	parses int
+}
+
+// cachedIdentity is an identity of the cache whose prompts end with ctx. age keeps the UI an identity
+// was parsed with, but a write that must finish after Ctrl-C uses the same identity with a context
+// that does not end.
+type cachedIdentity struct {
+	age.Identity
+	cache *identityCache
+	ctx   context.Context
+}
+
+func (i cachedIdentity) Unwrap(stanzas []*age.Stanza) ([]byte, error) {
+	i.cache.mu.Lock()
+	defer i.cache.mu.Unlock()
+	i.cache.ctx = i.ctx
+	return i.Identity.Unwrap(stanzas)
 }
 
 // secretsPath returns the secrets file from --secrets, where - means standard input. Without the
@@ -168,7 +200,7 @@ func (a *app) secretsPath(ctx context.Context, s flavor.SecretsFlags) (string, e
 // for identities in the places where SOPS does.
 func (a *app) ageIdentities(ctx context.Context, files []string) ([]age.Identity, error) {
 	return agefile.Lookup{
-		UI:         a.pluginUI(),
+		UI:         a.pluginUI(ctx),
 		Passphrase: a.passphrase,
 		Warn:       func(err error) { fmt.Fprintf(a.stderr, "chalkctl: warning: skipping %v\n", err) },
 		Opened:     func(file string) { a.warnReadable(file, "a private key") },
@@ -176,12 +208,9 @@ func (a *app) ageIdentities(ctx context.Context, files []string) ([]age.Identity
 	}.Identities(ctx, files)
 }
 
-func (a *app) pluginUI() *plugin.ClientUI {
-	return plugin.NewTerminalUI(func(format string, v ...any) {
-		fmt.Fprintf(a.stderr, "chalkctl: "+format+"\n", v...)
-	}, func(format string, v ...any) {
-		fmt.Fprintf(a.stderr, "chalkctl: warning: "+format+"\n", v...)
-	})
+// pluginUI lets an age plugin talk to the user on the terminal.
+func (a *app) pluginUI(ctx context.Context) *plugin.ClientUI {
+	return agefile.PluginUI(ctx, "chalkctl", a.stderr, a.readSecret, cli.ErrNoTerminal)
 }
 
 // passphrase asks for an SSH key's passphrase on the terminal.
@@ -432,7 +461,7 @@ func (a *app) newSecrets(ctx context.Context, f genSecretsFlags, out io.Writer, 
 			fmt.Fprintln(out, syncNote(*unread))
 		}
 	}
-	if data, err = a.encodeSecrets(secrets, recipients, f.plaintext); err != nil {
+	if data, err = a.encodeSecrets(ctx, secrets, recipients, f.plaintext); err != nil {
 		return secrets, nil, nil, err
 	}
 	public, err = encodePublic(secrets)
@@ -441,11 +470,11 @@ func (a *app) newSecrets(ctx context.Context, f genSecretsFlags, out io.Writer, 
 
 // encodeSecrets encodes the secrets as a secrets file. Unless plaintext is set, the file is
 // encrypted to the recipients and records them.
-func (a *app) encodeSecrets(secrets clustersecrets.Secrets, recipients []string, plaintext bool) ([]byte, error) {
+func (a *app) encodeSecrets(ctx context.Context, secrets clustersecrets.Secrets, recipients []string, plaintext bool) ([]byte, error) {
 	if plaintext {
 		return secrets.Encode()
 	}
-	parsed, err := a.ageRecipients(recipients)
+	parsed, err := a.ageRecipients(ctx, recipients)
 	if err != nil {
 		return nil, err
 	}
@@ -670,7 +699,7 @@ func (a *app) readSecretsFile(ctx context.Context, s flavor.SecretsFlags, path s
 		return nil, fmt.Errorf("%s is encrypted and records no recipients to encrypt it to again; pass --recipient", path)
 	}
 	// Parse the recipients now, so that an invalid one fails before anything is changed.
-	if _, err := a.ageRecipients(f.recipients); err != nil {
+	if _, err := a.ageRecipients(ctx, f.recipients); err != nil {
 		if !f.recipientsGiven {
 			err = fmt.Errorf("the recipients %s records: %w; chalkctl secrets sync --recipient replaces them", path, err)
 		}
@@ -766,10 +795,10 @@ func mustNotExist(path string) error {
 	return nil
 }
 
-func (a *app) ageRecipients(recipients []string) ([]age.Recipient, error) {
+func (a *app) ageRecipients(ctx context.Context, recipients []string) ([]age.Recipient, error) {
 	var parsed []age.Recipient
 	for _, r := range recipients {
-		rec, err := agefile.ParseRecipient(r, a.pluginUI())
+		rec, err := agefile.ParseRecipient(r, a.pluginUI(ctx))
 		if err != nil {
 			return nil, err
 		}
@@ -780,11 +809,11 @@ func (a *app) ageRecipients(recipients []string) ([]age.Recipient, error) {
 
 // writeSecretsFile writes the secrets and their public half to the places openSecrets chose. An
 // encrypted file records its recipients, and they are also printed.
-func (a *app) writeSecretsFile(f *secretsFile, secrets clustersecrets.Secrets) error {
+func (a *app) writeSecretsFile(ctx context.Context, f *secretsFile, secrets clustersecrets.Secrets) error {
 	// Every write increases the store version, so that materials taken from the file show which
 	// version they came from.
 	secrets.StoreVersion = f.secrets.StoreVersion + 1
-	data, plain, err := a.encodeSecretsFile(f, secrets)
+	data, plain, err := a.encodeSecretsFile(ctx, f, secrets)
 	if err != nil {
 		return err
 	}
@@ -835,7 +864,7 @@ func (a *app) writePublic(f *secretsFile) error {
 // encodeSecretsFile validates the secrets and encodes them in the format of f. An age-encrypted
 // file is encrypted to f's recipients and records them. A SOPS file is patched with its own keys,
 // and only then does plain contain the plaintext.
-func (a *app) encodeSecretsFile(f *secretsFile, secrets clustersecrets.Secrets) (data, plain []byte, err error) {
+func (a *app) encodeSecretsFile(ctx context.Context, f *secretsFile, secrets clustersecrets.Secrets) (data, plain []byte, err error) {
 	if f.format != clustersecrets.FormatJSON {
 		secrets.Recipients = f.recipients
 	}
@@ -849,7 +878,7 @@ func (a *app) encodeSecretsFile(f *secretsFile, secrets clustersecrets.Secrets) 
 		}
 		return data, plain, err
 	}
-	recipients, err := a.ageRecipients(f.recipients)
+	recipients, err := a.ageRecipients(ctx, f.recipients)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -897,7 +926,7 @@ func (c secretsCodec) Decode(data []byte) (clustersecrets.Secrets, error) {
 }
 
 func (c secretsCodec) Encode(s clustersecrets.Secrets) ([]byte, error) {
-	data, plain, err := c.a.encodeSecretsFile(c.f, s)
+	data, plain, err := c.a.encodeSecretsFile(c.ctx, c.f, s)
 	if err != nil {
 		return nil, err
 	}

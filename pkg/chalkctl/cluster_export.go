@@ -87,7 +87,7 @@ func (a *app) clusterExport(ctx context.Context, f clusterExportFlags) error {
 	if (len(f.recipients) == 0) == !f.plaintext {
 		return cli.Usagef("pass --recipient (one or more) or --plaintext")
 	}
-	recipients, err := a.ageRecipients(f.recipients)
+	recipients, err := a.ageRecipients(ctx, f.recipients)
 	if err != nil {
 		return cli.Usagef("--recipient: %v", err)
 	}
@@ -277,7 +277,7 @@ func (a *app) writeExport(ctx context.Context, x *export) error {
 				return err
 			}
 		}
-		secrets, err := a.encodeSecrets(x.secrets, x.flags.recipients, x.flags.plaintext)
+		secrets, err := a.encodeSecrets(ctx, x.secrets, x.flags.recipients, x.flags.plaintext)
 		if err != nil {
 			return err
 		}

@@ -171,7 +171,7 @@ Shared fakes and fixtures live in packages named after the package they serve, w
 | `pkg/lab/labtest` | the harness of the end-to-end tests: VMs with the test firmware and a TPM, labs created through chalklab, chalkctl, client certificates and connections to chalkd, an NTP server and the waits | `test/e2e`, flavor repositories' end-to-end tests |
 | `pkg/console/consoletest` | the console's node: a fake client, the nodes it shows, and a terminal of 80 by 25 to compare its screen | `pkg/console` |
 | `pkg/askpassword/askpasswordtest` | systemd's password requests: an `ask.*` file and the socket that records the answers | `pkg/askpassword`, `pkg/console` |
-| `pkg/cli/clitest` | checks of a program's cobra command tree | `pkg/chalkctl`, `pkg/chalkbuild` |
+| `pkg/cli/clitest` | checks of a program's cobra command tree, and a pseudoterminal that runs a program, types keys and shows what it prints, for prompts and Ctrl-C | `pkg/chalkctl`, `cmd/chalkctl`, `cmd/chalkbuild` |
 | `pkg/golden` | expected output kept in `testdata/`, as [Compare output with a golden file](#compare-output-with-a-golden-file) describes | `pkg/statusview`, `pkg/chalkctl`, `pkg/client`, `pkg/hook` |
 | `pkg/testwait` | waits on time or on I/O, as [Wait in tests](#wait-in-tests) describes | `pkg/chalkd` |
 | `pkg/hook/hooktest` | a hook program run as chalkd runs it: its description, standard output, exit statuses, deadline handling and answers | `pkg/hook`, a flavor's own hook programs |

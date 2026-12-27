@@ -30,7 +30,7 @@ func (a *app) contextGroup() *cobra.Command {
 
 // contextCommand sets up cmd, a command of the context group, to call run with the command's own
 // environment and the loaded contexts.
-func (a *app) contextCommand(cmd *cobra.Command, run func(a *app, cfg *contexts.Config, named string, args []string) error) *cobra.Command {
+func (a *app) contextCommand(cmd *cobra.Command, run func(a *app, ctx context.Context, cfg *contexts.Config, named string, args []string) error) *cobra.Command {
 	cmd.Annotations = flavor.Meta{Credentials: flavor.NoCredentials}.Annotations()
 	cmd.Annotations[ownContextAnnotation] = "true"
 	cmd.RunE = func(c *cobra.Command, args []string) error {
@@ -40,7 +40,7 @@ func (a *app) contextCommand(cmd *cobra.Command, run func(a *app, cfg *contexts.
 		if err != nil {
 			return err
 		}
-		return run(ca, cfg, lookupValue(c.Flags().Lookup(contextFlag)), args)
+		return run(ca, c.Context(), cfg, lookupValue(c.Flags().Lookup(contextFlag)), args)
 	}
 	return cmd
 }
@@ -161,7 +161,7 @@ func (a *app) contextListCommand() *cobra.Command {
 		Long:    contextListLong,
 		Example: contextListExample,
 		Args:    cli.NoArgs,
-	}, func(a *app, cfg *contexts.Config, named string, _ []string) error {
+	}, func(a *app, _ context.Context, cfg *contexts.Config, named string, _ []string) error {
 		s, err := inEffect(cfg, named)
 		if err != nil {
 			return err
@@ -202,12 +202,12 @@ func (a *app) contextUseCommand() *cobra.Command {
 		Example:           contextUseExample,
 		Args:              cli.RangeArgs(0, 1),
 		ValidArgsFunction: a.contextNames,
-	}, func(a *app, cfg *contexts.Config, _ string, args []string) error {
+	}, func(a *app, ctx context.Context, cfg *contexts.Config, _ string, args []string) error {
 		var name string
 		if len(args) == 1 {
 			name = args[0]
 		} else {
-			picked, err := a.pickContext(cfg)
+			picked, err := a.pickContext(ctx, cfg)
 			if err != nil {
 				return err
 			}
@@ -233,7 +233,7 @@ func (a *app) contextUseCommand() *cobra.Command {
 }
 
 // pickContext lists the contexts and asks on the terminal for a number or a name.
-func (a *app) pickContext(cfg *contexts.Config) (string, error) {
+func (a *app) pickContext(ctx context.Context, cfg *contexts.Config) (string, error) {
 	names := cfg.Names()
 	if len(names) == 0 {
 		return "", errors.New("there are no contexts; chalkctl context set creates one")
@@ -247,7 +247,7 @@ func (a *app) pickContext(cfg *contexts.Config) (string, error) {
 		x := cfg.Contexts[name]
 		fmt.Fprintf(&list, "%s %d  %s  %s\n", mark, i+1, name, describe(clusterOfContext(cfg, x), x.File))
 	}
-	answer, err := a.askLine(context.Background(), list.String()+"context: ")
+	answer, err := a.askLine(ctx, list.String()+"context: ")
 	switch {
 	case errors.Is(err, cli.ErrNoTerminal):
 		return "", cli.Usagef("name a context: %s", strs.Or(names))
@@ -268,7 +268,7 @@ func (a *app) contextCurrentCommand() *cobra.Command {
 		Long:    contextCurrentLong,
 		Example: contextCurrentExample,
 		Args:    cli.NoArgs,
-	}, func(a *app, cfg *contexts.Config, named string, _ []string) error {
+	}, func(a *app, _ context.Context, cfg *contexts.Config, named string, _ []string) error {
 		s, err := inEffect(cfg, named)
 		if err != nil {
 			return err
@@ -293,7 +293,7 @@ func (a *app) contextShowCommand() *cobra.Command {
 		Example:           contextShowExample,
 		Args:              cli.RangeArgs(0, 1),
 		ValidArgsFunction: a.contextNames,
-	}, func(a *app, cfg *contexts.Config, named string, args []string) error {
+	}, func(a *app, _ context.Context, cfg *contexts.Config, named string, args []string) error {
 		s, err := inEffect(cfg, named)
 		if err != nil {
 			return err
@@ -546,7 +546,7 @@ func (a *app) contextDeleteCommand() *cobra.Command {
 		Example:           contextDeleteExample,
 		Args:              cli.MinimumNArgs(1),
 		ValidArgsFunction: a.contextNames,
-	}, func(a *app, cfg *contexts.Config, _ string, args []string) error {
+	}, func(a *app, _ context.Context, cfg *contexts.Config, _ string, args []string) error {
 		for _, name := range args {
 			if _, err := cfg.Get(name); err != nil {
 				return err

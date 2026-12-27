@@ -1,4 +1,5 @@
-// Package clitest checks the cobra command trees of the chalkos programs in their tests.
+// Package clitest helps to test the chalkos programs. It checks their cobra command trees and runs
+// them on a pseudoterminal, to answer their prompts and to press Ctrl-C.
 package clitest
 
 import (
