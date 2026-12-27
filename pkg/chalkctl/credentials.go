@@ -68,7 +68,7 @@ func (c *credentials) roots() (*x509.CertPool, error) {
 // secretCredentials returns credentials from the secrets file. The cluster CA issues a new admin
 // certificate for this run of chalkctl.
 func secretCredentials(s clustersecrets.Secrets) (*credentials, error) {
-	cert, err := sdk.AdminCertificate(s, "chalkctl", time.Now())
+	cert, err := sdk.AdminCertificate(s, clustersecrets.ChalkctlName, time.Now())
 	if err != nil {
 		return nil, err
 	}

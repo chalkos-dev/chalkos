@@ -189,6 +189,23 @@ $ chalkctl node unrevoke node4 --secrets=site.age
 chalkctl: node4 is retired, and retired names can't be restored; a replacement node needs a new name
 ```
 
+The name `chalkctl` can't be retired. chalkctl issues itself an admin certificate with this name from
+the secrets file for each run, so the nodes would refuse chalkctl for good:
+
+```console
+$ chalkctl node revoke chalkctl --retire --secrets=site.age
+chalkctl: chalkctl can't be retired: chalkctl uses this name with the secrets file, and the nodes would refuse it for good; without --retire, node revoke refuses its certificates issued until now
+```
+
+Without `--retire` the name can be revoked. The command then waits until the cutoff has passed and
+pushes the lists with a new certificate. The wait usually takes about a second. It takes longer if the
+secrets file already has a later cutoff for the name, for example from a workstation whose clock runs
+ahead.
+
+An earlier release could retire the name. The nodes that have such a list refuse chalkctl with the
+secrets file, and chalkctl reaches them only with a client file under another name, which
+`chalkctl client new` issues.
+
 `chalkctl install` refuses a retired name before it reaches the machine, and every command of a
 cluster whose cluster files still list a retired name refuses to deliver to it:
 

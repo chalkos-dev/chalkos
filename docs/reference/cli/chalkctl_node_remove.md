@@ -15,6 +15,10 @@ membership, and then retires its name on every node of the cluster, as chalkctl 
 does. A remove phase that fails retires nothing; run the command again. Then delete it from its
 MachinePool, or delete its Machine document.
 
+A node named chalkctl is only removed with --keep-name, because chalkctl uses this name itself and it
+can't be retired. Then run chalkctl node revoke chalkctl, also if no node is installed under the name
+again: until then the nodes accept the removed node's certificates.
+
 --keep-name keeps the name, for a node reinstalled under it: revoke the name with chalkctl node
 revoke before the install, and the next chalkctl config apply brings the node back.
 

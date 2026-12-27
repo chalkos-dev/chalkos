@@ -77,6 +77,12 @@ func (a *app) nodeRemoveCommand() *cobra.Command {
 // the cluster's run lock and fence. It then retires the name unless keepName is set. If the remove
 // phase fails, the name is not retired.
 func (a *app) nodeRemove(ctx context.Context, f nodeRemoveFlags, name string) error {
+	// Refuse a name that can't be retired before the remove phase runs.
+	if !f.keepName {
+		if err := clustersecrets.CheckRetirable(name); err != nil {
+			return fmt.Errorf("%w; pass --keep-name to remove the node, then refuse its certificates with chalkctl node revoke %s, also if no node is installed under the name again", err, name)
+		}
+	}
 	r, err := a.openRevocation(ctx, f.node, "node remove", name)
 	if err != nil {
 		return err
@@ -91,6 +97,11 @@ func (a *app) nodeRemove(ctx context.Context, f nodeRemoveFlags, name string) er
 	}
 	if err := r.change.RemovePhase(ctx, name, fmt.Sprintf("remove-%s-%d", name, time.Now().UnixNano())); err != nil {
 		return fmt.Errorf("the remove phase of %s stopped: %w; the name is not retired, run chalkctl node remove %s again", name, err, name)
+	}
+	if f.keepName && name == clustersecrets.ChalkctlName {
+		// The name can't be retired, so only a cutoff refuses the removed node.
+		fmt.Fprintf(a.stdout, "removed: %s. The nodes accept its certificates until you revoke them with chalkctl node revoke %s\n", name, name)
+		return nil
 	}
 	if f.keepName {
 		fmt.Fprintf(a.stdout, "removed: %s. Its name stays: revoke it with chalkctl node revoke %s before you install a node under it again\n", name, name)
@@ -130,6 +141,12 @@ func (a *app) pruneRevocationsCommand() *cobra.Command {
 }
 
 func (a *app) nodeRevoke(ctx context.Context, f nodeRevokeFlags, name string) error {
+	// Refuse a name that can't be retired before raising any fence.
+	if f.retire {
+		if err := clustersecrets.CheckRetirable(name); err != nil {
+			return fmt.Errorf("%w; without --retire, node revoke refuses its certificates issued until now", err)
+		}
+	}
 	r, err := a.openRevocation(ctx, f.node, "node revoke", name)
 	if err != nil {
 		return err
@@ -179,6 +196,11 @@ func (a *app) revokeIn(ctx context.Context, r *listChange, f nodeRevokeFlags, na
 	// stays pending, and the cluster's next command tries again.
 	if _, err := r.change.Entry(ctx, name, f.retire); err != nil {
 		return err
+	}
+	if name == clustersecrets.ChalkctlName {
+		if err := r.passOwnCutoff(ctx, e.IssuedBefore); err != nil {
+			return err
+		}
 	}
 	if err := r.push(ctx, from); err != nil {
 		return err
@@ -403,6 +425,36 @@ func (r *listChange) sayGeneration(from uint64) {
 	if to := r.cur.TrustGeneration; to != from {
 		fmt.Fprintf(r.a.stdout, "trust generation %d → %d\n", from, to)
 	}
+}
+
+// passOwnCutoff waits until the cutoff of chalkctl's own name has passed and issues the certificate
+// for the following connections anew. A node that takes the new lists closes the connections of a
+// certificate from before the cutoff, also that of the push. If push has no node to ask, it does
+// nothing.
+//
+// The cutoff is a full second, and so is the issue time of a certificate, rounded down. A certificate
+// issued once the clock has reached the cutoff is therefore not before it.
+func (r *listChange) passOwnCutoff(ctx context.Context, cutoff time.Time) error {
+	if r.change.Setup == nil || len(r.change.Setup.Cluster.NodeNames()) == 0 {
+		return nil
+	}
+	if time.Now().Before(cutoff) {
+		fmt.Fprintf(r.a.stderr, "chalkctl: waiting until %s, the cutoff of chalkctl's own certificate, to push the lists with a new one\n", cutoff.UTC().Format(time.RFC3339))
+	}
+	// The clock is read again after each wait, because it may have been set back meanwhile.
+	for time.Now().Before(cutoff) {
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("the lists are written but not pushed: %w; the nodes get them with their next delivery", ctx.Err())
+		case <-time.After(time.Until(cutoff)):
+		}
+	}
+	renewed, err := secretCredentials(*r.cur)
+	if err != nil {
+		return err
+	}
+	r.creds.cert = renewed.cert
+	return nil
 }
 
 // push sends the new trust bundle to every node of the cluster if the trust generation is no longer
