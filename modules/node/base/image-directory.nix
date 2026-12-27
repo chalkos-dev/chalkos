@@ -111,9 +111,9 @@ in
     internal = true;
     description = ''
       Derivations whose failure fails the image directory's and the installer's builds: the
-      rules, grants and kernel modules checks, and the tests with `chalkos.testsOnBuild`. Unlike
-      `system.checks`, they stay out of the system, so a changed check changes neither the
-      image's content nor its root hash.
+      rules, grants, materials and kernel modules checks, and the tests with
+      `chalkos.testsOnBuild`. Unlike `system.checks`, they stay out of the system, so a changed
+      check changes neither the image's content nor its root hash.
     '';
   };
 

@@ -19,6 +19,7 @@ import (
 	nodev1 "github.com/chalkos-dev/chalkos/pkg/api/node/v1"
 	"github.com/chalkos-dev/chalkos/pkg/clustersecrets"
 	"github.com/chalkos-dev/chalkos/pkg/materials"
+	"github.com/chalkos-dev/chalkos/pkg/materials/expr"
 	"github.com/chalkos-dev/chalkos/pkg/pki"
 	sdkflavor "github.com/chalkos-dev/chalkos/pkg/sdk/flavor"
 )
@@ -53,7 +54,7 @@ func Cut(s clustersecrets.Secrets, d *materials.Declarations, n Node, now time.T
 		return nil, fmt.Errorf("cluster %s: the secrets file lacks declared materials: %s. Generate them with chalkctl secrets sync --cluster %s",
 			cluster, strings.Join(names, ", "), cluster)
 	}
-	e, err := env()
+	e, err := expr.Env()
 	if err != nil {
 		return nil, err
 	}

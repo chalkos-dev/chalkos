@@ -1441,6 +1441,47 @@ in
       lib.hasInfix "grants materials to $unit, which runs nothing" check.buildCommand;
     expected = true;
   };
+  # The image's build checks the CEL expressions of shares and leaves, also without an orchestration
+  # descriptor. An image without shares and leaves has no check. nix/checks/image.nix builds a check
+  # that fails.
+  testMaterialExpressionsAreChecked = {
+    expr =
+      let
+        checked =
+          secrets:
+          lib.any (check: check.name == "chalkos-material-expressions-check")
+            (acmedb [ { chalkos.secrets = secrets; } ]).chalkos.imageDirectory.checks;
+      in
+      {
+        share = checked {
+          materials.clusterToken.type = "random";
+          shares = [
+            {
+              to = flakeLib.cel "role.voter";
+              key = [ "clusterToken" ];
+            }
+          ];
+        };
+        leaf = checked {
+          materials.replicationCA = {
+            type = "x509-ca";
+            subject.commonName = "acmedb replication";
+          };
+          leaves.replication = {
+            from = "replicationCA";
+            subject.commonName = flakeLib.cel "node.name";
+            usages = [ "server" ];
+            lifetime = "90d";
+          };
+        };
+        neither = checked { materials.clusterToken.type = "random"; };
+      };
+    expected = {
+      share = true;
+      leaf = true;
+      neither = false;
+    };
+  };
   # The third-party declarations from docs/build/pass-secrets.md appear in secrets.json as declared.
   testSecretsJSONOfAThirdParty = {
     expr = etcJSON "secrets.json" (acmedb [

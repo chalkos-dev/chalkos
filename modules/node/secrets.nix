@@ -218,6 +218,17 @@ let
     done
     touch $out
   '';
+  # chalkctl evaluates the CEL expressions of shares and leaves when it cuts a node's materials. The
+  # build checks that they compile and give the types that this needs.
+  expressionsCheck =
+    pkgs.runCommand "chalkos-material-expressions-check"
+      {
+        nativeBuildInputs = [ pkgs.buildPackages.chalkos.chalkd ];
+      }
+      ''
+        chalkd materials check ${config.environment.etc."chalkos/secrets.json".source}
+        touch $out
+      '';
   declaresAny = cfg.materials != { } || cfg.leaves != { } || cfg.shares != [ ] || cfg.grantTo != { };
   # Problems with the shares. nodeIssuer is core material and may only appear in key. Everything
   # else must be a declared material in key or trust, or a declared leaf in leaves.
@@ -368,6 +379,9 @@ in
       environment.etc."chalkos/secrets.json".text = builtins.toJSON json;
       chalkos.imageDirectory.contractFiles."secrets.json" =
         config.environment.etc."chalkos/secrets.json".source;
+      chalkos.imageDirectory.checks = lib.optional (
+        cfg.leaves != { } || cfg.shares != [ ]
+      ) expressionsCheck;
     })
   ];
 }

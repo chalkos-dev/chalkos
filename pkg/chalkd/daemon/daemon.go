@@ -80,6 +80,7 @@ func (d daemon) newCommand() *cobra.Command {
 		healthCommand(d.health),
 		d.checkCommand(),
 		orchestrationCommand(),
+		materialsCommand(),
 		bootstrapCACommand(),
 		containerInitCommand(),
 	}

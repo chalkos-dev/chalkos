@@ -422,7 +422,9 @@ in
   );
 
   # An image directory describes itself and has the schemas of its kinds. An image whose bootstrapCA
-  # is a leaf certificate must fail to build, because chalkd would refuse it at every boot.
+  # is a leaf certificate must fail to build, because chalkd would refuse it at every boot. An image
+  # with a wrong CEL expression in chalkos.secrets must fail as well, because chalkctl could not cut
+  # a node's materials.
   image-contract =
     let
       leaf = pkgs.runCommand "leaf.pem" { nativeBuildInputs = [ pkgs.openssl ]; } ''
@@ -436,6 +438,38 @@ in
             platform = "metal";
             bootstrapCA = leaf;
           }).nixos.config.environment.etc."chalkos/bootstrap-ca.pem".source;
+      wrongExpressions = pkgs.testers.testBuildFailure (
+        lib.findFirst (check: check.name == "chalkos-material-expressions-check")
+          (throw "the image's build does not check the expressions in chalkos.secrets")
+          (self.lib.mkImage {
+            name = "db-metal";
+            platform = "metal";
+            modules = [
+              {
+                chalkos.flavor = "acmedb";
+                chalkos.secrets = {
+                  materials.replicationCA = {
+                    type = "x509-ca";
+                    subject.commonName = "acmedb replication";
+                  };
+                  leaves.replication = {
+                    from = "replicationCA";
+                    subject.commonName = self.lib.cel "node.name";
+                    dnsNames = self.lib.cel "'db.acme.example'";
+                    usages = [ "server" ];
+                    lifetime = "90d";
+                  };
+                  shares = [
+                    {
+                      to = self.lib.cel "rol.voter";
+                      leaves = [ "replication" ];
+                    }
+                  ];
+                };
+              }
+            ];
+          }).nixos.config.chalkos.imageDirectory.checks
+      );
     in
     pkgs.runCommand "chalkos-image-contract"
       {
@@ -450,6 +484,14 @@ in
           echo "error: an image whose bootstrapCA is a leaf certificate built" >&2
           exit 1
         }
+        for problem in \
+          "chalkos.secrets.shares[0].to: ERROR: <input>:1:1: undeclared reference to 'rol'" \
+          "chalkos.secrets.leaves.replication.dnsNames: gives string; it must give list(string)"; do
+          grep -qF "$problem" ${wrongExpressions}/testBuildFailure.log || {
+            echo "error: the build of an image with wrong expressions in chalkos.secrets does not say: $problem" >&2
+            exit 1
+          }
+        done
         dir=${chalkPkgs.test-image}
         jq -e '
           .schemaVersion == 0
