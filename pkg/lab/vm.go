@@ -49,6 +49,8 @@ type VMConfig struct {
 	// NoSerialPort creates the VM without a serial port, like many real machines. The console's log
 	// then stays empty.
 	NoSerialPort bool
+	// VirtioConsole adds a virtio console, the guest's hvc0. Its output goes to VirtioConsolePath.
+	VirtioConsole bool
 	// Credentials are systemd credentials by name, which the VM gets through SMBIOS. A value must
 	// not contain a comma.
 	Credentials map[string]string
@@ -85,6 +87,10 @@ func (c VMConfig) tpmDir() string   { return filepath.Join(c.Dir, "tpm") }
 // ConsolePath returns the file to which QEMU appends the output of the VM's serial console. It is
 // kept across restarts.
 func (c VMConfig) ConsolePath() string { return filepath.Join(c.Dir, "console.log") }
+
+// VirtioConsolePath returns the file to which QEMU appends the output of the virtio console of a VM
+// with VirtioConsole set. It is kept across restarts.
+func (c VMConfig) VirtioConsolePath() string { return filepath.Join(c.Dir, "hvc0.log") }
 
 // GuestAgentSocket returns the socket on which the host reaches the QEMU guest agent of a VM with
 // GuestAgent set.
@@ -150,6 +156,14 @@ func (c VMConfig) qemuArgs(tpmSocket string) []string {
 		args = append(args,
 			"-drive", fmt.Sprintf("if=none,id=%s,format=qcow2,file=%s", id, disk.Path),
 			"-device", device)
+	}
+	// The console comes after the disks, so that a VM that starts again with one keeps the PCI
+	// addresses of its disks. A node finds the disks of its volumes by them.
+	if c.VirtioConsole {
+		args = append(args,
+			"-device", "virtio-serial-pci,id=hvc",
+			"-chardev", "file,id=hvc0,append=on,path="+c.VirtioConsolePath(),
+			"-device", "virtconsole,bus=hvc.0,chardev=hvc0")
 	}
 	if tpmSocket != "" {
 		args = append(args,

@@ -46,11 +46,13 @@ and the PK, KEK, db and dbx. Any of these causes changes it:
 A cleared TPM, or a disk moved to another machine, has no sealed keys at all, with the same
 result.
 
-systemd-cryptsetup asks on every kernel console at once, the screen and each serial port, and the
-first answer counts. A machine without a serial port shows the prompt on its screen, and its
-keyboard answers it. The boot's status around the prompt, such as the unit that waits, shows only
-on the last console of [`chalkos.consoles`](../reference/image-options.md#chalkosconsoles), which
-is the screen unless the image puts a serial port last;
+systemd-cryptsetup asks on every kernel console at once: the screen, each serial port and a virtual
+machine's virtio console. The first answer counts. A port whose driver is not in the initrd, such as
+a USB adapter or a serial port on a PCI card, shows no prompt. A machine without a serial port shows
+the prompt on its screen, and its keyboard answers it. The boot's status around the prompt, such as
+the unit that waits, shows only on the last console of
+[`chalkos.consoles`](../reference/image-options.md#chalkosconsoles), which is the screen unless the
+image puts a serial port last;
 [Images and platforms](../build/images-and-platforms.md#choose-the-console-people-watch)
 describes the choice. A volume that asks after the boot shows its prompt in the console on the
 screen, as [The console answers password requests](console.md#the-console-answers-password-requests)

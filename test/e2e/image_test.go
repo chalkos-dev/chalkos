@@ -23,8 +23,9 @@ import (
 //   - the serial port shows the initrd's units.
 //
 // It then boots the node without its serial port and its TPM. STATE asks for the recovery key on
-// the screen, and the test types it on the keyboard. The console on tty1 answers a password request
-// of the booted system.
+// the screen and on a virtio console, and the test types it on the keyboard. The virtio console may
+// exist before the initrd asks, so the test does not cover the restart of the password agent for a
+// console that appears later. The console on tty1 answers a password request of the booted system.
 func TestImageBootsWithoutSecureBoot(t *testing.T) {
 	requireEnv(t, append([]string{"CHALKLAB_OVMF_CODE", "CHALKLAB_OVMF_VARS", "CHALKLAB_IMAGE_DIR", "CHALKLAB_CONSOLE_FONT"}, chalkdEnv...)...)
 	dir := vmDir(t)
@@ -69,17 +70,24 @@ func TestImageBootsWithoutSecureBoot(t *testing.T) {
 		t.Errorf("status of the unsigned node: %v\n%s", err, out)
 	}
 
-	// Without its serial port and its TPM, the node boots like a machine with a new TPM, with the
-	// metal platform's consoles, of which the screen is the last. STATE asks for the recovery key
-	// there, and only the keyboard can answer. The booted system then asks for a word, which the
-	// console on tty1 answers.
+	// Without its serial port and its TPM, the node boots like a machine with a new TPM. The screen
+	// is the last of its consoles. STATE asks for the recovery key there and on the virtio console,
+	// and the keyboard answers. The booted system then asks for a word, which the console on tty1
+	// answers.
 	n.VM.Stop()
 	c := n.VM.Config
-	c.TPM, c.NoSerialPort = false, true
+	c.TPM, c.NoSerialPort, c.VirtioConsole = false, true, true
 	c.Credentials = map[string]string{"chalktest.ask": "1"}
 	n.VM = startVMConfig(t, c)
 	font := consoleFont(t)
 	unlockOnScreen(t, n, "chalklab", font, recoveryKey(t, "chalklab"))
+	hvc, err := os.ReadFile(c.VirtioConsolePath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !passphrasePromptRE.Match(hvc) {
+		t.Errorf("the initrd did not ask for the recovery key on the virtio console, which shows:\n%s", hvc)
+	}
 	waitForNode(t, n, "chalklab")
 	waitForScreen(t, n.VM, font, regexp.MustCompile(`node chalklab\s+normal`), 2*time.Minute)
 	waitForScreen(t, n.VM, font, regexp.MustCompile(`(?s)systemd asks for a password.*chalktest asks for a word`), 2*time.Minute)
@@ -134,7 +142,8 @@ func unlockOnScreen(t *testing.T, n *node, name string, font *lab.Font, key stri
 		if err := n.VM.Type(key); err != nil {
 			return err
 		}
-		waitForScreen(t, n.VM, font, regexp.MustCompile(`for disk `+regexp.QuoteMeta(disk)+`.*[*•]{8}`), time.Minute)
+		// A kernel message can come between the prompt and the typed characters.
+		waitForScreen(t, n.VM, font, regexp.MustCompile(`(?s)for disk `+regexp.QuoteMeta(disk)+`.*[*•]{8}`), time.Minute)
 		if err := n.VM.Type("\n"); err != nil {
 			return err
 		}

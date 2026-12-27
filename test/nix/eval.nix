@@ -2411,6 +2411,72 @@ in
         metal = [ ];
       };
   };
+  # The initrd asks for passphrases on a hypervisor console only if it has the driver of the virtio
+  # console and virtio's PCI driver, which a metal image otherwise does not have. If the console
+  # appears after the prompt, udev starts the password agent again. SIGHUP stops the agent also while
+  # it asks on a single console. An image without a hypervisor console has none of this.
+  testHypervisorConsoleInitrd = {
+    expr =
+      let
+        initrdOf =
+          platform: consoles:
+          let
+            inherit
+              (mkImage {
+                name = "worker-${platform}";
+                inherit platform;
+                modules = [ { chalkos.consoles = consoles; } ];
+              })
+              nixos
+              ;
+            inherit (nixos.config.boot) initrd;
+            rule = lib.findFirst (lib.hasInfix "try-restart systemd-ask-password-console.service") "" (
+              lib.splitString "\n" initrd.services.udev.rules
+            );
+          in
+          {
+            drivers = lib.filter (name: lib.elem name initrd.availableKernelModules) [
+              "virtio_console"
+              "virtio_pci"
+            ];
+            asksAgainFor = lib.head (lib.splitString ", RUN" rule);
+            stopSignal = initrd.systemd.services.systemd-ask-password-console.serviceConfig.KillSignal or null;
+          };
+      in
+      {
+        metal = initrdOf "metal" [
+          "ttyS0,115200"
+          "hvc0"
+          "tty0"
+        ];
+        kvm = initrdOf "kvm" [ "hvc1" ];
+        serial = initrdOf "metal" [ "ttyS0,115200" ];
+      };
+    expected =
+      let
+        drivers = [
+          "virtio_console"
+          "virtio_pci"
+        ];
+      in
+      {
+        metal = {
+          inherit drivers;
+          asksAgainFor = ''ACTION=="add", SUBSYSTEM=="tty", KERNEL=="hvc0"'';
+          stopSignal = "SIGHUP";
+        };
+        kvm = {
+          inherit drivers;
+          asksAgainFor = ''ACTION=="add", SUBSYSTEM=="tty", KERNEL=="hvc1"'';
+          stopSignal = "SIGHUP";
+        };
+        serial = {
+          drivers = [ ];
+          asksAgainFor = "";
+          stopSignal = null;
+        };
+      };
+  };
   # A platform that chalkos has no modules for only has the image's modules.
   #
   # An image overrides a value of its platform's modules by priority, not by module order. It uses

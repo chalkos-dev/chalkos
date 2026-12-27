@@ -194,8 +194,11 @@ Type: non-empty (list of string matching the pattern [A-Za-z0-9]+(,[A-Za-z0-9]+)
 The kernel's consoles in order, each as the kernel's `console=` takes it, such as
 `ttyS0,115200` for the first serial port at 115200 baud or `tty0` for the screen. The
 kernel prints on every one, and systemd asks for each passphrase and recovery key on every
-one, so any of them can answer. An image whose modules set the list twice fails to build,
-unless one of them uses `lib.mkDefault` or `lib.mkForce`.
+one, so any of them can answer. The exception is a port whose driver is not in the initrd, such
+as a USB adapter or a serial port on a PCI card: the prompts of STATE and VAR do not appear
+there. The kernel uses only one hypervisor console (`hvc0`, `hvc1`, …), so list at most one.
+An image whose modules set the list twice fails to build, unless one of them uses
+`lib.mkDefault` or `lib.mkForce`.
 
 The last entry becomes `/dev/console`, where systemd's boot status, the emergency messages and
 chalkd's lines (its fingerprint and addresses among them) appear. While it is `tty0` or
