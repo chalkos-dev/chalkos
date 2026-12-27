@@ -148,6 +148,8 @@ func (s *RunStore) redact(line string) string {
 // redacted returns a copy of rec with its free text redacted. This covers its reason, its last
 // trail line, the reason it started degraded, what it left open, the reason and message of its
 // health, and the nodes' errors. rec itself is not changed, because the engine continues with it.
+// keptForm in the package engine leaves out the same texts when it compares a stored record. A new
+// one belongs in both.
 //
 // Names of nodes, versions, images and sources are not redacted. A resume compares them with the
 // cluster and would go wrong with a redacted one. The inputs are not redacted either, because a

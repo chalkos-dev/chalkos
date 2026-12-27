@@ -109,6 +109,10 @@ config from before the trial again.
   confirm the config in time. The error ends with the last reason, such as
   `the node is not healthy: units failed: demo.service`. Fix the cause and try again.
   `the answer to its delivery did not come` means the config cut chalkctl off.
+- `chalkctl: warning: node1: save the run record: <reason>; trying again until <deadline>, because the node is asked to confirm config <version> only once the record is saved`:
+  chalkctl could not write the run's record, for example because the disk that holds the run
+  directory is full. Fix the reason before the deadline, and chalkctl confirms the config.
+  Otherwise the node rolls it back.
 - `node1 runs config <previous-version> again: config <version> was rolled back`: the image's
   flavor did not find the node serving by the deadline. When the flavor cannot serve for another
   reason, deliver a config meant to fix the node without `--try`: the node then applies the config

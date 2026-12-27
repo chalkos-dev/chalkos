@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -17,10 +18,13 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
+	nodev1 "github.com/chalkos-dev/chalkos/pkg/api/node/v1"
+	nodeclient "github.com/chalkos-dev/chalkos/pkg/client"
 	v1 "github.com/chalkos-dev/chalkos/pkg/fleet/v1alpha1"
 	"github.com/chalkos-dev/chalkos/pkg/sdk/engine"
 	"github.com/chalkos-dev/chalkos/pkg/sdk/engine/kube"
 	"github.com/chalkos-dev/chalkos/pkg/sdk/simnode"
+	"github.com/chalkos-dev/chalkos/pkg/testwait"
 )
 
 var _ engine.Store = (*kube.RunStore)(nil)
@@ -216,5 +220,87 @@ func TestTakeOnTheRunStore(t *testing.T) {
 		if taken.Fence.Generation != want || cluster(t, c).Status.Run.Fence != taken.Fence.String() {
 			t.Errorf("token %s, status.run.fence %q", taken.Fence, cluster(t, c).Status.Run.Fence)
 		}
+	}
+}
+
+// frontEnd delivers config v2 to every node.
+type frontEnd struct{ engine.FrontEnd }
+
+func (frontEnd) Version(context.Context, *nodeclient.Conn, string) (string, error) { return "v2", nil }
+func (frontEnd) Delivery(context.Context, *nodeclient.Conn, string, time.Duration) (*nodev1.ApplyConfigRequest, engine.DeliveredConfig, error) {
+	return &nodev1.ApplyConfigRequest{Config: "v2"}, engine.DeliveredConfig{Version: "v2", Running: "v1"}, nil
+}
+func (frontEnd) Applied(string, *nodev1.ApplyConfigResponse)         {}
+func (frontEnd) Finish(_ context.Context, _ string, err error) error { return err }
+
+// TestConfirmationOnTheRunStoreAfterALostAnswer covers a save of a trial's confirmation that the API
+// server stored without answering it. The run recognises its own record, although the store redacts
+// it, and confirms the trial. If another command has taken a newer fence since, the run sends
+// nothing and leaves the record as it is.
+func TestConfirmationOnTheRunStoreAfterALostAnswer(t *testing.T) {
+	timeout := apierrors.NewTimeoutError("the request timed out", 0)
+	conflict := apierrors.NewConflict(schema.GroupResource{Group: v1.GroupVersion.Group, Resource: "clusters"}, key.Name, errors.New("it was repeated"))
+	for _, tc := range []struct {
+		name string
+		// answer replaces the answer to the stored update. A conflict is the answer if the client
+		// itself repeated the update.
+		answer error
+		fenced bool
+	}{
+		{"timeout", timeout, false},
+		{"update repeated by the client", conflict, false},
+		{"newer fence", timeout, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			testwait.Bubble(t, func(t *testing.T) {
+				lost := false
+				c := clusterClient(t, &interceptor.Funcs{
+					SubResourceUpdate: func(ctx context.Context, c client.Client, sub string, obj client.Object, opts ...client.SubResourceUpdateOption) error {
+						err := c.SubResource(sub).Update(ctx, obj, opts...)
+						run := obj.(*v1.Cluster).Status.Run
+						if err != nil || lost || !strings.Contains(string(run.Record.Raw), `"state":"Confirming"`) {
+							return err
+						}
+						lost = true
+						if tc.fenced {
+							other := &kube.RunStore{Client: c, Reader: c, Key: key}
+							if _, _, err := engine.Take(ctx, other, simnode.New("lab", nil, nil), engine.TakeRequest{Cluster: "lab", Executor: "chalkctl/alice@x1#3f9a"}); err != nil {
+								t.Error(err)
+							}
+						}
+						return tc.answer
+					},
+				})
+				s := &kube.RunStore{Client: c, Reader: c, Key: key, Redact: func(string) string { return "<redacted>" }}
+				sim := simnode.New("lab", nil, nil, &simnode.Node{Name: "n1", Version: "v1"})
+				e := &engine.Engine{Nodes: sim, Dial: sim.Dial, FrontEnd: frontEnd{}, Store: s, Executor: "controller/c-0"}
+				rec, err := e.Plan(t.Context(), engine.Request{Kind: engine.KindDeliver, Nodes: []string{"n1"}, All: []string{"n1"}, Try: time.Minute})
+				if err != nil {
+					t.Fatal(err)
+				}
+				// The store redacts each free text of the record.
+				rec.Reason, rec.Degraded, rec.Open = "reason", "degraded", []string{"open"}
+				rec.Health = &engine.HealthObservation{Result: "Degraded", Reason: "reason", Message: "message", Since: time.Now()}
+				ctx, _, err := e.Start(t.Context(), rec)
+				if err != nil {
+					t.Fatal(err)
+				}
+				rec.Plan[0].Nodes["n1"].Error = "error"
+				err = e.Run(ctx)
+				if !lost {
+					t.Fatalf("no save of the confirmation: %v, %q", err, sim.Events())
+				}
+				run := cluster(t, c).Status.Run
+				if tc.fenced {
+					if !errors.Is(err, engine.ErrConflict) || slices.Contains(sim.Events(), "confirm n1") || run.Fence != "lab/2" {
+						t.Errorf("err = %v, events %q, status.run.fence %s", err, sim.Events(), run.Fence)
+					}
+					return
+				}
+				if err != nil || !slices.Contains(sim.Events(), "confirm n1") || run.State != string(engine.Succeeded) {
+					t.Errorf("err = %v, events %q, status.run.state %s", err, sim.Events(), run.State)
+				}
+			})
+		})
 	}
 }
