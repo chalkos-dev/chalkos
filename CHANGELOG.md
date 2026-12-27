@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.42.0](https://github.com/chalkos-dev/chalkos/compare/v0.41.0...v0.42.0) (2026-12-27)
+
+
+### Features
+
+* **image:** check the CEL expressions of materials when the image is built ([#705](https://github.com/chalkos-dev/chalkos/issues/705)) ([bf4ebf2](https://github.com/chalkos-dev/chalkos/commit/bf4ebf2ce2a4612db7e2e332644a9158271032e0)), refs [#698](https://github.com/chalkos-dev/chalkos/issues/698)
+
+
+### Bug Fixes
+
+* **chalkctl:** allow --materials for a node that already runs the config ([#704](https://github.com/chalkos-dev/chalkos/issues/704)) ([9e0e954](https://github.com/chalkos-dev/chalkos/commit/9e0e95490e289129f04a3812cc70d71e06c1b80a)), refs [#697](https://github.com/chalkos-dev/chalkos/issues/697)
+* **chalkctl:** let Ctrl-C end the context picker and the prompts of age plugins ([#706](https://github.com/chalkos-dev/chalkos/issues/706)) ([6e4748b](https://github.com/chalkos-dev/chalkos/commit/6e4748b985943701c5a536a28c9635ec29e58434)), refs [#699](https://github.com/chalkos-dev/chalkos/issues/699)
+* **chalkctl:** refuse to retire the name chalkctl uses itself ([#708](https://github.com/chalkos-dev/chalkos/issues/708)) ([9890dd2](https://github.com/chalkos-dev/chalkos/commit/9890dd234b75595d0846ced67fca997c201fbb82)), refs [#694](https://github.com/chalkos-dev/chalkos/issues/694)
+* **chalkd:** say when a confirmed config was written but a later step failed ([#701](https://github.com/chalkos-dev/chalkos/issues/701)) ([bc4abaa](https://github.com/chalkos-dev/chalkos/commit/bc4abaaafa4e8af5a53cf04b1e2286439dd16eef)), refs [#691](https://github.com/chalkos-dev/chalkos/issues/691)
+* **console:** ask for passphrases on a virtio console in the initrd ([#703](https://github.com/chalkos-dev/chalkos/issues/703)) ([1085584](https://github.com/chalkos-dev/chalkos/commit/1085584396965bb9fad63e8ac647cd11c8e7e97c)), refs [#696](https://github.com/chalkos-dev/chalkos/issues/696)
+* **engine:** repeat a failed write of the staged image's config on --resume ([#709](https://github.com/chalkos-dev/chalkos/issues/709)) ([78c3336](https://github.com/chalkos-dev/chalkos/commit/78c33361365cbf736ca17be2149b10b59dd8b9f1)), refs [#695](https://github.com/chalkos-dev/chalkos/issues/695)
+* **engine:** retry a failed save of the run record while a trial is confirmed ([#702](https://github.com/chalkos-dev/chalkos/issues/702)) ([d5a45c4](https://github.com/chalkos-dev/chalkos/commit/d5a45c48a605eff93eba2baeb8b4d9c6d89c15ff))
+
 ## [0.41.0](https://github.com/chalkos-dev/chalkos/compare/v0.40.3...v0.41.0) (2026-12-26)
 
 
