@@ -309,3 +309,42 @@ func TestPrepareRenewsADueLeaf(t *testing.T) {
 		}
 	}
 }
+
+// TestPrepareRefusesMaterialsOnTrial proves that a trial which should deliver materials is refused,
+// with the way that delivers them. The engine asks for such a trial if the node's config changed
+// after the plan.
+func TestPrepareRefusesMaterialsOnTrial(t *testing.T) {
+	c, s, conns, nodes := secretsLab(t)
+	f := &deliver.Front{Cluster: c, Secrets: s, Fallback: func(_ context.Context, node, _ string) (string, error) {
+		return clustersecrets.RecoveryKey(s.RecoverySecret, node)
+	}}
+	p, err := f.Prepare(t.Context(), conns["n1"], "n1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	index, err := materials.IndexOf(p.Request.Materials)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := "n1 does not hold its current materials, and the flavor's order gives it the config on trial, which delivers no materials; deliver its materials first with chalkctl config apply n1 --materials from cluster files without the change that the order puts on trial; if that change decides which materials n1 gets, config apply cannot deliver it; see https://chalkos.dev/operate/change-config/#deliver-a-nodes-materials"
+	for _, tc := range []struct {
+		name    string
+		held    *nodev1.MaterialsStatus
+		options deliver.Options
+		want    string
+	}{
+		{"ordered, no materials", nil, deliver.Options{Try: time.Minute, Ordered: true}, first},
+		{"--materials, no materials", nil, deliver.Options{Try: time.Minute, Materials: true}, first},
+		{"--materials, held materials", index.Status(), deliver.Options{Try: time.Minute, Ordered: true, Materials: true},
+			"n1 gets its config on trial, and a trial delivers no materials; deliver its config first with chalkctl config apply n1, and then its materials with --materials"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			nodes["n1"].materials = tc.held
+			g := *f
+			g.Options = tc.options
+			if _, err := g.Prepare(t.Context(), conns["n1"], "n1"); err == nil || err.Error() != tc.want {
+				t.Errorf("Prepare = %v, want %q", err, tc.want)
+			}
+		})
+	}
+}

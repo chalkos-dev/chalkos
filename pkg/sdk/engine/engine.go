@@ -101,8 +101,9 @@ type Request struct {
 	// reads the version of the config that each node of a delivery gets. It does not touch a trial
 	// that the run left open, because Resume settles it.
 	Resume *Record
-	// RefuseOrdered, if set, is the error Plan returns for a delivery that must be ordered. An
-	// ordered delivery uses trials, and a delivery with payloads cannot be put on trial.
+	// RefuseOrdered, if set, is the error Plan returns for a delivery whose order puts a node on
+	// trial, because a delivery with payloads cannot be put on trial. That is the case if a node
+	// that goes first does not run the config yet.
 	RefuseOrdered error
 	// Command is the command line, for the record.
 	Command string

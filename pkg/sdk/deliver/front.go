@@ -37,7 +37,7 @@ type Options struct {
 	// that the trial's health check ignores.
 	Try         time.Duration
 	IgnoreUnits []string
-	// Ordered is set when the run changes versions that the cluster orders its nodes by. Patches
+	// Ordered is set when the run must go in order, which can put a node's config on trial. Patches
 	// returns the merge patches of the stage a node is in. Both come from the engine's plan:
 	// Engine.Ordered and Engine.Patches.
 	Ordered bool
@@ -430,13 +430,16 @@ func (f *Front) materials(name string, c sdk.Contract, st *nodev1.StatusResponse
 		// issues a due leaf anew.
 		return cut, nil
 	}
-	// A trial delivers only config, because a rollback would not remove the materials. A run that
-	// changes ordered versions puts the coordinators on trial and refuses --materials. Their
-	// materials must therefore be delivered first, from cluster files that change none of those
-	// versions.
+	// A trial delivers only config, because a rollback would not remove the materials. In an ordered
+	// run, --materials with the same cluster files is refused, because the node would be on trial
+	// again. Its materials must therefore go first, from cluster files without the change that causes
+	// the trial. This does not help if that change decides which materials the node gets. The status
+	// does not tell this case apart, so the error names it as a condition.
 	switch {
-	case o.Try > 0 && o.Ordered:
-		return nil, fmt.Errorf("%s does not hold its current materials, and the config changes versions the cluster orders its nodes by, which it gets on trial; deliver its materials first with chalkctl config apply %s --materials from cluster files that keep the versions the nodes run", name, name)
+	case o.Try > 0 && o.Materials && held:
+		return nil, fmt.Errorf("%s gets its config on trial, and a trial delivers no materials; deliver its config first with chalkctl config apply %s, and then its materials with --materials", name, name)
+	case o.Try > 0 && (o.Ordered || o.Materials):
+		return nil, fmt.Errorf("%s does not hold its current materials, and the flavor's order gives it the config on trial, which delivers no materials; deliver its materials first with chalkctl config apply %s --materials from cluster files without the change that the order puts on trial; if that change decides which materials %s gets, config apply cannot deliver it; see https://chalkos.dev/operate/change-config/#deliver-a-nodes-materials", name, name, name)
 	case o.Try > 0:
 		return nil, fmt.Errorf("%s does not hold its current materials; deliver them first with chalkctl config apply %s --materials", name, name)
 	}

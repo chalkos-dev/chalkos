@@ -583,9 +583,6 @@ func (e *Engine) planDeliver(ctx context.Context) error {
 	if !e.Ordered() {
 		return nil
 	}
-	if e.req.RefuseOrdered != nil {
-		return e.req.RefuseOrdered
-	}
 	// The next node gets the config only once a coordinator's trial is confirmed. Otherwise a
 	// coordinator whose trial is rolled back could run an older config than the others.
 	if e.req.NoConfirm && e.req.Until != UntilDeliver && len(names) > 1 {
@@ -608,6 +605,13 @@ func (e *Engine) planDeliver(ctx context.Context) error {
 			return err
 		}
 		probed[name] = n.coordinator()
+	}
+	// Whether a node goes first depends on its role. A node that runs the config gets no trial.
+	if e.req.RefuseOrdered != nil && slices.ContainsFunc(names, func(name string) bool {
+		n := e.nodes[name]
+		return e.goesFirst(n) && n.runs != n.version
+	}) {
+		return e.req.RefuseOrdered
 	}
 	for _, fl := range slices.Sorted(maps.Keys(e.ordered)) {
 		p := e.policies[fl]

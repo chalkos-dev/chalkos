@@ -483,6 +483,9 @@ func TestApplyIsConfigApply(t *testing.T) {
 	if err := ta.run(context.Background(), []string{"apply", "n1", "--materials", "--staged", "--file", ta.fleetFile}); err == nil || !strings.Contains(err.Error(), "--materials and --staged: staged config carries no materials") {
 		t.Errorf("apply --materials --staged: err = %v", err)
 	}
+	if err := ta.run(context.Background(), []string{"apply", "n1", "--materials", "--until", "deliver", "--file", ta.fleetFile}); err == nil || !strings.Contains(err.Error(), "--materials and --until deliver: a config on trial carries no materials") {
+		t.Errorf("apply --materials --until deliver: err = %v", err)
+	}
 	// A delivery without a run follows no orchestration, so these flags refuse the run's flags.
 	for _, flag := range []string{"--diff", "--staged", "--dry-run"} {
 		err = ta.run(context.Background(), []string{"apply", "n1", flag, "--set", "acmedb.skipVacuum=true", "--file", ta.fleetFile})

@@ -24,8 +24,10 @@ import (
 
 	nodev1 "github.com/chalkos-dev/chalkos/pkg/api/node/v1"
 	"github.com/chalkos-dev/chalkos/pkg/chalkd"
+	"github.com/chalkos-dev/chalkos/pkg/clustersecrets/secretstest"
 	"github.com/chalkos-dev/chalkos/pkg/config/slot"
 	"github.com/chalkos-dev/chalkos/pkg/hook"
+	"github.com/chalkos-dev/chalkos/pkg/materials"
 	"github.com/chalkos-dev/chalkos/pkg/orchestration"
 	"github.com/chalkos-dev/chalkos/pkg/sdk/engine"
 	"github.com/chalkos-dev/chalkos/pkg/sdk/sdktest"
@@ -204,6 +206,113 @@ func TestApplyConfigAgainToOneNode(t *testing.T) {
 			}
 			recordedTrialEnd(t, ta, "n1", engine.Done, engine.Succeeded)
 		})
+	}
+}
+
+// A flavor's order that takes nodes one at a time puts a config on trial, and a trial delivers no
+// materials. config apply --materials is therefore refused for a node whose config changes, but not
+// for one that runs the config. Both ways that the refusal names work.
+func TestApplyConfigMaterialsOfAnOrderedNode(t *testing.T) {
+	ta := newTestApp(t)
+	ta.pollInterval = 20 * time.Millisecond
+	s, _ := installedNode(t, ta, []byte(`{}`))
+	s.Flavor = "chalktest"
+	declared, err := json.Marshal(secretstest.Declarations())
+	if err != nil {
+		t.Fatal(err)
+	}
+	contract := func(name, data string) {
+		sdktest.WriteContract(t, s, name, data)
+		writeFile(t, filepath.Join(ta.dir, "images", "test-metal", name), data)
+	}
+	run := ta.runner(ta.startNode(t, s))
+	delivered := func(args ...string) {
+		t.Helper()
+		earlier := len(ta.remotes("ApplyConfig"))
+		if err := run(append([]string{"config", "apply", "n1"}, args...)...); err != nil {
+			t.Fatalf("config apply %q: %v\n%s", args, err, ta.stdout)
+		}
+		if got := len(ta.remotes("ApplyConfig")) - earlier; got != 1 {
+			t.Fatalf("config apply %q sent %d deliveries, want 1\n%s", args, got, ta.stdout)
+		}
+	}
+	refused := func() {
+		t.Helper()
+		earlier := len(ta.remotes("ApplyConfig"))
+		err := run("config", "apply", "n1", "--materials")
+		if err == nil || err.Error() != errMaterialsOrdered.Error() {
+			t.Errorf("--materials with a changed config = %v, want %v", err, errMaterialsOrdered)
+		}
+		if got := len(ta.remotes("ApplyConfig")) - earlier; got != 0 {
+			t.Errorf("--materials with a changed config sent %d deliveries", got)
+		}
+	}
+	running := []string{n1SystemDisk, n1Network}
+	changed := append(slices.Clone(running), timeSync("ntp.lan"))
+	ta.writeNode(t, running...)
+	delivered()
+	contract(materials.File, string(declared))
+	contract(orchestration.File, orderedDescriptor)
+	contract(hook.TableFile, hookTableOf(t))
+
+	// The node holds no materials: they go first, with the config that the node runs.
+	ta.writeNode(t, changed...)
+	refused()
+	if err := run("config", "apply", "n1"); err == nil || !strings.Contains(err.Error(), "n1 does not hold its current materials, and the flavor's order gives it the config on trial") {
+		t.Errorf("a changed config for a node without its materials = %v", err)
+	}
+	ta.writeNode(t, running...)
+	delivered("--materials")
+
+	// The node holds its materials: the config goes first, then the materials.
+	ta.writeNode(t, changed...)
+	refused()
+	delivered()
+	delivered("--materials")
+}
+
+// A changed config can also decide which materials the node gets, here by a new static address. If
+// the order puts every change on trial, no sequence of deliveries brings both. The way through the
+// materials changes nothing, and the refusal says so in each round.
+func TestApplyConfigCannotDeliverOtherMaterialsInOrder(t *testing.T) {
+	ta := newTestApp(t)
+	ta.pollInterval = 20 * time.Millisecond
+	s, _ := installedNode(t, ta, []byte(`{}`))
+	s.Flavor = "chalktest"
+	declarations := secretstest.Declarations()
+	declarations.Shares = append(declarations.Shares, materials.Share{To: `"10.0.1.11" in node.addresses`, Trust: []string{"proxyCA"}})
+	declared, err := json.Marshal(declarations)
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := ta.runner(ta.startNode(t, s))
+	running := []string{n1SystemDisk, n1Network}
+	changed := append(slices.Clone(running), strings.NewReplacer("10-uplink", "20-storage", "10.0.0.11", "10.0.1.11").Replace(n1Network))
+	ta.writeNode(t, running...)
+	if err := run("config", "apply", "n1"); err != nil {
+		t.Fatalf("%v\n%s", err, ta.stdout)
+	}
+	for name, data := range map[string]string{materials.File: string(declared), orchestration.File: orderedDescriptor, hook.TableFile: hookTableOf(t)} {
+		sdktest.WriteContract(t, s, name, data)
+		writeFile(t, filepath.Join(ta.dir, "images", "test-metal", name), data)
+	}
+	for round := range 2 {
+		ta.writeNode(t, changed...)
+		earlier := len(ta.remotes("ApplyConfig"))
+		if err := run("config", "apply", "n1", "--materials"); err == nil || err.Error() != errMaterialsOrdered.Error() {
+			t.Errorf("round %d with --materials: %v, want %v", round, err, errMaterialsOrdered)
+		}
+		want := "if that change decides which materials n1 gets, config apply cannot deliver it; see https://chalkos.dev/operate/change-config/#deliver-a-nodes-materials"
+		if err := run("config", "apply", "n1"); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("round %d: %v, want %q", round, err, want)
+		}
+		if got := len(ta.remotes("ApplyConfig")) - earlier; got != 0 {
+			t.Errorf("round %d sent %d deliveries of the changed config", round, got)
+		}
+		ta.writeNode(t, running...)
+		if err := run("config", "apply", "n1", "--materials"); err != nil {
+			t.Fatalf("round %d, the materials alone: %v\n%s", round, err, ta.stdout)
+		}
 	}
 }
 
