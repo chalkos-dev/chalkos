@@ -197,6 +197,10 @@ With `--resume` or `--until deliver`, such a node gets a delivery only when it n
 [materials](#deliver-a-nodes-materials) or when the activation of its config did not finish. `--try`
 refuses it, because a trial needs a config that changes the node.
 
+`--resume` also repeats a delivery that stopped after the node took the config, but before its
+staged image or its pending config got it. It does so for each node of the run, and chalkctl prints
+`node2 runs config <version>, but its staged image has config <previous-version>; delivering it again`.
+
 An image's flavor can order a config delivery through its orchestration descriptor, for example
 to change one role's nodes first, one at a time and on trial, also when the command names one
 node. [Orchestrate a flavor](../build/orchestrate-a-flavor.md) describes the descriptor.

@@ -296,8 +296,10 @@ The record keeps no value of `--materials`, `--ignore-unit`, `--ignore-readiness
 `--ignore-revoked`. It names those a delivery was given, and `--resume`
 refuses such a run: `run db-20261203-43 used --ignore-readiness; rerun it without --resume`.
 
-A resume sends nothing again that the run sent. Before the waves continue, chalkctl reads each node
-the run delivered a config trial to, or sent a reboot:
+A resume sends nothing again that the run sent. The exception is `config apply --resume`, which
+repeats a delivery that the node carried out only in part, as
+[Deliver the config](change-config.md#deliver-the-config) describes. Before the waves continue,
+chalkctl reads each node the run delivered a config trial to, or sent a reboot:
 
 - A trial still open is confirmed once the flavor finds the node serving with the config, also one
   whose delivery the run sent without recording the node's answer.

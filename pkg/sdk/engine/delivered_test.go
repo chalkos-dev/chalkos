@@ -177,6 +177,86 @@ func TestResumeFinishesADoneStage(t *testing.T) {
 	})
 }
 
+// TestResumeOfAStagedConfig covers a delivery to w1 that failed, either in the write of its staged
+// image's config or, after a whole delivery, in the release. The resume repeats the first one, also if
+// the stage's done holds by then. After the second one, it keeps a config that was staged since.
+func TestResumeOfAStagedConfig(t *testing.T) {
+	const followed = desiredConfig + ", " + `{"name": "again", "select": "true", "image": "running", "config": "desired"}`
+	for _, tc := range []struct {
+		name, stages string
+		writeFails   bool
+		deliveries   int
+		staged       string
+	}{
+		{"write fails", desiredConfig, true, 2, "v2"},
+		{"write fails, done", doneStage(desiredConfig), true, 2, "v2"},
+		{"write fails, done, another stage", doneStage(desiredConfig) + strings.TrimPrefix(followed, desiredConfig), true, 2, "v2"},
+		{"release fails", desiredConfig, false, 1, "v3"},
+		{"release fails, done", doneStage(desiredConfig), false, 1, "v3"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			testwait.Bubble(t, func(t *testing.T) {
+				d := reserving(t)
+				w1 := stagesNode(t, "w1", 9, d)
+				w1.Facts = map[string]any{"member": true, "leader": true}
+				w1.StagedVersion, w1.StagedWriteFails = "v1", tc.writeFails
+				if !tc.writeFails {
+					w1.Script = map[string][]string{"uncordon": {"OK", "FAILED broken", "OK"}}
+				}
+				c, e, _, _ := stagesLab(t, d, tc.stages, w1)
+				rec, err := runAll(t, e, deliverAll(c))
+				if err == nil {
+					t.Fatal("the first run went through")
+				}
+				unlock := c.Lock()
+				w1.Facts = map[string]any{"member": true, "leader": false}
+				if !tc.writeFails {
+					w1.StagedVersion = "v3"
+				}
+				unlock()
+				if err := resumeOn(t, c, e, d, deliverAll(c), rec, nil); err != nil {
+					t.Fatal(err)
+				}
+				applied := slices.DeleteFunc(c.Events(), func(ev string) bool { return ev != "apply w1" })
+				if len(applied) != tc.deliveries || w1.StagedVersion != tc.staged {
+					t.Errorf("%d deliveries, want %d; staged config %s, want %s", len(applied), tc.deliveries, w1.StagedVersion, tc.staged)
+				}
+			})
+		})
+	}
+}
+
+// TestResumeOfAStageUntilDeliver covers a planned stage in a run that stops after its first delivery.
+// w1 runs the config, but its activation did not finish, so it gets the config for good, and the
+// write of its staged image's config fails. The resume repeats that delivery.
+func TestResumeOfAStageUntilDeliver(t *testing.T) {
+	testwait.Bubble(t, func(t *testing.T) {
+		d := reserving(t)
+		w1 := stagesNode(t, "w1", 9, d)
+		w1.Version, w1.StagedVersion, w1.StagedWriteFails = "v2", "v1", true
+		w1.Activation = &nodev1.ConfigActivation{State: nodev1.ActivationState_ACTIVATION_STATE_FAILED, TargetVersion: "v2"}
+		c, e, _, _ := stagesLab(t, d, desiredConfig, w1)
+		req := deliverAll(c)
+		req.Until = UntilDeliver
+		rec, err := runAll(t, e, req)
+		if err == nil {
+			t.Fatal("the first run went through")
+		}
+		if err := resumeOn(t, c, e, d, req, rec, nil); err != nil {
+			t.Fatal(err)
+		}
+		applied := slices.DeleteFunc(c.Events(), func(ev string) bool { return ev != "apply w1" })
+		if len(applied) != 2 || w1.StagedVersion != "v2" {
+			t.Errorf("%d deliveries, want 2; staged config %s, want v2", len(applied), w1.StagedVersion)
+		}
+	})
+}
+
+// doneStage returns the stage with a done that holds once no node leads.
+func doneStage(stage string) string {
+	return strings.TrimSuffix(stage, "}") + `, "done": "cluster.nodes.all(n, !n.status.acmedb.leader)"}`
+}
+
 // TestResumedUpgradeReleasesNothing covers nodes that get their config with the image. Nothing is
 // reserved or released, also not on a resume after w2's boot was unhealthy.
 func TestResumedUpgradeReleasesNothing(t *testing.T) {

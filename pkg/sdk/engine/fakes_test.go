@@ -79,6 +79,12 @@ type fakeNode struct {
 	// installed makes Upgrade answer that the node already runs the image, as if it had booted it
 	// in the meantime. The node then runs it, but does not take the config sent with it.
 	installed bool
+	// stagedConfig and pending are the versions of its staged image's config and of its pending
+	// config, or empty. As in chalkd, a config that the node keeps also replaces the staged image's,
+	// or else the pending one. knownGood makes the staged image the known-good one, which keeps its
+	// config. secondFails makes the next delivery fail before that, while the node runs the config.
+	stagedConfig, pending  string
+	knownGood, secondFails bool
 }
 
 func (f *fakeNode) count(procedure string) {
@@ -170,7 +176,11 @@ func (f *fakeNode) Status(ctx context.Context, req *nodev1.StatusRequest) (*node
 	if f.failed != nil {
 		b.Failed = bootImage(f.failed)
 	}
-	st := &nodev1.StatusResponse{Boot: b, ConfigVersion: f.config, Trial: f.trial, ConfigActivation: f.activation, Fence: fenced.Fence}
+	b.StagedKnownGood = f.knownGood
+	st := &nodev1.StatusResponse{Boot: b, ConfigVersion: f.config, StagedConfigVersion: f.stagedConfig, Trial: f.trial, ConfigActivation: f.activation, Fence: fenced.Fence}
+	if f.pending != "" {
+		st.PendingConfig = &nodev1.PendingConfig{Version: f.pending}
+	}
 	if f.cert != nil {
 		st.Certificates = []*nodev1.CertificateStatus{f.cert}
 	}
@@ -344,7 +354,24 @@ func (f *fakeNode) ApplyConfig(ctx context.Context, req *nodev1.ApplyConfigReque
 		f.trial = &nodev1.ConfigTrial{Version: req.Config, PreviousVersion: f.config, Deadline: timestamppb.New(time.Now().Add(req.GetTry().AsDuration()))}
 	}
 	f.config = req.Config
+	if f.secondFails {
+		f.secondFails = false
+		return nil, connect.NewError(connect.CodeInternal, "the node runs config "+f.config+", but writing its other config failed")
+	}
+	f.writeSecond()
 	return &nodev1.ApplyConfigResponse{}, nil
+}
+
+// writeSecond gives the config that the node runs to its staged image, or else makes it the pending
+// config. A trial holds this back. The caller must hold the lock.
+func (f *fakeNode) writeSecond() {
+	switch {
+	case f.trial != nil:
+	case f.stagedConfig != "" && !f.knownGood:
+		f.stagedConfig = f.config
+	case f.pending != "":
+		f.pending = f.config
+	}
 }
 
 func (f *fakeNode) ConfirmConfig(ctx context.Context, req *nodev1.ConfirmConfigRequest) (*nodev1.ConfirmConfigResponse, error) {
@@ -361,6 +388,7 @@ func (f *fakeNode) ConfirmConfig(ctx context.Context, req *nodev1.ConfirmConfigR
 		return nil, connect.NewError(connect.CodeUnavailable, "the node is not healthy yet")
 	}
 	f.trial = nil
+	f.writeSecond()
 	return &nodev1.ConfirmConfigResponse{}, nil
 }
 

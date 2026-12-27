@@ -16,6 +16,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/poll"
 	"github.com/chalkos-dev/chalkos/pkg/reason"
 	"github.com/chalkos-dev/chalkos/pkg/sdk/flavor"
+	"github.com/chalkos-dev/chalkos/pkg/statusview"
 )
 
 // deliverNode delivers the config to the node and reports whether it did. The node's config is read
@@ -28,13 +29,16 @@ import (
 // delivered gates after it. On trial, the gates are retried until the trial's deadline. Otherwise
 // they are retried until the phase's timeout, and a failure stops the run before its next wave.
 //
+// A delivery also writes the config of the node's staged image or its pending config, and fails if it
+// cannot. A resume then delivers the config again, although the node runs it.
+//
 // The run settles before the first node it changes. A node that already runs the config does not
 // count.
 func (e *Engine) deliverNode(ctx context.Context, n *node) (bool, error) {
 	coordinator := e.goesFirst(n)
 	_, described := n.policy.(*descriptorPolicy)
 	held := coordinator || described
-	resume := false
+	resume, second := false, ""
 	if n.runs != "" {
 		var st *nodev1.StatusResponse
 		if err := e.call(ctx, n.name, flavor.Fetch(&st, func(conn *client.Conn) (*nodev1.StatusResponse, error) {
@@ -44,9 +48,12 @@ func (e *Engine) deliverNode(ctx context.Context, n *node) (bool, error) {
 		}
 		n.runs = st.GetConfigVersion()
 		resume = n.runs == n.version && unfinished(st.GetConfigActivation(), n.version)
+		if n.runs == n.version && e.undelivered(n.name) {
+			second = otherSecond(st, n.version)
+		}
 	}
 	// With a refresh, a node that already runs the config still gets a delivery.
-	refresh := !resume && n.runs != "" && n.runs == n.version && n.refresh
+	refresh := !resume && n.runs != "" && n.runs == n.version && (n.refresh || second != "")
 	// Any delivery makes up for the refresh, also if a later stage gives the node the same config.
 	n.refresh = false
 	if resume || refresh {
@@ -55,9 +62,12 @@ func (e *Engine) deliverNode(ctx context.Context, n *node) (bool, error) {
 		if err := e.change(ctx); err != nil {
 			return false, err
 		}
-		if resume {
+		switch {
+		case resume:
 			e.say("%s runs config %s, but its activation did not finish; delivering it again", n.name, n.version)
-		} else {
+		case second != "":
+			e.say("%s runs config %s, but %s; delivering it again", n.name, n.version, second)
+		default:
 			e.say("%s runs config %s, but gets a delivery all the same; delivering it for good", n.name, n.version)
 		}
 		if held {
@@ -173,6 +183,63 @@ func unfinished(a *nodev1.ConfigActivation, version string) bool {
 	return false
 }
 
+// undelivered reports whether the run resumes a delivery for good that the node called name did not
+// carry out, as far as the run knows. The delivery may belong to an earlier stage, which is skipped
+// if its done holds. A run with UntilDeliver can also deliver for good, for example to finish an
+// activation.
+func (e *Engine) undelivered(name string) bool {
+	if e.req.Resume == nil || e.req.Kind != KindDeliver {
+		return false
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return slices.ContainsFunc(e.rec.Plan, func(st Stage) bool { return st.Nodes[name] != nil && st.Nodes[name].Undelivered })
+}
+
+// markUndelivered records that the run is about to send the node called name its config for good.
+func (e *Engine) markUndelivered(name string) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if r := e.nodeRecord(name); r != nil {
+		r.Undelivered = true
+	}
+}
+
+// markDelivered records that the node called name carried its delivery out. That also makes up for
+// a delivery of an earlier stage.
+func (e *Engine) markDelivered(name string) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.rec == nil {
+		return
+	}
+	for _, st := range e.rec.Plan {
+		if r := st.Nodes[name]; r != nil {
+			r.Undelivered = false
+		}
+	}
+}
+
+// otherSecond says which other config than version a node with the status st has besides the one it
+// runs, for example "its staged image has config <version>". It returns "" if there is none. If the
+// node cannot read it, another delivery shows whether the node can write it. A trial holds the write
+// of that config back.
+func otherSecond(st *nodev1.StatusResponse, version string) string {
+	if st.GetTrial() != nil || st.GetTrialError() != "" {
+		return ""
+	}
+	second := statusview.SecondConfigOf(st)
+	switch {
+	case second.Unread != "":
+		return "its staged or pending config cannot be read: " + second.Unread
+	case second.Version == "" || second.Version == version:
+		return ""
+	case second.Pending:
+		return "its pending config is " + second.Version
+	}
+	return "its staged image has config " + second.Version
+}
+
 // deliver delivers the front end's config to the node. If try is not zero, the config goes on trial
 // for that time. Unless noConfirm is set, the trial is confirmed over a new connection once the
 // node serves with the config.
@@ -198,6 +265,9 @@ func (e *Engine) deliver(ctx context.Context, n *node, try time.Duration, noConf
 		defer cancel()
 		e.say("%s: delivering config %s on trial until %s", n.name, d.Version, deadline.UTC().Format(time.RFC3339))
 	}
+	if try == 0 {
+		e.markUndelivered(n.name)
+	}
 	if err := e.dispatch(ctx, n, Delivering, "ensure-delivered", &Expect{Version: d.Version}); err != nil {
 		return err
 	}
@@ -216,8 +286,13 @@ func (e *Engine) deliver(ctx context.Context, n *node, try time.Duration, noConf
 		}
 		return flavor.Named(n.name, err)
 	}
+	e.markDelivered(n.name)
 	e.FrontEnd.Applied(n.name, resp)
 	if try == 0 {
+		// The wait for the delivered gates can be long, and the run may end in it.
+		if err := e.save(ctx); err != nil {
+			e.warn("%s: %v", n.name, err)
+		}
 		e.say("%s runs config %s", n.name, d.Version)
 		e.writeSecond(n.name, resp, "")
 		return nil
