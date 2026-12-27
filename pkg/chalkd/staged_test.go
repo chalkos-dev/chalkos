@@ -1018,7 +1018,8 @@ func TestALeftoverTrialCopyIsNeverWritten(t *testing.T) {
 // TestConfirmConfigWarnsOfAHeldBackWriteThatFailed confirms a trial whose staged slot or pending
 // config cannot be written. To cause this, the test puts something that is not a config link in
 // place of the slot's previous config. The trial ends with a warning, the slot keeps its config and
-// the copy is removed.
+// the copy is removed. If the write fails only after it replaced the config, the warning says that
+// the slot holds the confirmed one.
 func TestConfirmConfigWarnsOfAHeldBackWriteThatFailed(t *testing.T) {
 	confirm := func(t *testing.T, s *Server) []string {
 		t.Helper()
@@ -1042,6 +1043,17 @@ func TestConfirmConfigWarnsOfAHeldBackWriteThatFailed(t *testing.T) {
 			t.Errorf("staged version = %q, want it kept", v)
 		}
 	})
+	t.Run("staged slot with a failed cleanup", func(t *testing.T) {
+		s := stagedTrial(t)
+		failCleanup(t, slot.Dir(s.Loader.Slots, stagedImage))
+		want := "config " + hashOf(t, nextConfig) + " is confirmed, and the config slot of the image 333333333333 staged in the inactive slot holds it, but a later step of the write failed: "
+		if w := confirm(t, s); len(w) != 1 || !strings.HasPrefix(w[0], want) || !strings.HasSuffix(w[0], "; deliver the config again to repeat the write") {
+			t.Errorf("warnings = %q, want %q", w, want)
+		}
+		if v := slotVersion(t, s, stagedImage); v != hashOf(t, nextConfig) {
+			t.Errorf("staged version = %q, want the confirmed config's", v)
+		}
+	})
 	t.Run("pending config", func(t *testing.T) {
 		s := trialServer(t)
 		p := sendPending(t, s, baseConfig)
@@ -1055,6 +1067,21 @@ func TestConfirmConfigWarnsOfAHeldBackWriteThatFailed(t *testing.T) {
 		}
 		if v := pendingVersion(t, s); v != p.Version {
 			t.Errorf("pending version = %q, want it kept", v)
+		}
+	})
+	t.Run("pending config with a failed cleanup", func(t *testing.T) {
+		s := trialServer(t)
+		sendPending(t, s, baseConfig)
+		if _, err := sendTrial(s, nextConfig, time.Hour); err != nil {
+			t.Fatal(err)
+		}
+		failCleanup(t, slot.Pending(s.Loader.Slots))
+		want := "config " + hashOf(t, nextConfig) + " is confirmed, and the pending config is replaced with it, but a later step failed: "
+		if w := confirm(t, s); len(w) != 1 || !strings.HasPrefix(w[0], want) || !strings.HasSuffix(w[0], "; deliver the config again to repeat the write") {
+			t.Errorf("warnings = %q, want %q", w, want)
+		}
+		if v := pendingVersion(t, s); v != hashOf(t, nextConfig) {
+			t.Errorf("pending version = %q, want the confirmed config's", v)
 		}
 	})
 }

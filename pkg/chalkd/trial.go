@@ -206,8 +206,8 @@ func (s *Server) ConfirmConfig(ctx context.Context, req *nodev1.ConfirmConfigReq
 		return nil, s.refuseConfirmation(r, d)
 	}
 	// Remove the record first. The staged slot and the pending config may only be written once no
-	// boot, deadline or rollback can undo the trial. After a crash or a failed write here they stay
-	// as they were, and delivering the config again writes them.
+	// boot, deadline or rollback can undo the trial. After a crash or a failed write here they can
+	// still have their earlier config, and delivering the config again writes them.
 	if err := s.closeTrial(); err != nil {
 		return nil, fmt.Errorf("end the trial: %w", err)
 	}
@@ -235,8 +235,9 @@ func (s *Server) refuseConfirmation(r trialRecord, d trialDecision) error {
 // changed during the trial, because deliveries, upgrades, activations and image rollbacks are
 // refused.
 //
-// If a write fails, the slot or pending config stays as it was and a warning is returned.
-// Delivering the config again writes it. The caller holds s.mu.
+// If a write fails, the slot or pending config stays as it was and a warning is returned. If the
+// write fails after it replaced the config, the warning says so. Delivering the config again writes
+// it in both cases. The caller holds s.mu.
 func (s *Server) writeHeldBack(r trialRecord) []string {
 	switch {
 	case r.Staged != "":
@@ -247,6 +248,8 @@ func (s *Server) writeHeldBack(r trialRecord) []string {
 			return []string{fmt.Sprintf("config %s is confirmed, but the image %.12s is no longer staged in the inactive slot, so the config it checked for its slot is dropped", r.Version, r.Staged)}
 		case errors.Is(err, errKnownGood):
 			return []string{fmt.Sprintf("config %s is confirmed, but the image %.12s staged in the inactive slot is the one the node falls back to now while the boot it runs is not found healthy, so its config stays as it last ran and the config it checked for its slot is dropped", r.Version, r.Staged)}
+		case replaced(err):
+			return []string{fmt.Sprintf("config %s is confirmed, and the config slot of the image %.12s staged in the inactive slot holds it, but a later step of the write failed: %v; deliver the config again to repeat the write", r.Version, r.Staged, err)}
 		case err != nil:
 			return []string{fmt.Sprintf("config %s is confirmed, but writing the config slot of the image %.12s staged in the inactive slot failed, so it keeps its earlier config: %v; deliver the config again to write it", r.Version, r.Staged, err)}
 		}
@@ -255,11 +258,21 @@ func (s *Server) writeHeldBack(r trialRecord) []string {
 		if err == nil {
 			_, err = s.storePending(running)
 		}
+		if replaced(err) {
+			return []string{fmt.Sprintf("config %s is confirmed, and the pending config is replaced with it, but a later step failed: %v; deliver the config again to repeat the write", r.Version, err)}
+		}
 		if err != nil {
 			return []string{fmt.Sprintf("config %s is confirmed, but replacing the pending config with it failed, so the pending config stays: %v; deliver the config again to replace it", r.Version, err)}
 		}
 	}
 	return nil
+}
+
+// replaced reports whether err is of a slot.Write or storePending that failed after the slot got the
+// new config.
+func replaced(err error) bool {
+	_, ok := errors.AsType[*slot.ReplacedError](err)
+	return ok
 }
 
 // unwrittenCopy returns a warning if an earlier confirmation of version removed the record but

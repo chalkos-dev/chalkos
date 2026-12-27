@@ -139,6 +139,11 @@ explains what the confirmation waits for.
   chalkd or the node stopped while it confirmed the trial, and the staged image kept its earlier
   config. Run `chalkctl config apply node1 --secrets=site.age` to write it.
 
+The warning `config <version> is confirmed, and the config slot of the image <hash> staged in the inactive slot holds it, but a later step of the write failed: ...`
+is a different case. The staged image has the confirmed config, but chalkd could not finish the
+write, for example because it could not sync the directory to the disk. Run
+`chalkctl config apply node1 --secrets=site.age` to repeat the write.
+
 ## An upgrade refuses the pending config
 
 `chalkctl upgrade` stops before it stages the image, and the node keeps its pending config.
