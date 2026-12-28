@@ -19,6 +19,11 @@ it.
 [What is chalkos](get-started/what-is-chalkos.md){ .md-button }
 
 </div>
+<div class="chalkos-hero__mascot" markdown="1">
+
+![The chalkos mascot, a beaver that builds a tower from colourful blocks and chalk](assets/chalkos-mascot.webp){ width="800" height="747" }
+
+</div>
 </div>
 
 A machine that is changed in place drifts. Packages, hand edits and half-done upgrades pile up

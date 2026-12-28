@@ -1,25 +1,33 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="2 2 36 36" role="img" aria-label="chalkos">
-  <!-- Keep the chalk colors in sync with the ribbon palette in chalkos.css. -->
-  <g transform="rotate(-12 20 20)" fill="currentColor" stroke="currentColor" stroke-width=".7" stroke-linejoin="round">
-    <g transform="translate(7.8 22) rotate(1)" color="#dc4c77">
-      <path d="M-2.75 -8.5C-2.75 -10.2 2.75 -10.2 2.75 -8.5V10.5C2.75 12.3 -2.75 12.3 -2.75 10.5Z"/>
-      <ellipse cy="-8.5" rx="2.65" ry="1.1" fill="#fff4dc" fill-opacity=".55" stroke="none"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="20 9 376 376" role="img" aria-labelledby="title desc">
+  <title id="title">chalkos</title>
+  <desc id="desc">Five colorful chalk sticks fanned out in a lively, staggered arrangement.</desc>
+  <!-- Keep the colors of the sticks' sides in sync with the ribbon palette in chalkos.css. The outline
+       has the color of the dark scheme's header, so there it looks like gaps between the sticks. -->
+  <g stroke-linejoin="round">
+    <g transform="translate(222 72) rotate(8)">
+      <path d="M-39 0C-39 -25 39 -25 39 0V208C39 232 -39 232 -39 208Z" stroke="#161314" stroke-width="18"/>
+      <path d="M-39 0C-39 -25 39 -25 39 0V208C39 232 -39 232 -39 208Z" fill="#F6B92D" stroke="#F6B92D" stroke-width="4"/>
+      <ellipse rx="33" ry="12" fill="#FFCD45"/>
     </g>
-    <g transform="translate(13.8 21)" color="#ed813c">
-      <path d="M-2.95 -14C-2.95 -15.7 2.95 -15.7 2.95 -14V9C2.95 10.8 -2.95 10.8 -2.95 9Z"/>
-      <ellipse cy="-14" rx="2.85" ry="1.1" fill="#fff4dc" fill-opacity=".55" stroke="none"/>
+    <g transform="translate(139 120) rotate(-8)">
+      <path d="M-39 0C-39 -25 39 -25 39 0V183C39 207 -39 207 -39 183Z" stroke="#161314" stroke-width="18"/>
+      <path d="M-39 0C-39 -25 39 -25 39 0V183C39 207 -39 207 -39 183Z" fill="#F58A3C" stroke="#F58A3C" stroke-width="4"/>
+      <ellipse rx="33" ry="12" fill="#FFA052"/>
     </g>
-    <g transform="translate(20 22)" color="#edb832">
-      <path d="M-3.05 -10C-3.05 -11.8 3.05 -11.8 3.05 -10V12.4C3.05 14.3 -3.05 14.3 -3.05 12.4Z"/>
-      <ellipse cy="-10" rx="2.95" ry="1.2" fill="#fff4dc" fill-opacity=".55" stroke="none"/>
+    <g transform="translate(275 141) rotate(17)">
+      <path d="M-39 0C-39 -25 39 -25 39 0V172C39 196 -39 196 -39 172Z" stroke="#161314" stroke-width="18"/>
+      <path d="M-39 0C-39 -25 39 -25 39 0V172C39 196 -39 196 -39 172Z" fill="#508F59" stroke="#508F59" stroke-width="4"/>
+      <ellipse rx="33" ry="12" fill="#76AD64"/>
     </g>
-    <g transform="translate(26.2 21)" color="#53935b">
-      <path d="M-2.95 -15C-2.95 -16.8 2.95 -16.8 2.95 -15V11C2.95 12.8 -2.95 12.8 -2.95 11Z"/>
-      <ellipse cy="-15" rx="2.85" ry="1.2" fill="#fff4dc" fill-opacity=".55" stroke="none"/>
+    <g transform="translate(70 182) rotate(-22)">
+      <path d="M-39 0C-39 -25 39 -25 39 0V148C39 172 -39 172 -39 148Z" stroke="#161314" stroke-width="18"/>
+      <path d="M-39 0C-39 -25 39 -25 39 0V148C39 172 -39 172 -39 148Z" fill="#D94772" stroke="#D94772" stroke-width="4"/>
+      <ellipse rx="33" ry="12" fill="#EF688A"/>
     </g>
-    <g transform="translate(32.2 22) rotate(-1)" color="#4688af">
-      <path d="M-2.75 -6.5C-2.75 -8.2 2.75 -8.2 2.75 -6.5V9.7C2.75 11.5 -2.75 11.5 -2.75 9.7Z"/>
-      <ellipse cy="-6.5" rx="2.65" ry="1.1" fill="#fff4dc" fill-opacity=".55" stroke="none"/>
+    <g transform="translate(347 171) rotate(24)">
+      <path d="M-39 0C-39 -25 39 -25 39 0V157C39 181 -39 181 -39 157Z" stroke="#161314" stroke-width="18"/>
+      <path d="M-39 0C-39 -25 39 -25 39 0V157C39 181 -39 181 -39 157Z" fill="#4385A7" stroke="#4385A7" stroke-width="4"/>
+      <ellipse rx="33" ry="12" fill="#65A6CA"/>
     </g>
   </g>
 </svg>
