@@ -65,7 +65,7 @@ in
     };
     proxyVendor = true;
     # Run `nix run .#update-vendor-hash` to update this after a change of go.mod or go.sum.
-    vendorHash = "sha256-RxjWkZjJwjmfp1J+ubsS/F+Ed/C7U7x/2rUcxQalmDE=";
+    vendorHash = "sha256-f3gdnXzPH6Nowi9zeepUm+Yf4oB34f6+JojXgJIzhRs=";
     # All programs share one module download. The same name, source and inputs give the same
     # derivation, which is fetched only once.
     overrideModAttrs = _: _: {
