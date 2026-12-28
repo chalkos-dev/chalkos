@@ -1,3 +1,5 @@
+<img src="nix/docs/theme/assets/logo.svg" alt="" width="128" align="right">
+
 # chalkos
 
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/chalkos-dev/chalkos/badge)](https://scorecard.dev/viewer/?uri=github.com/chalkos-dev/chalkos)

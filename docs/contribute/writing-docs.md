@@ -50,6 +50,11 @@ whose `[project.theme]` names it as `custom_dir`, and builds the site strictly. 
 each flavor's build with it, so a flavor takes up a change of the theme when it updates its
 chalkos pin.
 
+The logo is `assets/logo.svg` in the theme. `docs/assets` holds the logo as a PNG, for places that take
+no SVG, and the mascot: a WebP for the home page and a larger PNG for use elsewhere. The colours of
+the logo's sticks are also the `--chalkos-ribbon-*` colours of `chalkos.css`, and the slide deck has
+a copy of the logo inline, so change all three together.
+
 The switcher lists the sites of `nix/docs/theme/partials/site-list.html` and marks the one whose
 `site_name` is the site's own. A new site is one entry there:
 
