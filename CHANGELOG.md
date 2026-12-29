@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.42.1](https://github.com/chalkos-dev/chalkos/compare/v0.42.0...v0.42.1) (2026-12-29)
+
+
+### Dependencies
+
+* update module golang.org/x/crypto to v0.62.0 ([#714](https://github.com/chalkos-dev/chalkos/issues/714)) ([39f3d86](https://github.com/chalkos-dev/chalkos/commit/39f3d86ecf8c96abdf45bb9f533d4e8cf87b28d8))
+
 ## [0.42.0](https://github.com/chalkos-dev/chalkos/compare/v0.41.0...v0.42.0) (2026-12-27)
 
 
