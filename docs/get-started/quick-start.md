@@ -5,6 +5,11 @@ description: "Build a flavorless chalkos image with mkImages, install it on a QE
 
 # Quick start
 
+!!! tip "Getting started with Kubernetes?"
+
+    Follow the [chalkos-k8s quick start](https://k8s.chalkos.dev/get-started/quick-start/) to run
+    a Kubernetes cluster. Use this tutorial as a starting point for customizing the chalkos base OS.
+
 This tutorial builds one chalkos image from a flake of your own, installs it on a node that runs
 as a QEMU virtual machine on your machine, changes the node's config and removes the node again.
 The image carries no flavor: it is chalkos's base, which boots, takes its network, disks and time
@@ -112,7 +117,6 @@ spec:
   images:
     # nix build .#node-kvm -o images/node-kvm puts the image here.
     node-kvm: {source: {directory: images/node-kvm}}
-  files: [cluster/*.yaml]
   # chalkctl gen secrets writes it below; chalklab installs the node with it.
   secrets: {file: {path: quickstart.json}}
 ---
@@ -145,9 +149,8 @@ spec:
   network: {address: [192.168.123.11/24]}
 ```
 
-`cluster/` stays empty for now; the last part of this tutorial adds a file to it. The lab file
-names the node chalklab runs and gives its card on the lab network the MAC address that the
-`Network` document matches:
+The lab file names the node chalklab runs and gives its card on the lab network the MAC address
+that the `Network` document matches:
 
 ```yaml title="chalklab.yaml"
 apiVersion: chalklab.chalkos.dev/v1alpha1
@@ -163,7 +166,6 @@ chalklab gives the virtual machine 2048 MiB of memory, 2 CPUs and one 16 GiB dis
 file says otherwise. Keep the secrets and the build's links out of git, then add the files:
 
 ```sh
-mkdir cluster
 printf '%s\n' quickstart.json images/ runs/ > .gitignore
 git add .
 ```
@@ -269,8 +271,8 @@ running after the command returns, and the lab keeps its disk, keys and logs in
     node's `Network` document. Your machine is not on that network, so the other card, on QEMU's
     user-mode network, carries chalkd's port, which chalklab forwards from `127.0.0.1` on your
     machine. The lab's cluster files are a copy of yours that names the node at that forwarded
-    port. Their file paths are absolute, so an edit of `nodes/` or `cluster/` in this directory
-    reaches both.
+    port. Their file paths are absolute, so both sets of cluster files read the same
+    `nodes/node1.yaml`.
 
 On a real machine, the same install happens with `chalkctl install` against the machine's address,
 after it booted the installer or a disk written with the image, as
@@ -321,10 +323,11 @@ the firmware, the kernel and chalkd write, and follows it until you press Ctrl+C
 
 A node's config is the YAML of its files, which changes without a new image.
 [`chalkctl config apply`](../reference/cli/chalkctl_config_apply.md) delivers it to a running
-node, which applies it in place; `chalkctl apply` is its short form. Add a file to `cluster/` that
-gives every node of the cluster another time server:
+node, which applies it in place. `chalkctl apply` is its short form. Append this YAML document to
+`nodes/node1.yaml` to give the node another time server:
 
-```yaml title="cluster/time.yaml"
+```yaml title="nodes/node1.yaml"
+---
 apiVersion: time.chalkos.dev/v1alpha1
 kind: TimeSync
 metadata: {name: default}
@@ -337,7 +340,7 @@ Check the config against the image, preview the delivery with `--diff`, and deli
 config needs the secrets file, which `--secrets` names; a client file does not suffice:
 
 ```console
-$ git add cluster/time.yaml
+$ git add nodes/node1.yaml
 $ chalkctl validate
 node1: valid for the image node-kvm (node-kvm on kvm, root hash <root hash>), config <new config version>
 $ chalkctl apply node1 --secrets=quickstart.json --diff
